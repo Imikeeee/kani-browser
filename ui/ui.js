@@ -20,7 +20,8 @@ const h = (tag, props, ...kids) => {
 };
 const hostOf = (u) => {
   try {
-    return new URL(u).host.replace(/^www\./, '');
+    const x = new URL(u);
+    return x.protocol === 'kani:' ? '' : x.host.replace(/^www\./, '');
   } catch {
     return '';
   }
@@ -34,6 +35,7 @@ const ICONS = {
   over: '<path d="M2.5 2.5H7V7H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z"/>',
   marks: '<path d="M4 2.5h8v11l-4-3-4 3z"/>',
   mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 5l5.5 4 5.5-4"/>',
+  shield: '<path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.2 5.2 6.4 3-1.2 5.2-3.4 5.2-6.4v-4z"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
   about: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.4v3.4M8 5.1v.3"/>',
@@ -218,7 +220,25 @@ function makePane(id) {
   return el;
 }
 
+// Kani's own tabs (Mail) are drawn here, inside their pane, so they tile and step back like any page.
+// Each keeps its element while hidden, so a half-written mail survives switching tabs.
+const appEls = new Map();
+async function openMail() {
+  if (ui) await closeUi();
+  api.send('nav:go', { text: 'kani://mail' });
+}
+function appEl(id, url) {
+  let a = appEls.get(id);
+  if (!a && url === 'kani://mail') {
+    a = h('div', { class: 'app mail' });
+    buildMail(a);
+    appEls.set(id, a);
+  }
+  return a;
+}
+
 function layoutPanes(anim) {
+  for (const id of appEls.keys()) if (!S.tabs.some((t) => t.id === id)) appEls.delete(id);
   const T = mode === 'over' ? overRects() : tileRects(S.shown);
   panes.classList.toggle('over', mode === 'over');
   for (const [id, el] of paneEls) {
@@ -249,6 +269,9 @@ function layoutPanes(anim) {
       $('.cap .fav', el).replaceWith(fav(tab.favicon, host || tab.title));
     }
     el.classList.toggle('card', mode === 'over');
+    const app = appEl(id, tab.url);
+    el.classList.toggle('app', !!app);
+    if (app && app.parentNode !== el.firstChild) el.firstChild.append(app);
     el.classList.toggle('on', id === S.activeId);
     el.style.zIndex = id === S.activeId ? 2 : 1;
     i++;
@@ -339,7 +362,7 @@ function renderTabs(anim) {
   $('#b-over').classList.toggle('live', ui === 'over');
   $('#b-marks').classList.toggle('live', ui === 'marks');
   $('#b-look').classList.toggle('live', ui === 'look');
-  $('#b-mail').classList.toggle('live', ui === 'mail');
+  $('#b-mail').classList.toggle('live', !!a && a.url === 'kani://mail');
 }
 
 /* ---------- tiling ---------- */
@@ -390,7 +413,7 @@ async function pick(id) {
 
 const bar = { mode: 'edit', items: [], sel: 0, touched: false, seq: 0, h: 0 };
 
-const looksLikeUrl = (s) => /^https?:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || (!/\s/.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s));
+const looksLikeUrl = (s) => /^"?([a-z]:[\\/]|\\\\|file:\/\/)/i.test(s) || /^https?:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || (!/\s/.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s));
 const ENGINES = { ddg: 'DuckDuckGo', google: 'Google', brave: 'Brave', kagi: 'Kagi' };
 
 function goTo(text, mods) {
@@ -407,7 +430,7 @@ function actions() {
   }
   if (t && t.group) add('Untile this page', '', () => retile('untile', t.id));
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
-  add('Mail', '', () => openSheet('mail'), { stay: true });
+  add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
   add('Home', 'Ctrl+T', () => openBar('new'), { stay: true });
   add('What Kani can do', '', () => openSheet('about'), { stay: true });
@@ -796,9 +819,10 @@ async function openSheet(kind, arg) {
   sheet.className = kind;
   if (kind === 'marks') await buildMarks(arg);
   else if (kind === 'about') buildAbout();
-  else if (kind === 'mail') buildMail();
+  else if (kind === 'shield') await buildShield();
   else buildLook();
-  placeSheet();
+  if (kind === 'shield') sheet.removeAttribute('style');
+  else placeSheet();
   sheet.hidden = false;
   M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
   M.animate(scrim, { opacity: [0, 1] }, SOFT);
@@ -981,9 +1005,49 @@ async function buildMarks(startFolder, keep) {
   }, 50);
 }
 
+/* ---------- blocking: what was stopped on this page, and letting a site through ---------- */
+
+let shieldDraw = null;
+async function buildShield() {
+  const big = h('div', { class: 'num' });
+  const what = h('p', null);
+  const list = h('div', { class: 'hosts' });
+  const site = h('button', { class: 'opt' });
+  const foot = h('p', { class: 'foot' });
+  let busy = false;
+  shieldDraw = async () => {
+    if (busy) return;
+    busy = true;
+    const st = await api.invoke('shield');
+    busy = false;
+    if (ui !== 'shield') return;
+    const shown = st.paused ? 'off' : String(st.n);
+    if (big.textContent !== shown) {
+      big.textContent = shown;
+      if (st.n && !st.paused) M.animate(big, { y: [-6, 0], opacity: [0.4, 1] }, SOFT);
+    }
+    what.textContent = !st.host
+      ? 'Open a site to see what is stopped on it.'
+      : st.paused
+        ? 'Everything on ' + st.host + ' is let through.'
+        : (st.n === 1 ? 'ad or tracker' : 'ads and trackers') + ' stopped on ' + st.host + '.';
+    list.replaceChildren(...st.top.map(([host, n]) => h('div', { class: 'row' }, h('span', null, host), h('i', null, String(n)))));
+    site.hidden = !st.host;
+    site.textContent = st.paused ? 'Block on ' + st.host + ' again' : 'Let ' + st.host + ' through';
+    site.onclick = () => api.send('shield:site', st.host);
+    foot.textContent = st.state === 'loading'
+      ? 'Getting the block lists. This takes a few seconds the first time.'
+      : st.state === 'error'
+        ? 'The block lists could not load: ' + st.error
+        : st.total.toLocaleString('en-GB') + ' stopped since Kani opened. Lists from Ghostery, refreshed weekly.';
+  };
+  sheet.replaceChildren(h('header', null, h('h1', null, 'Blocking')), h('div', { class: 'scroll' }, big, what, list, site, foot));
+  await shieldDraw();
+}
+
 /* ---------- mail: every account in one inbox ---------- */
 
-function buildMail() {
+function buildMail(root) {
   const mail = (op) => api.invoke('mail', op);
   let accts = [];
   let msgs = [];
@@ -1147,7 +1211,7 @@ function buildMail() {
     );
   };
 
-  sheet.replaceChildren(
+  root.replaceChildren(
     h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', onclick: () => write() }, 'Write'), h('button', { class: 'opt', onclick: () => load() }, 'Check now')),
     h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, list), pane),
   );
@@ -1180,7 +1244,7 @@ function buildLook() {
     hue.style.background = `${band(swap ? p.b : p.a)} top / 100% 50% no-repeat, ${band(p.c && !swap ? p.c : swap ? p.a : p.b)} bottom / 100% 50% no-repeat`;
   };
   paintHue();
-  onLook = paintHue;
+  onLook = () => (paintHue(), paintStrength());
   const presets = h('div', null);
   let box = null;
   let group = '';
@@ -1200,6 +1264,14 @@ function buildLook() {
   });
   hue.addEventListener('input', () => set({ hue: +hue.value }));
   const strength = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.strength ?? 100) });
+  // The strip shows the ground from grey to full colour.
+  const paintStrength = () => {
+    const { pair, swap, hue: d } = S.settings;
+    const p = PAIRS[pair] || PAIRS[0];
+    const c = `oklch(from ${swap ? p.b : p.a} l c calc(h + ${d || 0}))`;
+    strength.style.background = `linear-gradient(to right in oklch, oklch(from ${c} l 0 h), ${c})`;
+  };
+  paintStrength();
   strength.addEventListener('input', () => set({ strength: +strength.value }));
   const keys = [
     ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Step back', 'Ctrl+Space'], ['Bookmarks', 'Ctrl+B'],
@@ -1217,7 +1289,7 @@ function buildLook() {
         null,
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset')),
-        h('div', { class: 'line' }, h('label', null, 'Ground strength'), strength),
+        h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
         presets,
       ),
       h(
@@ -1302,7 +1374,7 @@ function buildAbout() {
     ['Home', 'Your most used sites with their last screenshot, and headlines. Shows when no tab is open.'],
     ['Bookmarks', 'Brought over from Vivaldi, as folders and a searchable list. No bookmark bar.', 'Ctrl+B', () => openSheet('marks')],
     ['Proton Pass', 'The real extension, loaded inside the browser.', 'Ctrl+Shift+X', go(() => api.send('pass:open'))],
-    ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', '', () => openSheet('mail')],
+    ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', '', () => openMail()],
     ['Find on page', '', 'Ctrl+F', go(() => openFind())],
   ];
   const safe = [
@@ -1409,8 +1481,9 @@ $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-look').onclick = () => openSheet('look');
 $('#b-about').onclick = () => openSheet('about');
-$('#b-mail').onclick = () => openSheet('mail');
+$('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
+$('#b-shield').onclick = () => openSheet('shield');
 $('#w-min').onclick = () => api.send('win:min');
 $('#w-max').onclick = () => api.send('win:max');
 $('#w-close').onclick = () => api.send('win:close');
@@ -1441,7 +1514,8 @@ api.on('cmd', (name, a) => {
     marks: () => openSheet('marks'),
     look: () => openSheet('look'),
     about: () => openSheet('about'),
-    mail: () => openSheet('mail'),
+    mail: () => openMail(),
+    shield: () => openSheet('shield'),
     find: async () => {
       if (ui) await closeUi();
       openFind();
@@ -1470,6 +1544,12 @@ api.on('state', (s) => {
   }
   layoutPanes(covers.size > 0);
   if (ui === 'over') markPick();
+  if (ui === 'shield' && shieldDraw) shieldDraw();
+  const a = active();
+  const n = a ? a.blocked || 0 : 0;
+  const sb = $('#b-shield');
+  sb.classList.toggle('n', n > 0);
+  sb.dataset.n = n > 999 ? '999+' : n || '';
   sendRects();
   if (!S.tabs.length && !ui) openBar('new');
 });

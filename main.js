@@ -5,6 +5,8 @@ const os = require('os');
 const PAIRS = require('./ui/pairs.js');
 const pass = require('./pass.js');
 const mail = require('./mail.js');
+const shield = require('./shield.js');
+const { pathToFileURL } = require('url');
 
 app.setName('Kani');
 // The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
@@ -19,8 +21,10 @@ const SHOT = arg('shot');
 // --profile=name keeps two screenshot runs at once from fighting over one temp profile.
 if (SHOT) app.setPath('userData', path.join(os.tmpdir(), 'kani-shot-profile' + (arg('profile') ? '-' + arg('profile').replace(/[^a-z0-9]/gi, '') : '')));
 if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
+// Screenshot runs print errors instead of putting an error box on the screen.
+if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main' };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -84,7 +88,14 @@ const isWeb = (u) => {
     return false;
   }
 };
+const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
+// Local files (your own index.html and the like) open when you ask for them, and their links may go to other
+// local files. A web page can never send you to one.
+const isFile = (u) => /^file:\/\//i.test(String(u || ''));
 const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u);
+// Kani's own tabs (Mail). The UI draws them, so their page view never loads anything and no site can reach them.
+const APPS = { 'kani://mail': 'Mail' };
+const isApp = (u) => Object.hasOwn(APPS, String(u || ''));
 const hostOf = (u) => {
   try {
     return new URL(u).host.replace(/^www\./, '');
@@ -94,8 +105,11 @@ const hostOf = (u) => {
 };
 
 function resolveInput(text) {
-  const s = String(text || '').trim();
+  const s = String(text || '').trim().replace(/^"(.*)"$/, '$1');
   if (!s) return null;
+  if (isApp(s.toLowerCase())) return s.toLowerCase();
+  if (/^[a-z]:[\\/]/i.test(s) || /^\\\\/.test(s)) return pathToFileURL(s).href;
+  if (isFile(s)) return s;
   if (/^https?:\/\//i.test(s)) return isWeb(s) ? s : null;
   if (/^localhost(:\d+)?(\/|$)/i.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
   if (!/\s/.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return 'https://' + s;
@@ -429,6 +443,7 @@ function snapshot() {
         loading: t.loading,
         group: t.group,
         marked: markSet.has(t.url),
+        blocked: shield.count(t.view.webContents.id),
         canBack: nav.canGoBack(),
         canFwd: nav.canGoForward(),
       };
@@ -456,7 +471,7 @@ function layoutViews() {
   const [w, h] = win.getContentSize();
   for (const [id, t] of tabs) {
     const r = rects[id] || (shown.size === 1 ? fullRect : null);
-    const visible = shown.has(id) && !!r && !!t.url;
+    const visible = shown.has(id) && !!r && !!t.url && !t.app;
     t.view.setVisible(visible);
     if (!visible) continue;
     if (t.lazy) {
@@ -471,7 +486,7 @@ function layoutViews() {
 
 async function capture(id) {
   const t = tabs.get(id);
-  if (!t || !t.url || cover || !shownIds().includes(id)) return null;
+  if (!t || !t.url || t.app || cover || !shownIds().includes(id)) return null;
   try {
     const img = await Promise.race([t.view.webContents.capturePage(), new Promise((r) => setTimeout(() => r(null), 500))]);
     if (!img || img.isEmpty()) return null;
@@ -496,13 +511,21 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
   });
   view.setBackgroundColor('#ffffff');
-  const t = { view, url: url || '', title, favicon: '', loading: false, group, lazy: lazy && !!url, snap: '' };
+  const app = isApp(url);
+  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, snap: '', app };
   tabs.set(id, t);
   order.splice(at, 0, id);
   win.contentView.addChildView(view);
   view.setVisible(false);
 
   const wc = view.webContents;
+  // The sign-in page also reads the name from script, so the page itself says Firefox there too.
+  const chrome = wc.getUserAgent() || app.userAgentFallback || '';
+  wc.on('did-start-navigation', (d) => {
+    if (!d || !d.isMainFrame) return;
+    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : chrome;
+    if (ua && wc.getUserAgent() !== ua) wc.setUserAgent(ua);
+  });
   pass.addTab(wc, win);
   const sync = () => {
     t.url = wc.getURL();
@@ -510,6 +533,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     push();
   };
   wc.on('did-navigate', () => {
+    shield.reset(wc.id);
     t.favicon = '';
     sync();
   });
@@ -551,17 +575,18 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   wc.on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
   wc.on('before-input-event', onKey);
   // Pages may only go to web addresses. No file:, no custom app launchers.
-  const guard = (e, target) => mayNavigate(target) || e.preventDefault();
+  const local = (target) => isFile(target) && isFile(wc.getURL());
+  const guard = (e, target) => mayNavigate(target) || local(target) || e.preventDefault();
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
-  wc.on('will-frame-navigate', (e) => mayNavigate(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
+  wc.on('will-frame-navigate', (e) => mayNavigate(e.url) || local(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
   wc.setWindowOpenHandler(({ url: target }) => {
-    if (isWeb(target)) createTab(target, { at: order.indexOf(id) + 1 });
+    if (isWeb(target) || local(target)) createTab(target, { at: order.indexOf(id) + 1 });
     return { action: 'deny' };
   });
   wc.on('context-menu', (_e, p) => pageMenu(id, p));
 
-  if (url && !t.lazy) wc.loadURL(url).catch(() => {});
+  if (url && !t.lazy && !app) wc.loadURL(url).catch(() => {});
   if (activate) activate_(id);
   else push();
   return id;
@@ -573,7 +598,8 @@ function activate_(id) {
   layoutViews();
   const t = tabs.get(id);
   pass.selectTab(t.view.webContents);
-  if (!cover) t.view.webContents.focus();
+  if (t.app) win.webContents.focus();
+  else if (!cover) t.view.webContents.focus();
   push();
 }
 
@@ -600,9 +626,14 @@ function closeTab(id) {
 function go({ text, newTab, beside }) {
   const url = resolveInput(text);
   if (!url) return;
+  // One Mail tab: asking again brings it forward.
+  if (isApp(url)) {
+    const have = order.find((id) => tabs.get(id).url === url);
+    return void (have ? activate_(have) : createTab(url, { at: activeId ? order.indexOf(activeId) + 1 : order.length }));
+  }
   const t = tabs.get(activeId);
   if (beside && t && shownIds().length < MAX_TILES) return cmd('tile', createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }));
-  if (newTab || !t) return void createTab(url, { at: t ? order.indexOf(activeId) + 1 : order.length });
+  if (newTab || !t || t.app) return void createTab(url, { at: t ? order.indexOf(activeId) + 1 : order.length });
   t.url = url;
   t.lazy = false;
   t.view.webContents.loadURL(url).catch(() => {});
@@ -862,6 +893,21 @@ function createWindow() {
   handle('marks:edit', (op) => editMarks(op));
   handle('menu', (items) => uiMenu(items));
   handle('mail', (op) => mail(op));
+  handle('shield', () => {
+    const t = tabs.get(activeId);
+    const host = t ? hostOf(t.url) : '';
+    return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
+  });
+  // Let one site through, or block it again, then reload it so the change shows.
+  on('shield:site', (host) => {
+    host = String(host || '');
+    if (!host) return;
+    const list = settings.paused.filter((x) => x !== host);
+    if (list.length === settings.paused.length) list.push(host);
+    settings.paused = list;
+    push();
+    for (const t of tabs.values()) if (hostOf(t.url) === host && !t.lazy) t.view.webContents.reload();
+  });
 
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
 
@@ -907,7 +953,8 @@ app.on('second-instance', (_e, argv) => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
-  const url = argv.slice(1).find(isWeb);
+  // A web address or a local .html file handed to Kani.exe opens as a new tab.
+  const url = argv.slice(1).find(isWeb) || argv.slice(1).filter((a) => /^[a-z]:[\\/].*\.html?$/i.test(a)).map((a) => pathToFileURL(a).href)[0];
   if (url) createTab(url);
 });
 
@@ -919,6 +966,14 @@ app.on('web-contents-created', (_e, wc) => {
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   const ses = session.defaultSession;
+  // Google's sign-in page turns away Chromium shells it does not know. Sean asked (11-10) for Kani to
+  // introduce itself as Firefox on that one host, as the Min browser does. Every other site sees Chrome.
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
+    const headers = {};
+    for (const [k, v] of Object.entries(d.requestHeaders)) if (!/^(sec-ch-ua|user-agent$)/i.test(k)) headers[k] = v;
+    headers['User-Agent'] = FIREFOX;
+    cb({ requestHeaders: headers });
+  });
   // Sites get nothing sensitive by default: no camera, mic, location, notifications.
   const allowed = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
   const trusted = (origin) => typeof origin === 'string' && origin.startsWith('chrome-extension://');
@@ -938,6 +993,13 @@ app.whenReady().then(async () => {
     getWindow: () => win,
   });
   createWindow();
+  let soon = 0;
+  shield.init(ses, {
+    dir: app.getPath('userData'),
+    skip: (wc) => !!win && wc === win.webContents,
+    paused: (wc) => settings.paused.includes(hostOf(wc.getURL())),
+    changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
+  });
 });
 
 app.on('window-all-closed', () => app.quit());

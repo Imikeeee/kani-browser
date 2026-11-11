@@ -180,9 +180,13 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 #sheet > header { cursor: grab; user-select: none; }
 #sheet > header:active { cursor: grabbing; }
 #sheet { position: absolute; z-index: 7; top: 24px; bottom: 24px; left: 0; right: 0; margin-inline: auto; width: min(1040px, calc(100% - 96px)); border-radius: 10px; background: var(--a); border: 1px solid var(--a3); display: flex; flex-direction: column; overflow: hidden; }
-#sheet header { padding: 24px 28px 16px; display: flex; align-items: baseline; gap: 16px; }
-#sheet h1 { font-size: 30px; font-weight: 700; font-stretch: 75%; }
-#sheet header p { color: var(--b2); }
+#sheet header, .app header { padding: 24px 28px 16px; display: flex; align-items: baseline; gap: 16px; }
+#sheet h1, .app h1 { font-size: 30px; font-weight: 700; font-stretch: 75%; }
+#sheet header p, .app header p { color: var(--b2); }
+/* Kani's own tabs fill their pane like a page does. */
+.pane .app { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--a); container-type: inline-size; }
+.pane.app .blank { display: none; }
+.pane.card .app { pointer-events: none; }
 #sheet .scroll { flex: 1; overflow: hidden auto; padding: 0 28px 28px; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--a3); border-radius: 5px; border: 3px solid var(--a); }
@@ -273,3 +277,18 @@ button.feat:hover { background: var(--a2); }
 .field input:focus, .field textarea:focus { outline: 2px solid var(--c); }
 button:disabled { opacity: .5; }
 @container (max-width: 700px) { .mailbox { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40% minmax(0, 1fr); } .mailbox .left { border-right: 0; border-bottom: 1px solid var(--a3); } .mpane { padding-top: 16px; } }
+
+/* ---------- blocking ---------- */
+
+#b-shield.n { width: auto; padding: 0 9px 0 7px; gap: 5px; }
+#b-shield.n::after { content: attr(data-n); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#sheet.shield { top: 8px; right: 8px; left: auto; bottom: auto; margin: 0; width: 340px; height: auto; max-height: calc(100% - 16px); min-height: 0; resize: none; }
+#sheet.shield > header { cursor: default; }
+.shield .scroll { padding: 0 28px 24px; }
+.shield .num { font-size: 72px; line-height: 1; font-weight: 700; font-stretch: 75%; font-variant-numeric: tabular-nums; }
+.shield .num + p { margin: 8px 0 18px; color: var(--b2); line-height: 1.45; }
+.shield .hosts { margin-bottom: 18px; }
+.shield .hosts .row { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--a3); font-size: 13px; }
+.shield .hosts .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shield .hosts .row i { font-style: normal; color: var(--b2); font-variant-numeric: tabular-nums; }
+.shield .foot { margin-top: 18px; font-size: 12px; color: var(--b2); line-height: 1.45; }

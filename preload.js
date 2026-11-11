@@ -4,9 +4,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 const SEND = new Set([
   'ui:ready', 'ui:rects', 'ui:cover', 'tab:close', 'tab:activate', 'tab:menu', 'tab:tile', 'tab:untile',
   'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set',
-  'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close',
+  'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close', 'shield:site',
 ]);
-const INVOKE = new Set(['freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail']);
+const INVOKE = new Set(['freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield']);
 const ON = new Set(['state', 'cmd', 'found', 'shot']);
 
 contextBridge.exposeInMainWorld('api', {

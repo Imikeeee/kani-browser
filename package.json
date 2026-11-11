@@ -11,6 +11,7 @@
     "app": "node tools/build-app.js"
   },
   "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
     "electron-chrome-extensions": "^4.10.0",
     "imapflow": "^1.7.8",
     "mailparser": "^3.14.3",
