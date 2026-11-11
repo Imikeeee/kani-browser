@@ -4,9 +4,11 @@ const fs = require('fs');
 const os = require('os');
 const PAIRS = require('./ui/pairs.js');
 const pass = require('./pass.js');
+const mail = require('./mail.js');
 
 app.setName('Kani');
-app.setAppUserModelId('com.seankani.browser');
+// The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
+app.setAppUserModelId(app.isPackaged ? 'com.seankani.browser' : 'com.seankani.browser.dev');
 
 const arg = (name) => {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -18,7 +20,7 @@ const SHOT = arg('shot');
 if (SHOT) app.setPath('userData', path.join(os.tmpdir(), 'kani-shot-profile' + (arg('profile') ? '-' + arg('profile').replace(/[^a-z0-9]/gi, '') : '')));
 if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, search: 'ddg', tile: 'main' };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main' };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -157,6 +159,101 @@ function toggleMark(t) {
   push();
 }
 
+// Every change to the bookmarks from the UI comes through here. Nodes are named by their index path.
+let undoMarks = '';
+function editMarks(op) {
+  if (!op || typeof op !== 'object') return false;
+  const isPath = (p) => Array.isArray(p) && p.length < 12 && p.every(Number.isInteger);
+  const listAt = (p) => {
+    let list = marks;
+    for (const i of p) {
+      if (!list[i] || !list[i].children) return null;
+      list = list[i].children;
+    }
+    return list;
+  };
+  const text = (v, max) => String(v || '').slice(0, max).trim();
+  if (op.do === 'copy') return clipboard.writeText(text(op.url, 2000)), true;
+  if (op.do === 'forget') {
+    for (const k of [...history.keys()]) if (hostOf(k) === op.host) history.delete(k);
+    saveHistory();
+    return true;
+  }
+  const before = JSON.stringify(marks);
+  let ok = false;
+  if (op.do === 'undo') {
+    if (!undoMarks) return false;
+    marks = JSON.parse(undoMarks);
+    undoMarks = before;
+    indexMarks();
+    saveMarks();
+    push();
+    return true;
+  }
+  if (op.do === 'folder' || op.do === 'add') {
+    const list = isPath(op.to) && listAt(op.to);
+    const title = text(op.title, 120);
+    if (!list || !title) return false;
+    if (op.do === 'folder') list.push({ title, children: [] });
+    else if (isWeb(op.url)) list.push({ title, url: String(op.url) });
+    else return false;
+    ok = true;
+  } else if (isPath(op.path) && op.path.length) {
+    const parent = listAt(op.path.slice(0, -1));
+    const i = op.path[op.path.length - 1];
+    const node = parent && parent[i];
+    if (!node) return false;
+    if (op.do === 'rename') {
+      const title = text(op.title, 200);
+      if (title) node.title = title;
+      if (!node.children && op.url && isWeb(resolveInput(text(op.url, 2000)))) node.url = resolveInput(text(op.url, 2000));
+      ok = true;
+    } else if (op.do === 'remove') {
+      parent.splice(i, 1);
+      ok = true;
+    } else if (op.do === 'move') {
+      const dest = isPath(op.to) && listAt(op.to);
+      if (!dest) return false;
+      if (node.children && op.path.every((v, k) => op.to[k] === v)) return false; // a folder cannot go inside itself
+      let at = Number.isInteger(op.at) ? Math.max(0, Math.min(dest.length, op.at)) : dest.length;
+      if (dest === parent && i < at) at--;
+      parent.splice(i, 1);
+      dest.splice(at, 0, node);
+      ok = true;
+    }
+  }
+  if (!ok) return false;
+  undoMarks = before;
+  indexMarks();
+  saveMarks();
+  push();
+  return true;
+}
+
+// A right-click menu for the UI. The UI sends labels and gets back which one was picked; nothing else crosses.
+function uiMenu(items) {
+  return new Promise((resolve) => {
+    let done = false;
+    const fin = (v) => {
+      if (done) return;
+      done = true;
+      resolve(v);
+    };
+    const ROLES = new Set(['cut', 'copy', 'paste', 'selectAll']);
+    const conv = (list, depth) =>
+      (Array.isArray(list) ? list.slice(0, 60) : []).filter(Boolean).map((it) => {
+        if (it.type === 'separator') return { type: 'separator' };
+        if (ROLES.has(it.role)) return { role: it.role };
+        const base = { label: String(it.label || '').slice(0, 80).replace(/&/g, '&&'), enabled: it.enabled !== false };
+        if (Array.isArray(it.submenu) && depth < 2) return { ...base, submenu: conv(it.submenu, depth + 1) };
+        return { ...base, click: () => fin(it.id) };
+      });
+    const tpl = conv(items, 0);
+    if (!tpl.length || !win) return fin(null);
+    Menu.buildFromTemplate(tpl).popup({ window: win, callback: () => setTimeout(() => fin(null), 120) });
+  });
+}
+
 /* ---------- history and suggestions ---------- */
 
 function visit(url, title) {
@@ -232,26 +329,78 @@ function home() {
   const count = (n) => (n.children ? n.children.reduce((a, c) => a + count(c), 0) : 1);
   return {
     sites: sites.map((x) => ({ host: x.host, url: x.url, title: x.title || x.host, icon: icons[x.host] || '', shot: live[x.host] || readShot(x.host) })),
-    folders: marks.filter((n) => n.children).map((n) => ({ title: n.title, count: count(n) })),
+    folders: marks.map((n, at) => n.children && { title: n.title, count: count(n), at }).filter(Boolean),
   };
 }
 
-// Headlines for the home page. One public feed for now; no account, nothing about you is sent.
-let newsCache = { t: 0, items: [] };
-async function news() {
-  if (Date.now() - newsCache.t < 6e5) return newsCache.items;
+// One bookmark folder as a shelf for the home page: its sites, with the last look of each where we have one.
+function shelf(title) {
+  const folder = marks.find((n) => n.children && n.title === String(title));
+  if (!folder) return [];
+  const live = {};
+  for (const t of tabs.values()) if (t.snap) live[hostOf(t.url)] = t.snap;
+  const out = [];
+  const seen = new Set();
+  const walk = (list, at) => {
+    list.forEach((n, i) => {
+      if (n.children) return walk(n.children, at.concat(i));
+      const host = hostOf(n.url);
+      if (!host || seen.has(host) || /placeholder/.test(host)) return;
+      seen.add(host);
+      out.push({ host, url: n.url, title: n.title || host, path: at.concat(i) });
+    });
+  };
+  walk(folder.children, [marks.indexOf(folder)]);
+  return out.slice(0, 13).map((x) => ({ ...x, icon: icons[x.host] || '', shot: live[x.host] || readShot(x.host) }));
+}
+
+// Sites on the home page that have never been opened in Kani get pictured in the background: a hidden,
+// muted, sandboxed page loads each one (two at a time), and the picture is kept like any other last look.
+const snapQueue = [];
+const snapSeen = new Set();
+let snapBusy = 0;
+function snapLater(list) {
+  for (const x of list) {
+    if (x.shot || !isWeb(x.url) || snapSeen.has(x.host)) continue;
+    snapSeen.add(x.host);
+    snapQueue.push(x);
+  }
+  snapNext();
+}
+function snapNext() {
+  while (snapBusy < 2 && snapQueue.length) {
+    const x = snapQueue.shift();
+    snapBusy++;
+    snapOne(x).catch(() => {}).then(() => {
+      snapBusy--;
+      snapNext();
+    });
+  }
+}
+async function snapOne(x) {
+  const w = new BrowserWindow({
+    show: false, width: 1280, height: 800, skipTaskbar: true, focusable: false,
+    webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+  });
+  const wc = w.webContents;
   try {
-    const r = await net.fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=12', { signal: AbortSignal.timeout(4000) });
-    const j = await r.json();
-    const items = (j.hits || []).filter((x) => x.title).map((x) => ({
-      title: String(x.title),
-      url: isWeb(x.url) ? x.url : 'https://news.ycombinator.com/item?id=' + x.objectID,
-      host: hostOf(x.url || '') || 'news.ycombinator.com',
-      points: x.points | 0,
-    }));
-    newsCache = { t: Date.now(), items };
-  } catch {}
-  return newsCache.items;
+    wc.setAudioMuted(true);
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    const guard = (e, target) => isWeb(target) || e.preventDefault();
+    wc.on('will-navigate', guard);
+    wc.on('will-redirect', guard);
+    const loaded = new Promise((r) => wc.once('did-stop-loading', r));
+    wc.loadURL(x.url).catch(() => {});
+    await Promise.race([loaded, new Promise((r) => setTimeout(r, 12000))]);
+    await new Promise((r) => setTimeout(r, 1500));
+    const img = await wc.capturePage();
+    if (img.isEmpty()) return;
+    const jpeg = img.resize({ width: Math.min(1280, img.getSize().width), quality: 'best' }).toJPEG(82);
+    saveShot(x.url, jpeg);
+    if (win && !win.isDestroyed()) win.webContents.send('shot', x.host, 'data:image/jpeg;base64,' + jpeg.toString('base64'));
+  } finally {
+    if (!w.isDestroyed()) w.destroy();
+  }
 }
 
 /* ---------- state out ---------- */
@@ -700,8 +849,19 @@ function createWindow() {
   handle('thumbs', () => Object.fromEntries(order.map((id) => [id, tabs.get(id).snap || null])));
   handle('suggest', (q) => suggest(q));
   handle('marks:get', () => ({ tree: marks, icons }));
-  handle('home', () => home());
-  handle('news', () => news());
+  handle('home', () => {
+    const d = home();
+    snapLater(d.sites);
+    return d;
+  });
+  handle('shelf', (title) => {
+    const list = shelf(title);
+    snapLater(list);
+    return list;
+  });
+  handle('marks:edit', (op) => editMarks(op));
+  handle('menu', (items) => uiMenu(items));
+  handle('mail', (op) => mail(op));
 
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
 

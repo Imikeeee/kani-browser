@@ -33,8 +33,10 @@ const ICONS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
   over: '<path d="M2.5 2.5H7V7H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z"/>',
   marks: '<path d="M4 2.5h8v11l-4-3-4 3z"/>',
+  mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 5l5.5 4 5.5-4"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
+  about: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.4v3.4M8 5.1v.3"/>',
   min: '<path d="M3 8h10"/>',
   max: '<path d="M3.5 3.5h9v9h-9z"/>',
   close: '<path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/>',
@@ -80,12 +82,17 @@ const active = () => S && S.tabs.find((t) => t.id === S.activeId);
 
 /* ---------- look ---------- */
 
+let onLook = null; // the look sheet repaints its slider when the colours change
 function applyLook() {
   const { pair, hue, swap } = S.settings;
+  if (onLook) onLook();
   const p = PAIRS[pair] || PAIRS[0];
   const shift = (c) => (hue ? `oklch(from ${c} l c calc(h + ${hue}))` : c);
+  // Strength turns the ground colour down towards grey and leaves the ink and accent alone.
+  const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
+  const ground = (c) => (k < 1 ? `oklch(from ${shift(c)} l calc(c * ${k}) h)` : shift(c));
   const root = document.documentElement.style;
-  root.setProperty('--a', shift(swap ? p.b : p.a));
+  root.setProperty('--a', ground(swap ? p.b : p.a));
   root.setProperty('--b', shift(swap ? p.a : p.b));
   root.setProperty('--c', shift(p.c && !swap ? p.c : swap ? p.a : p.b));
 }
@@ -332,6 +339,7 @@ function renderTabs(anim) {
   $('#b-over').classList.toggle('live', ui === 'over');
   $('#b-marks').classList.toggle('live', ui === 'marks');
   $('#b-look').classList.toggle('live', ui === 'look');
+  $('#b-mail').classList.toggle('live', ui === 'mail');
 }
 
 /* ---------- tiling ---------- */
@@ -399,7 +407,10 @@ function actions() {
   }
   if (t && t.group) add('Untile this page', '', () => retile('untile', t.id));
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
+  add('Mail', '', () => openSheet('mail'), { stay: true });
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
+  add('Home', 'Ctrl+T', () => openBar('new'), { stay: true });
+  add('What Kani can do', '', () => openSheet('about'), { stay: true });
   add('Look and settings', 'Ctrl+,', () => openSheet('look'), { stay: true });
   if (S.pass.state === 'ready') add('Proton Pass', 'Ctrl+Shift+X', () => api.send('pass:open'));
   if (t) add('Find on this page', 'Ctrl+F', () => openFind());
@@ -417,21 +428,29 @@ async function fill() {
   const items = [];
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (s) => words.every((w) => s.toLowerCase().includes(w));
-  if (text) {
+  // > lists every command. A command typed by its exact name goes first, so Enter runs it.
+  const cmds = text.startsWith('>');
+  if (cmds) {
+    const rest = text.slice(1).trim().toLowerCase().split(/\s+/).filter(Boolean);
+    actions().filter((x) => (rest.length ? rest.every((w) => x.title.toLowerCase().includes(w)) : !x.pair)).forEach((x) => items.push(x));
+  } else if (text) {
+    actions().filter((x) => x.title.toLowerCase() === text.toLowerCase()).forEach((x) => items.push(x));
     const url = looksLikeUrl(text);
     items.push({ kind: url ? 'Go' : 'Search ' + (ENGINES[S.settings.search] || ''), title: text, sub: '', host: url ? hostOf(/^https?:/i.test(text) ? text : 'https://' + text) : '', run: (m) => goTo(text, m) });
   }
-  if (typed && text) {
+  if (cmds) {
+    // commands only
+  } else if (typed && text) {
     S.tabs.filter((t) => t.id !== S.activeId && hit(t.title + ' ' + t.url)).slice(0, 3).forEach((t) =>
       items.push({ kind: 'Open tab', title: t.title, sub: hostOf(t.url), icon: t.favicon, host: hostOf(t.url), run: () => api.send('tab:activate', t.id) }));
     const sug = await api.invoke('suggest', text);
     if (seq !== bar.seq) return;
     sug.forEach((s) => items.push({ kind: s.kind, title: s.title, sub: s.url.replace(/^https?:\/\/(www\.)?/, ''), icon: s.icon, host: hostOf(s.url), url: s.url, run: (m) => goTo(s.url, m) }));
-    actions().filter((x) => hit(x.title)).slice(0, 5).forEach((x) => items.push(x));
+    actions().filter((x) => hit(x.title) && !items.some((y) => y.kind === 'Action' && y.title === x.title)).slice(0, 5).forEach((x) => items.push(x));
   } else if (bar.mode === 'edit') {
     actions().filter((x) => !x.pair).slice(0, 7).forEach((x) => items.push(x));
   }
-  bar.items = items.slice(0, 10);
+  bar.items = items.slice(0, cmds ? 14 : 10);
   bar.sel = 0;
   drawList();
 }
@@ -511,52 +530,235 @@ q.addEventListener('keydown', (e) => {
 
 /* ---------- home: the new tab surface, and what you see with nothing open ---------- */
 
-async function showHome() {
+/* ---------- right-click menus, renaming in place, dragging ---------- */
+
+// items: [label, fn], [label, [submenu]], [label, 'role'], '-' for a line. Falsy entries are skipped.
+async function menu(items) {
+  const fns = [];
+  const conv = (list) =>
+    list.filter(Boolean).map((it) => {
+      if (it === '-') return { type: 'separator' };
+      if (typeof it[1] === 'string') return { role: it[1] };
+      if (Array.isArray(it[1])) return { label: it[0], submenu: conv(it[1]), enabled: it[1].length > 0 };
+      return { label: it[0], id: fns.push(it[1]) - 1, enabled: !!it[1] };
+    });
+  const id = await api.invoke('menu', conv(items));
+  if (id != null && fns[id]) fns[id]();
+}
+const onMenu = (el, make) =>
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    menu(make(e));
+  });
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (e.target.matches('input')) menu([['', 'cut'], ['', 'copy'], ['', 'paste'], '-', ['', 'selectAll']]);
+});
+
+// Swap a label for a text field. Enter or clicking away keeps it, Esc drops it.
+function editText(el, value) {
+  return new Promise((resolve) => {
+    const input = h('input', { class: 'edit', spellcheck: 'false' });
+    const old = [...el.childNodes];
+    el.replaceChildren(input);
+    input.value = value;
+    input.focus();
+    input.select();
+    let done = false;
+    const fin = (v) => {
+      if (done) return;
+      done = true;
+      el.replaceChildren(...old);
+      resolve(v && v !== value ? v : null);
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') fin(input.value.trim());
+      else if (e.key === 'Escape') fin(null);
+    });
+    input.addEventListener('blur', () => fin(input.value.trim()));
+    for (const ev of ['click', 'pointerdown', 'dblclick', 'contextmenu']) input.addEventListener(ev, (e) => e.stopPropagation());
+  });
+}
+
+// Dragging bookmarks and folders. `drag` is what is in the air.
+let drag = null;
+document.addEventListener('dragend', () => {
+  drag = null;
+  document.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+});
+function canDrag(el, what, text) {
+  el.draggable = true;
+  el.addEventListener('dragstart', (e) => {
+    e.stopPropagation();
+    drag = what;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', text || '');
+  });
+}
+function canDrop(el, ok, done) {
+  el.addEventListener('dragover', (e) => {
+    if (!drag || !ok(drag)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    el.classList.add('drop');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drop'));
+  el.addEventListener('drop', (e) => {
+    el.classList.remove('drop');
+    if (!drag || !ok(drag)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const d = drag;
+    drag = null;
+    done(d);
+  });
+}
+const samePath = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// The shelf: one row of names (most used, then your bookmark folders), and the sites of the one you picked.
+let lastShelf = '';
+let renameShelf = '';
+async function showHome(quiet) {
   homeEl.hidden = false;
   homeEl.classList.remove('typing');
   const d = await api.invoke('home');
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  const sites = d.sites.filter((s) => !/placeholder/.test(s.host)).map((s) => {
-    const card = h(
-      'div',
-      { class: 'site', title: s.url },
-      h('div', { class: 'shot' }, s.shot ? h('img', { src: s.shot, alt: '' }) : h('b', null, s.host.charAt(0))),
-      h('div', { class: 'name' }, fav(s.icon, s.host), h('span', null, s.title)),
-      h('div', { class: 'host' }, s.host),
-    );
-    card.addEventListener('click', (e) => openSite(card, s.url, e));
-    return card;
-  });
-  const news = h('ol', { class: 'news' });
-  homeEl.replaceChildren(
-    h(
-      'div',
-      { class: 'col' },
-      h('h1', null, date),
-      h(
+  const folders = d.folders;
+  const names = ['Most used', ...folders.map((f) => f.title)];
+  const cache = { 'Most used': d.sites.filter((s) => !/placeholder/.test(s.host)) };
+  const edit = async (op) => {
+    await api.invoke('marks:edit', op);
+    showHome(true);
+  };
+  const newFolder = async () => {
+    let title = 'New folder';
+    for (let n = 2; names.includes(title); n++) title = 'New folder ' + n;
+    await api.invoke('marks:edit', { do: 'folder', to: [], title });
+    lastShelf = renameShelf = title;
+    showHome(true);
+  };
+  const grid = h('div', { class: 'shelf' });
+  const more = h('button', { class: 'more', hidden: '' });
+  const nav = h('div', { class: 'shelves' });
+  const pick = async (name, still) => {
+    lastShelf = name;
+    [...nav.children].forEach((b) => b.classList.toggle('sel', b.dataset.name === name));
+    const list = cache[name] || (cache[name] = await api.invoke('shelf', name));
+    if (lastShelf !== name) return;
+    const here = folders.find((f) => f.title === name);
+    const cards = list.map((s, i) => {
+      const card = h(
         'div',
-        { class: 'body' },
-        h(
-          'div',
-          null,
-          h('h2', null, 'Your sites'),
-          sites.length ? h('div', { class: 'sites' }, sites) : h('p', { class: 'none' }, 'The sites you visit most will show here, as you last saw them.'),
-          d.folders.length > 0 &&
-            h('div', { class: 'folders' }, h('h2', null, 'Bookmark folders'), h('div', null, d.folders.map((f) => h('button', { class: 'opt', onclick: () => openSheet('marks', f.title) }, f.title, h('i', null, String(f.count)))))),
-        ),
-        h('div', null, h('h2', null, 'Hacker News front page'), news),
-      ),
-    ),
+        { class: 'site' + (i === 0 ? ' big' : ''), title: s.url, 'data-host': s.host },
+        h('div', { class: 'shot' }, s.shot ? h('img', { src: s.shot, alt: '', draggable: 'false' }) : h('b', null, s.host.charAt(0))),
+        h('div', { class: 'name' }, fav(s.icon, s.host), h('span', null, s.title)),
+        h('div', { class: 'host' }, s.host),
+      );
+      card.addEventListener('click', (e) => openSite(card, s.url, e));
+      onMenu(card, () => [
+        ['Open in a new tab', () => leaveTo(s.url)],
+        S.tabs.length > 0 && ['Open beside this page', () => leaveTo(s.url, { shiftKey: true })],
+        ['Copy address', () => api.invoke('marks:edit', { do: 'copy', url: s.url })],
+        '-',
+        ...(s.path
+          ? [
+              ['Rename', async () => {
+                const t = await editText($('.name span:last-child', card), s.title);
+                if (t) edit({ do: 'rename', path: s.path, title: t });
+              }],
+              ['Change address', async () => {
+                const u = await editText($('.host', card), s.url);
+                if (u) edit({ do: 'rename', path: s.path, url: u });
+              }],
+              ['Move to', folders.filter((f) => f.title !== name).map((f) => [f.title, () => edit({ do: 'move', path: s.path, to: [f.at] })])],
+              i > 0 && ['Make it the big one', () => edit({ do: 'move', path: s.path, to: list[0].path.slice(0, -1), at: list[0].path[list[0].path.length - 1] })],
+              '-',
+              ['Remove bookmark', () => edit({ do: 'remove', path: s.path })],
+            ]
+          : [
+              ['Save to', folders.map((f) => [f.title, () => edit({ do: 'add', to: [f.at], title: s.title, url: s.url })])],
+              ['Remove from most used', () => edit({ do: 'forget', host: s.host })],
+            ]),
+      ]);
+      if (s.path) {
+        canDrag(card, { path: s.path }, s.url);
+        canDrop(card, (x) => !x.folder && !samePath(x.path, s.path), (x) => edit({ do: 'move', path: x.path, to: s.path.slice(0, -1), at: s.path[s.path.length - 1] }));
+      } else if (folders.length) canDrag(card, { add: { title: s.title, url: s.url } }, s.url);
+      return card;
+    });
+    grid.replaceChildren(...cards);
+    if (!cards.length) grid.append(h('p', { class: 'none' }, here ? 'Nothing in this folder yet. Drag a site onto its name, or right-click a site and pick Move to.' : 'The sites you visit most will show here, as you last saw them.'));
+    else if (!still) M.animate(cards, { opacity: [0, 1], y: [18, 0] }, { ...SP, delay: M.stagger(0.03) });
+    const total = here ? here.count : 0;
+    more.hidden = total <= list.length;
+    more.textContent = `All ${total} in ${name}`;
+    more.onclick = () => openSheet('marks', name);
+  };
+  nav.append(
+    ...names.map((n) => {
+      const f = folders.find((x) => x.title === n);
+      const el = h('div', { class: 'nm', 'data-name': n, onclick: () => pick(n) }, n);
+      if (!f) return el;
+      const i = folders.indexOf(f);
+      const rename = async () => {
+        const t = await editText(el, f.title);
+        if (!t) return;
+        if (lastShelf === f.title) lastShelf = t;
+        edit({ do: 'rename', path: [f.at], title: t });
+      };
+      el.rename = rename;
+      onMenu(el, () => [
+        ['Rename', rename],
+        ['Move left', i > 0 && (() => edit({ do: 'move', path: [f.at], to: [], at: folders[i - 1].at }))],
+        ['Move right', i < folders.length - 1 && (() => edit({ do: 'move', path: [f.at], to: [], at: folders[i + 1].at + 1 }))],
+        ['Open in Bookmarks', () => openSheet('marks', f.title)],
+        '-',
+        ['New folder', newFolder],
+        [f.count ? `Delete folder and its ${f.count} bookmarks` : 'Delete folder', () => {
+          if (lastShelf === f.title) lastShelf = '';
+          edit({ do: 'remove', path: [f.at] });
+        }],
+      ]);
+      canDrag(el, { path: [f.at], folder: true }, f.title);
+      canDrop(el, (x) => (x.folder ? x.path[0] !== f.at : true), (x) => {
+        if (x.folder) edit({ do: 'move', path: x.path, to: [], at: x.path[0] < f.at ? f.at + 1 : f.at });
+        else if (x.add) edit({ do: 'add', to: [f.at], ...x.add });
+        else edit({ do: 'move', path: x.path, to: [f.at] });
+      });
+      return el;
+    }),
+    h('div', { class: 'nm add', title: 'New folder', onclick: newFolder }, '+'),
   );
-  M.animate(homeEl, { opacity: [0, 1] }, SOFT);
-  if (sites.length) M.animate(sites, { opacity: [0, 1], y: [22, 0] }, { ...SP, delay: M.stagger(0.035) });
-  const items = await api.invoke('news');
-  news.replaceChildren(
-    ...items.map((n) => h('li', { onclick: (e) => leaveTo(n.url, e) }, h('div', { class: 't' }, n.title), h('div', { class: 'm' }, `${n.host}, ${n.points} points`))),
-  );
-  if (!items.length) news.append(h('li', { class: 'm' }, 'No headlines right now.'));
-  else M.animate([...news.children], { opacity: [0, 1], x: [14, 0] }, { ...SP, delay: M.stagger(0.025) });
+  const col = h('div', { class: 'col' }, h('h1', null, date), h('div', { class: 'body' }, nav, grid, more));
+  onMenu(col, () => [
+    ['New folder', newFolder],
+    ['Undo last bookmark change', () => edit({ do: 'undo' })],
+    '-',
+    ['Bookmarks', () => openSheet('marks')],
+    ['Look and settings', () => openSheet('look')],
+  ]);
+  homeEl.replaceChildren(col);
+  if (!quiet) M.animate(homeEl, { opacity: [0, 1] }, SOFT);
+  pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
+  if (renameShelf) {
+    const el = [...nav.children].find((x) => x.dataset.name === renameShelf);
+    renameShelf = '';
+    if (el && el.rename) el.rename();
+  }
+
 }
+
+// A picture made in the background lands on its tile.
+api.on('shot', (host, src) => {
+  for (const card of homeEl.querySelectorAll('.site')) {
+    if (card.dataset.host !== host) continue;
+    const img = h('img', { src, alt: '', draggable: 'false' });
+    $('.shot', card).replaceChildren(img);
+    M.animate(img, { opacity: [0, 1] }, SOFT);
+  }
+});
 
 async function leaveTo(url, e) {
   const beside = !!(e && e.shiftKey) && S.tabs.length > 0;
@@ -593,66 +795,363 @@ async function openSheet(kind, arg) {
   scrim.classList.add('top');
   sheet.className = kind;
   if (kind === 'marks') await buildMarks(arg);
+  else if (kind === 'about') buildAbout();
+  else if (kind === 'mail') buildMail();
   else buildLook();
+  placeSheet();
   sheet.hidden = false;
   M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
   M.animate(scrim, { opacity: [0, 1] }, SOFT);
   renderTabs();
 }
 
-async function buildMarks(startFolder) {
+async function buildMarks(startFolder, keep) {
   const { tree, icons } = await api.invoke('marks:get');
   const folders = [];
   const all = [];
-  const walk = (nodes, depth, trail) => {
+  const where_ = new Map(); // bookmark -> the folder trail it sits in
+  const at_ = new Map(); // bookmark -> its index path in the tree
+  const walk = (nodes, depth, trail, at) => {
     const own = [];
-    for (const n of nodes) {
+    nodes.forEach((n, i) => {
       if (n.children) {
-        const f = { title: n.title, depth, items: [], total: 0 };
+        const f = { title: n.title, path: trail.concat(n.title).join(' / '), at: at.concat(i), sibs: nodes, depth, items: [], total: 0 };
         folders.push(f);
         const before = all.length;
-        f.items = walk(n.children, depth + 1, trail.concat(n.title));
+        f.items = walk(n.children, depth + 1, trail.concat(n.title), f.at);
         f.total = all.length - before;
       } else if (!/placeholder\.url/.test(n.url)) {
         own.push(n);
         all.push(n);
+        where_.set(n, trail.join(' / '));
+        at_.set(n, at.concat(i));
       }
-    }
+    });
     return own;
   };
-  const loose = walk(tree, 0, []);
-  const top = { title: 'All bookmarks', depth: 0, items: all, total: all.length };
-  const lists = [top, ...(loose.length && folders.length ? [{ title: 'Unsorted', depth: 0, items: loose, total: loose.length }] : []), ...folders];
-  let cur = lists.find((f) => f.title === startFolder) || top;
+  const loose = walk(tree, 0, [], []);
+  const cols = [...folders, ...(loose.length ? [{ title: 'Unsorted', path: '', at: [], root: true, items: loose }] : [])];
 
+  const again = (extra) => buildMarks(null, { y: $('.bm', sheet).scrollTop, q: filter.value, ...extra });
+  const edit = async (op, extra) => {
+    await api.invoke('marks:edit', op);
+    await again(extra);
+    if (!homeEl.hidden) showHome(true);
+  };
+  const newFolder = async () => {
+    let title = 'New folder';
+    for (let n = 2; tree.some((x) => x.children && x.title === title); n++) title = 'New folder ' + n;
+    edit({ do: 'folder', to: [], title }, { rename: String(tree.length) });
+  };
+  const places = (skip) => cols.filter((f) => f !== skip).map((f) => [f.path || f.title, f]);
+
+  const row = (m, where) => {
+    const host = hostOf(m.url);
+    const path = at_.get(m);
+    const el = h('div', { class: 'row', title: m.url, onclick: (e) => leaveTo(m.url, e) }, fav(icons[host], host || m.title), h('div', null, h('div', { class: 'name' }, m.title), h('div', { class: 'host' }, where ? `${host}, ${where}` : host)));
+    const home = cols.find((f) => f.items.includes(m));
+    onMenu(el, () => [
+      ['Open in a new tab', () => leaveTo(m.url)],
+      S.tabs.length > 0 && ['Open beside this page', () => leaveTo(m.url, { shiftKey: true })],
+      ['Copy address', () => api.invoke('marks:edit', { do: 'copy', url: m.url })],
+      '-',
+      ['Rename', async () => {
+        const t = await editText($('.name', el), m.title);
+        if (t) edit({ do: 'rename', path, title: t });
+      }],
+      ['Change address', async () => {
+        const u = await editText($('.name', el), m.url);
+        if (u) edit({ do: 'rename', path, url: u });
+      }],
+      ['Move to', places(home).map(([label, f]) => [label, () => edit({ do: 'move', path, to: f.at })])],
+      '-',
+      ['Remove bookmark', () => edit({ do: 'remove', path })],
+    ]);
+    canDrag(el, { path }, m.url);
+    if (!where) canDrop(el, (x) => !x.folder && x.path && !samePath(x.path, path), (x) => edit({ do: 'move', path: x.path, to: path.slice(0, -1), at: path[path.length - 1] }));
+    return el;
+  };
+  // The board: every folder is a column, all of them on screen at once.
+  const board = h(
+    'div',
+    { class: 'board' },
+    cols.map((f) => {
+      const head = h('h2', { title: f.path }, h('span', null, f.title), h('i', null, String(f.items.length)));
+      const sec = h('section', { 'data-at': f.at.join('.') }, head, h('div', { class: 'list' }, f.items.map((m) => row(m)), !f.items.length && h('p', { class: 'none' }, 'Drag bookmarks here.')));
+      canDrop(sec, (x) => !!x.path && !(x.folder && (f.root || samePath(x.path, f.at))), (x) => {
+        if (!x.folder) return edit({ do: 'move', path: x.path, to: f.at });
+        const same = samePath(x.path.slice(0, -1), f.at.slice(0, -1));
+        const i = f.at[f.at.length - 1];
+        edit({ do: 'move', path: x.path, to: f.at.slice(0, -1), at: same && x.path[x.path.length - 1] < i ? i + 1 : i });
+      });
+      if (f.root) return sec;
+      const i = f.at[f.at.length - 1];
+      const up = f.at.slice(0, -1);
+      const prev = f.sibs.findLastIndex((n, k) => k < i && n.children);
+      const next = f.sibs.findIndex((n, k) => k > i && n.children);
+      const rename = async () => {
+        const t = await editText($('span', head), f.title);
+        if (t) edit({ do: 'rename', path: f.at, title: t });
+      };
+      sec.rename = rename;
+      head.addEventListener('dblclick', rename);
+      onMenu(head, () => [
+        ['Rename', rename],
+        ['Move earlier', prev >= 0 && (() => edit({ do: 'move', path: f.at, to: up, at: prev }))],
+        ['Move later', next >= 0 && (() => edit({ do: 'move', path: f.at, to: up, at: next + 1 }))],
+        '-',
+        ['New folder', newFolder],
+        [f.total ? `Delete folder and its ${f.total} bookmarks` : 'Delete folder', () => edit({ do: 'remove', path: f.at })],
+      ]);
+      canDrag(head, { path: f.at, folder: true }, f.title);
+      return sec;
+    }),
+    h('button', { class: 'newcol', onclick: newFolder }, 'New folder'),
+  );
+  // Just type: every bookmark, best match first. Folder names count, so "work figma" narrows.
   const rows = h('div', { class: 'rows' });
-  const nav = h('nav');
-  const filter = h('input', { id: 'filter', placeholder: 'Filter bookmarks', spellcheck: 'false' });
-  const draw = (stagger) => {
+  const found = h('div', { class: 'scroll', hidden: '' }, rows);
+  const filter = h('input', { id: 'filter', placeholder: 'Type to find a bookmark, Enter opens the first', spellcheck: 'false' });
+  let hits = [];
+  let sel = 0;
+  const mark = () => [...rows.children].forEach((r, i) => r.classList.toggle('sel', i === sel));
+  const draw = () => {
     const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const src = words.length ? all : cur.items;
-    const shown = src.filter((m) => words.every((w) => (m.title + ' ' + m.url).toLowerCase().includes(w))).slice(0, 240);
-    rows.replaceChildren(
+    board.hidden = words.length > 0;
+    found.hidden = !words.length;
+    if (!words.length) return;
+    hits = [];
+    for (const m of all) {
+      const t = m.title.toLowerCase();
+      const host = hostOf(m.url);
+      const where = (where_.get(m) || '').toLowerCase();
+      let score = 0;
+      for (const w of words) {
+        const s = t.startsWith(w) ? 6 : new RegExp('\\b' + w.replace(/[^a-z0-9]/g, '\\$&')).test(t) ? 4 : t.includes(w) ? 3 : host.startsWith(w) ? 4 : host.includes(w) ? 2 : where.includes(w) ? 1.5 : m.url.toLowerCase().includes(w) ? 1 : 0;
+        if (!s) { score = 0; break; }
+        score += s;
+      }
+      if (score) hits.push({ m, score });
+    }
+    hits.sort((a, b) => b.score - a.score);
+    hits = hits.slice(0, 60);
+    sel = 0;
+    rows.replaceChildren(...hits.map((x) => row(x.m, where_.get(x.m))));
+    if (!hits.length) rows.append(h('p', { class: 'none' }, 'Nothing matches.'));
+    mark();
+  };
+  filter.addEventListener('input', draw);
+  filter.addEventListener('keydown', (e) => {
+    if (!hits.length || found.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1)));
+      mark();
+      rows.children[sel].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      leaveTo(hits[sel].m.url, e);
+    }
+  });
+  const body = h('div', { class: 'bm' }, filter, board, found);
+  onMenu(body, () => [
+    ['New folder', newFolder],
+    ['Undo last change', () => edit({ do: 'undo' })],
+  ]);
+  sheet.replaceChildren(
+    h('header', null, h('h1', null, 'Bookmarks'), h('p', null, `${all.length} saved. Right-click to edit, drag to move.`)),
+    body,
+  );
+  if (keep) {
+    filter.value = keep.q || '';
+    draw();
+    body.scrollTop = keep.y || 0;
+    const sec = keep.rename && [...board.children].find((x) => x.dataset.at === keep.rename);
+    if (sec && sec.rename) {
+      sec.scrollIntoView({ block: 'nearest' });
+      sec.rename();
+    }
+    return;
+  }
+  M.animate([...board.children].slice(0, 12), { opacity: [0, 1], y: [14, 0] }, { ...SP, delay: M.stagger(0.03) });
+  const start = cols.findIndex((f) => f.title === startFolder);
+  setTimeout(() => {
+    if (start > 0) board.children[start].scrollIntoView({ block: 'nearest' });
+    filter.focus();
+  }, 50);
+}
+
+/* ---------- mail: every account in one inbox ---------- */
+
+function buildMail() {
+  const mail = (op) => api.invoke('mail', op);
+  let accts = [];
+  let msgs = [];
+  let cur = 'all';
+  let open = null;
+  const status = h('p', null, '');
+  const flip = h('div', { class: 'flip' });
+  const list = h('div', { class: 'mlist' });
+  const pane = h('div', { class: 'mpane' });
+  const nameOf = (id) => (accts.find((a) => a.id === id) || {}).email || '';
+  const when = (t) => {
+    const d = new Date(t);
+    return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  };
+  const field = (label, props) => h('label', { class: 'field' }, h('span', null, label), h(props.rows ? 'textarea' : 'input', { spellcheck: 'false', autocomplete: 'off', ...props }));
+
+  const drawFlip = () => {
+    const tab = (id, label, n) => h('button', { class: 'opt' + (cur === id ? ' sel' : ''), onclick: () => ((cur = id), drawFlip(), drawList()) }, label, n > 0 && h('i', null, String(n)));
+    const unread = (id) => msgs.filter((m) => !m.seen && (id === 'all' || m.acct === id)).length;
+    flip.replaceChildren(
+      tab('all', 'All', unread('all')),
+      ...accts.map((a) => {
+        const b = tab(a.id, a.email, unread(a.id));
+        onMenu(b, () => [
+          ['Write from this account', () => write({ from: a.id })],
+          '-',
+          ['Remove this account from Kani', async () => {
+            await mail({ do: 'remove', id: a.id });
+            cur = 'all';
+            load();
+          }],
+        ]);
+        return b;
+      }),
+      h('button', { class: 'opt', onclick: () => addForm() }, 'Add account'),
+    );
+  };
+  const drawList = () => {
+    const shown = msgs.filter((m) => cur === 'all' || m.acct === cur);
+    list.replaceChildren(
       ...shown.map((m) => {
-        const host = hostOf(m.url);
-        return h('div', { class: 'row', title: m.url, onclick: (e) => leaveTo(m.url, e) }, fav(icons[host], host || m.title), h('div', null, h('div', { class: 'name' }, m.title), h('div', { class: 'host' }, host)));
+        const row = h(
+          'div',
+          { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), onclick: () => read(m) },
+          h('div', { class: 'top' }, h('b', null, m.from), h('i', null, when(m.date))),
+          h('div', { class: 'sub' }, m.subject),
+          cur === 'all' && accts.length > 1 && h('div', { class: 'to' }, nameOf(m.acct)),
+        );
+        onMenu(row, () => [
+          ['Open', () => read(m)],
+          ['Reply', () => write({ from: m.acct, to: m.addr, subject: /^re:/i.test(m.subject) ? m.subject : 'Re: ' + m.subject })],
+          ['Copy sender address', () => api.invoke('marks:edit', { do: 'copy', url: m.addr })],
+        ]);
+        return row;
       }),
     );
-    if (!shown.length) rows.append(h('p', { class: 'none' }, words.length ? 'Nothing matches.' : 'Nothing in this folder itself. Pick a folder inside it.'));
-    else if (stagger) M.animate([...rows.children].slice(0, 30), { opacity: [0, 1], y: [10, 0] }, { ...SOFT, delay: M.stagger(0.012) });
-    [...nav.children].forEach((b, i) => b.classList.toggle('sel', !words.length && lists[i] === cur));
+    if (!shown.length && accts.length) list.append(h('p', { class: 'none' }, 'Nothing here.'));
   };
-  nav.append(
-    ...lists.map((f) =>
-      h('button', { style: `padding-left:${8 + f.depth * 14}px`, onclick: () => ((cur = f), (filter.value = ''), draw(true)) }, h('span', null, f.title), h('i', null, String(f.total)))),
-  );
-  filter.addEventListener('input', () => draw(false));
+
+  const load = async () => {
+    accts = (await mail({ do: 'accounts' })) || [];
+    drawFlip();
+    if (!accts.length) {
+      msgs = [];
+      drawList();
+      status.textContent = 'No accounts yet.';
+      return addForm();
+    }
+    status.textContent = 'Checking mail.';
+    const r = (await mail({ do: 'inbox' })) || { messages: [], errors: ['Could not check mail.'] };
+    msgs = r.messages;
+    status.textContent = r.errors.length ? r.errors.join(' ') : `${msgs.length} messages across ${accts.length} ${accts.length === 1 ? 'account' : 'accounts'}.`;
+    drawFlip();
+    drawList();
+    if (!pane.firstChild) pane.replaceChildren(h('p', { class: 'none' }, 'Pick a message, or write one.'));
+  };
+
+  const read = async (m) => {
+    open = m;
+    m.seen = true;
+    drawFlip();
+    drawList();
+    pane.replaceChildren(h('h2', null, m.subject), h('p', { class: 'meta' }, 'Opening.'));
+    const r = (await mail({ do: 'read', acct: m.acct, uid: m.uid })) || { error: 'Could not open it.' };
+    if (open !== m) return;
+    if (r.error) return pane.replaceChildren(h('h2', null, m.subject), h('p', { class: 'meta' }, r.error));
+    pane.replaceChildren(
+      h('h2', null, r.subject),
+      h('p', { class: 'meta' }, `${r.from}, ${new Date(r.date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. To ${nameOf(m.acct)}.`),
+      h('div', { class: 'acts' }, h('button', { class: 'opt', onclick: () => write({ from: m.acct, to: r.replyTo, subject: /^re:/i.test(r.subject) ? r.subject : 'Re: ' + r.subject, inReplyTo: r.id, quote: r }) }, 'Reply')),
+      r.files.length > 0 && h('p', { class: 'meta' }, 'Attached, not shown yet: ' + r.files.join(', ')),
+      h('div', { class: 'body' }, r.text || 'This message has no text.'),
+    );
+    pane.scrollTop = 0;
+  };
+
+  // Writing: one sheet, and you pick which account it leaves from.
+  const write = (d = {}) => {
+    if (!accts.length) return addForm();
+    open = null;
+    drawList();
+    let from = d.from || (cur !== 'all' ? cur : accts[0].id);
+    const seg = h('div', { class: 'seg' });
+    const drawSeg = () => seg.replaceChildren(...accts.map((a) => h('button', { class: 'opt' + (a.id === from ? ' sel' : ''), onclick: () => ((from = a.id), drawSeg()) }, a.email)));
+    drawSeg();
+    const to = field('To', { value: d.to || '' });
+    const subject = field('Subject', { value: d.subject || '' });
+    const body = field('Message', { rows: '14' });
+    if (d.quote) $('textarea', body).value = '\n\n' + d.quote.from + ' wrote:\n' + d.quote.text.split('\n').map((l) => '> ' + l).join('\n').slice(0, 20000);
+    const note = h('p', { class: 'meta' }, '');
+    const go = h('button', { class: 'opt sel', onclick: async () => {
+      go.disabled = true;
+      note.textContent = 'Sending.';
+      const r = (await mail({ do: 'send', from, to: $('input', to).value, subject: $('input', subject).value, text: $('textarea', body).value, inReplyTo: d.inReplyTo })) || { error: 'Could not send.' };
+      go.disabled = false;
+      if (r.error) return (note.textContent = r.error);
+      pane.replaceChildren(h('p', { class: 'none' }, 'Sent from ' + nameOf(from) + '.'));
+    } }, 'Send');
+    pane.replaceChildren(h('h2', null, d.to ? 'Reply' : 'New message'), h('label', { class: 'field' }, h('span', null, 'From'), seg), to, subject, body, h('div', { class: 'acts' }, go, note));
+    setTimeout(() => $(d.to ? 'textarea' : 'input', d.to ? body : to).focus(), 30);
+    if (d.to) $('textarea', body).setSelectionRange(0, 0);
+  };
+
+  const addForm = () => {
+    open = null;
+    let kind = 'gmail';
+    const seg = h('div', { class: 'seg' });
+    const drawSeg = () => seg.replaceChildren(...[['gmail', 'Gmail'], ['icloud', 'iCloud'], ['yahoo', 'Yahoo'], ['fastmail', 'Fastmail']].map(([k, l]) => h('button', { class: 'opt' + (k === kind ? ' sel' : ''), onclick: () => ((kind = k), drawSeg()) }, l)));
+    drawSeg();
+    const email = field('Address', { placeholder: 'you@gmail.com' });
+    $('input', email).addEventListener('input', (e) => {
+      const d = e.target.value.split('@')[1] || '';
+      const k = /^(icloud|me|mac)\./.test(d) ? 'icloud' : /^yahoo\./.test(d) ? 'yahoo' : /^fastmail\./.test(d) ? 'fastmail' : /^g(oogle)?mail\./.test(d) ? 'gmail' : kind;
+      if (k !== kind) ((kind = k), drawSeg());
+    });
+    const pw = field('App password', { type: 'password' });
+    const note = h('p', { class: 'meta' }, '');
+    const go = h('button', { class: 'opt sel', onclick: async () => {
+      go.disabled = true;
+      note.textContent = 'Signing in.';
+      const r = (await mail({ do: 'add', kind, email: $('input', email).value, password: $('input', pw).value })) || { error: 'Could not add it.' };
+      $('input', pw).value = '';
+      go.disabled = false;
+      if (r.error) return (note.textContent = r.error);
+      pane.replaceChildren();
+      load();
+    } }, 'Add account');
+    pane.replaceChildren(
+      h('h2', null, 'Add an account'),
+      h('p', { class: 'meta' }, 'Kani signs in with an app password, a separate password you make for one app. Your normal password is never asked for. It is kept on this PC only, encrypted by Windows.'),
+      h('label', { class: 'field' }, h('span', null, 'Provider'), seg),
+      email,
+      pw,
+      h('div', { class: 'acts' }, go, note),
+      h('p', { class: 'meta' }, 'Where to make one:'),
+      h('ul', { class: 'plain' },
+        h('li', null, h('a', { onclick: () => leaveTo('https://myaccount.google.com/apppasswords') }, 'Gmail'), ': needs 2-step verification on. Also works for Google Workspace addresses if the admin allows it.'),
+        h('li', null, h('a', { onclick: () => leaveTo('https://account.apple.com/account/manage') }, 'iCloud'), ': Sign-In and Security, then App-Specific Passwords.'),
+        h('li', null, 'Outlook and Proton Mail do not allow this kind of sign-in, so they are not here yet.'),
+      ),
+    );
+  };
+
   sheet.replaceChildren(
-    h('header', null, h('h1', null, 'Bookmarks'), h('p', null, `${all.length} saved. Shift+click opens one beside the page.`)),
-    h('div', { class: 'marks' }, nav, h('div', { class: 'scroll' }, filter, rows)),
+    h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', onclick: () => write() }, 'Write'), h('button', { class: 'opt', onclick: () => load() }, 'Check now')),
+    h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, list), pane),
   );
-  draw(true);
-  setTimeout(() => filter.focus(), 50);
+  load();
 }
 
 function buildLook() {
@@ -669,6 +1168,19 @@ function buildLook() {
     return box;
   };
   const hue = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(s.hue) });
+  // The slider is a strip of what you would get: ground on top, accent under it, at every position.
+  const paintHue = () => {
+    const { pair, swap } = S.settings;
+    const p = PAIRS[pair] || PAIRS[0];
+    const band = (c) => {
+      const stops = [];
+      for (let d = -180; d <= 180; d += 20) stops.push(`oklch(from ${c} l c calc(h + ${d}))`);
+      return `linear-gradient(to right in oklch, ${stops.join(', ')})`;
+    };
+    hue.style.background = `${band(swap ? p.b : p.a)} top / 100% 50% no-repeat, ${band(p.c && !swap ? p.c : swap ? p.a : p.b)} bottom / 100% 50% no-repeat`;
+  };
+  paintHue();
+  onLook = paintHue;
   const presets = h('div', null);
   let box = null;
   let group = '';
@@ -687,6 +1199,8 @@ function buildLook() {
     box.append(btn);
   });
   hue.addEventListener('input', () => set({ hue: +hue.value }));
+  const strength = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.strength ?? 100) });
+  strength.addEventListener('input', () => set({ strength: +strength.value }));
   const keys = [
     ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Step back', 'Ctrl+Space'], ['Bookmarks', 'Ctrl+B'],
     ['Bookmark this page', 'Ctrl+D'], ['Tile a tab beside this one', 'Shift+click it'], ['Find on page', 'Ctrl+F'], ['Close tab', 'Ctrl+W'],
@@ -702,7 +1216,8 @@ function buildLook() {
         'div',
         null,
         h('h2', null, 'Colours'),
-        h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), set({ hue: 0, swap: false })) }, 'Reset')),
+        h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset')),
+        h('div', { class: 'line' }, h('label', null, 'Ground strength'), strength),
         presets,
       ),
       h(
@@ -720,6 +1235,100 @@ function buildLook() {
       h('h2', null, 'Keys'),
       h('div', { class: 'keys' }, keys.flatMap(([a, b]) => [h('span', null, a), h('span', null, b)])),
       ),
+    ),
+  );
+}
+
+// A sheet can be dragged by its top and resized from its corner, so what is behind it stays in view.
+// Double-click the top to put it back in the middle.
+let sheetBox = null;
+function placeSheet() {
+  const s = sheet.style;
+  if (!sheetBox) {
+    s.left = s.top = s.right = s.bottom = s.width = s.height = s.margin = '';
+    scrim.classList.remove('clear');
+    return;
+  }
+  const W = sheet.parentElement.clientWidth;
+  const H = sheet.parentElement.clientHeight;
+  const w = Math.min(sheetBox.w, W);
+  const hh = Math.min(sheetBox.h, H);
+  s.margin = '0';
+  s.right = s.bottom = 'auto';
+  s.width = w + 'px';
+  s.height = hh + 'px';
+  s.left = Math.max(80 - w, Math.min(W - 80, sheetBox.x)) + 'px';
+  s.top = Math.max(0, Math.min(H - 48, sheetBox.y)) + 'px';
+  scrim.classList.add('clear');
+}
+const readSheet = () => (sheetBox = { x: sheet.offsetLeft, y: sheet.offsetTop, w: sheet.offsetWidth, h: sheet.offsetHeight });
+sheet.addEventListener('pointerdown', (e) => {
+  const grip = e.offsetX > sheet.clientWidth - 22 && e.offsetY > sheet.clientHeight - 22 && e.target === sheet;
+  const top = e.target.closest('#sheet > header') && !e.target.closest('button, input, a');
+  if (!grip && !top) return;
+  readSheet();
+  placeSheet();
+  if (!top) return;
+  const from = { x: e.clientX - sheetBox.x, y: e.clientY - sheetBox.y };
+  sheet.setPointerCapture(e.pointerId);
+  const move = (m) => {
+    sheetBox.x = m.clientX - from.x;
+    sheetBox.y = m.clientY - from.y;
+    placeSheet();
+  };
+  const up = () => {
+    sheet.removeEventListener('pointermove', move);
+    sheet.removeEventListener('pointerup', up);
+    readSheet();
+  };
+  sheet.addEventListener('pointermove', move);
+  sheet.addEventListener('pointerup', up);
+});
+sheet.addEventListener('dblclick', (e) => {
+  if (!e.target.closest('#sheet > header') || e.target.closest('button, input, a')) return;
+  sheetBox = null;
+  placeSheet();
+});
+
+// What the browser does, said plainly. A row with a key can be clicked to try it.
+function buildAbout() {
+  const go = (fn) => () => closeUi().then(fn);
+  const works = [
+    ['One bar for everything', 'Search, addresses, open tabs, bookmarks, history and commands in the same field.', 'Ctrl+L', go(() => openBar('edit'))],
+    ['Tabs that make room', 'The tab you are on grows into the address field. The rest shrink to their icons.', 'Ctrl+T', go(() => openBar('new'))],
+    ['Step back', 'Every open tab as a card, filling the window. Arrow keys and Enter to pick one.', 'Ctrl+Space', go(() => openOver())],
+    ['Tiling', 'Up to four pages side by side in one window.', 'Shift+click a tab'],
+    ['Colours', `${PAIRS.length} presets, a hue slider and a swap. The whole browser takes the colours.`, 'Ctrl+,', () => openSheet('look')],
+    ['Home', 'Your most used sites with their last screenshot, and headlines. Shows when no tab is open.'],
+    ['Bookmarks', 'Brought over from Vivaldi, as folders and a searchable list. No bookmark bar.', 'Ctrl+B', () => openSheet('marks')],
+    ['Proton Pass', 'The real extension, loaded inside the browser.', 'Ctrl+Shift+X', go(() => api.send('pass:open'))],
+    ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', '', () => openSheet('mail')],
+    ['Find on page', '', 'Ctrl+F', go(() => openFind())],
+  ];
+  const safe = [
+    'Every page runs in its own locked box and cannot reach your files or the browser itself.',
+    'Camera, microphone, location and notifications are refused unless you allow them.',
+    'Nothing was copied from Vivaldi except bookmarks. No cookies, no passwords.',
+    'No telemetry, no accounts, no sync. Your data stays in a folder on this PC.',
+  ];
+  const missing = [
+    'Mail: attachments, folders other than the inbox, archive and delete, Outlook.',
+    'A home page you can arrange: your own feeds, pinned sites, sections.',
+    'Downloads list, history page, saved sessions.',
+    'Safe Browsing warnings and automatic Chromium updates.',
+  ];
+  sheet.replaceChildren(
+    h('header', null, h('h1', null, 'What Kani does'), h('p', null, 'Your own browser. Chromium inside, everything you see is ours.')),
+    h(
+      'div',
+      { class: 'scroll look' },
+      h(
+        'div',
+        null,
+        h('h2', null, 'Working now'),
+        h('div', { class: 'feats' }, works.map(([name, line, key, run]) => h(run ? 'button' : 'div', { class: 'feat', onclick: run || null }, h('b', null, name), h('i', null, key || ''), h('span', null, line)))),
+      ),
+      h('div', null, h('h2', null, 'Security'), h('ul', { class: 'plain' }, safe.map((t) => h('li', null, t))), h('h2', null, 'Not built yet'), h('ul', { class: 'plain' }, missing.map((t) => h('li', null, t)))),
     ),
   );
 }
@@ -743,6 +1352,7 @@ async function closeUi(keep) {
     layoutPanes(true);
     if (!keep) await wait(380);
   } else {
+    if (sheetBox) readSheet(); // keeps a size set with the corner grip
     await M.animate(sheet, { y: 24, opacity: 0 }, { type: 'tween', duration: 0.12 });
     sheet.hidden = true;
     scrim.hidden = true;
@@ -798,6 +1408,8 @@ $('#plus').onclick = () => openBar('new');
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-look').onclick = () => openSheet('look');
+$('#b-about').onclick = () => openSheet('about');
+$('#b-mail').onclick = () => openSheet('mail');
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#w-min').onclick = () => api.send('win:min');
 $('#w-max').onclick = () => api.send('win:max');
@@ -828,6 +1440,8 @@ api.on('cmd', (name, a) => {
     overview: () => openOver(),
     marks: () => openSheet('marks'),
     look: () => openSheet('look'),
+    about: () => openSheet('about'),
+    mail: () => openSheet('mail'),
     find: async () => {
       if (ui) await closeUi();
       openFind();
