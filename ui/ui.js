@@ -279,6 +279,11 @@ function layoutPanes(anim) {
       $('.cap .fav', el).replaceWith(fav(tab.favicon, host || tab.title));
     }
     el.classList.toggle('card', mode === 'over');
+    if (tab.wait && !el.classList.contains('has') && !el.dataset.asked) {
+      el.dataset.asked = '1';
+      api.invoke('thumb', id).then((src) => src && paneEls.get(id) === el && setShot(id, src));
+    }
+    el.classList.toggle('wait', !!tab.wait && mode !== 'over');
     const tiled = S.shown.length > 1 && S.shown.includes(id);
     el.classList.toggle('tiled', mode === 'over' && tiled);
     const tl = $('.tl', el);
@@ -442,13 +447,30 @@ stage.append(dropEl);
 
 function tabDragStart(el, t, e) {
   if (e.button !== 0 || e.target.closest('button') || ui) return;
-  tabDrag = { id: t.id, el, y: e.clientY, on: false, ok: false, ptr: e.pointerId };
+  tabDrag = { id: t.id, el, x: e.clientX, y: e.clientY, on: false, ok: false, ptr: e.pointerId, re: false, at: 0 };
   el.setPointerCapture(e.pointerId);
 }
 async function tabDragMove(e) {
   const d = tabDrag;
   if (!d || e.pointerId !== d.ptr) return;
   const below = e.clientY > stage.getBoundingClientRect().top + 6;
+  // Sideways along the strip: the tab moves to where the pointer is.
+  if (!d.on && !below && (d.re || Math.abs(e.clientX - d.x) > 10)) {
+    d.re = true;
+    d.el.classList.add('lift');
+    if (Date.now() - d.at < 140) return;
+    const ids = S.tabs.map((t) => t.id);
+    const to = ids.filter((id) => {
+      if (id === d.id) return false;
+      const r = tabEls.get(id).getBoundingClientRect();
+      return r.left + r.width / 2 < e.clientX;
+    }).length;
+    if (to !== ids.indexOf(d.id)) {
+      d.at = Date.now();
+      api.send('tab:move', { id: d.id, to });
+    }
+    return;
+  }
   if (!d.on) {
     if (!below || Math.abs(e.clientY - d.y) < 12) return;
     d.on = true;
@@ -471,8 +493,12 @@ function tabDragEnd(e, cancel) {
   const d = tabDrag;
   if (!d || (e && e.pointerId !== d.ptr)) return;
   tabDrag = null;
-  if (!d.on) return;
   d.el.classList.remove('lift');
+  if (d.re) {
+    d.el.dataset.dragged = '1';
+    setTimeout(() => delete d.el.dataset.dragged, 0);
+  }
+  if (!d.on) return;
   dropEl.hidden = true;
   // The click that follows a drag must not also switch tabs.
   d.el.dataset.dragged = '1';

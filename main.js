@@ -10,6 +10,8 @@ const menu = require('./menu.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
+// Thin scrollbars that sit over the page and widen when you point at them, instead of the wide grey Windows ones.
+app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
 // The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
 app.setAppUserModelId(app.isPackaged ? 'com.seankani.browser' : 'com.seankani.browser.dev');
 
@@ -591,6 +593,7 @@ function snapshot() {
         title: t.title || hostOf(t.url) || 'New tab',
         favicon: t.favicon || icons[hostOf(t.url)] || '',
         loading: t.loading,
+        wait: !!t.url && !t.app && !t.painted,
         group: t.group,
         audible: !!t.audible,
         muted: t.view.webContents.isAudioMuted(),
@@ -623,13 +626,16 @@ function layoutViews() {
   const [w, h] = win.getContentSize();
   for (const [id, t] of tabs) {
     const r = rects[id] || (shown.size === 1 ? fullRect : null);
-    const visible = shown.has(id) && !!r && !!t.url && !t.app;
-    t.view.setVisible(visible);
-    if (!visible) continue;
-    if (t.lazy) {
+    const wanted = shown.has(id) && !!r && !!t.url && !t.app;
+    // Tabs from last time load the first time you look at them (so 30 tabs do not all load at start-up).
+    if (wanted && t.lazy) {
       t.lazy = false;
       t.view.webContents.loadURL(t.url).catch(() => {});
     }
+    // A page goes on screen once it has something to show. Until then the UI shows its last picture, not white.
+    const visible = wanted && t.painted;
+    t.view.setVisible(visible);
+    if (!visible) continue;
     const fs_ = htmlFullscreen && id === activeId;
     t.view.setBounds(fs_ ? { x: 0, y: 0, width: w, height: h } : r);
     t.view.setBorderRadius(fs_ ? 0 : 10);
@@ -664,7 +670,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
-  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, snap: '', app };
+  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, snap: '', app, painted: false };
   tabs.set(id, t);
   order.splice(at, 0, id);
   win.contentView.addChildView(view);
@@ -698,6 +704,16 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     t.loading = true;
     push();
   });
+  const paint = () => {
+    if (t.painted) return;
+    t.painted = true;
+    layoutViews();
+    if (id === activeId && !cover) wc.focus();
+    push();
+  };
+  wc.on('dom-ready', () => setTimeout(paint, 120));
+  wc.on('did-fail-load', (_e, _code, _desc, _url, isMain) => isMain && paint());
+  wc.on('did-stop-loading', paint);
   wc.on('did-stop-loading', () => {
     t.loading = false;
     push();
@@ -1102,7 +1118,18 @@ function createWindow() {
     await Promise.all(shownIds().map((id) => Promise.race([capture(id).then((src) => (out[id] = src)), late])));
     return out;
   });
-  handle('thumbs', () => Object.fromEntries(order.map((id) => [id, tabs.get(id).snap || null])));
+  // Pictures of tabs: the live one if the tab has been looked at, else the last one kept for that site.
+  const thumbOf = (t) => (t ? t.snap || (isWeb(t.url) ? readShot(hostOf(t.url)) : '') || null : null);
+  handle('thumbs', () => Object.fromEntries(order.map((id) => [id, thumbOf(tabs.get(id))])));
+  handle('thumb', (id) => thumbOf(tabs.get(id)));
+  // Dragging a tab along the strip.
+  on('tab:move', ({ id, to } = {}) => {
+    const from = order.indexOf(id);
+    if (from < 0 || !Number.isInteger(to)) return;
+    order.splice(from, 1);
+    order.splice(Math.max(0, Math.min(to, order.length)), 0, id);
+    push();
+  });
   handle('suggest', (q) => suggest(q));
   // The history page: what you visited, newest first, narrowed by the words you type.
   handle('history', (q) => {

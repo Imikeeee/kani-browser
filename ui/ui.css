@@ -342,3 +342,8 @@ button:disabled { opacity: .5; }
 .pane .cap .tl:hover { opacity: 1; background: color-mix(in oklch, currentColor 18%, transparent); }
 .pane.card.tiled { outline: 2px solid var(--c); outline-offset: -2px; }
 .pane.card.tiled .tl { opacity: 1; }
+
+/* a page that is still loading: its last picture, slightly dimmed, with a thin moving line on top */
+.pane.wait .shot { opacity: .8; }
+.pane.wait::after { content: ''; position: absolute; left: 0; top: 0; height: 2px; width: 30%; border-radius: 2px; background: var(--c); animation: load 1.1s ease-in-out infinite; }
+@keyframes load { from { transform: translateX(-100%); } to { transform: translateX(234%); } }
