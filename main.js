@@ -27,7 +27,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {} };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -520,8 +520,8 @@ function shelf(title) {
     list.forEach((n, i) => {
       if (n.children) return walk(n.children, at.concat(i));
       const host = hostOf(n.url);
-      if (!host || seen.has(host) || /placeholder/.test(host)) return;
-      seen.add(host);
+      if (!host || seen.has(n.url) || /placeholder/.test(host)) return;
+      seen.add(n.url);
       out.push({ host, url: n.url, title: n.title || host, path: at.concat(i) });
     });
   };
@@ -1460,6 +1460,10 @@ function createWindow() {
     else if (act === 'laypick' || act === 'layfull') {
       setTimeout(() => cmd('overview'), 4500);
       setTimeout(() => win.webContents.executeJavaScript(`layBtns[3].click(); const cs = [...paneEls.values()]; cs[2].click(); cs[0].click(); ${act === 'layfull' ? 'cs[3].click();' : ''}`), 6500);
+    }
+    else if (act === 'dock') {
+      settings.places = { marks: 'left' };
+      setTimeout(() => cmd('marks'), 4500);
     }
     else if (act === 'lanes') {
       setTimeout(() => splitTile(order[2], order[0], 'right'), 4000);

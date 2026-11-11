@@ -46,6 +46,10 @@ const ICONS = {
   min: '<path d="M3 8h10"/>',
   max: '<path d="M3.5 3.5h9v9h-9z"/>',
   close: '<path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/>',
+  dockl: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10" /><path class="fill" d="M3 3.5h3v9H3z"/>',
+  dockr: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/><path class="fill" d="M10 3.5h3v9h-3z"/>',
+  float: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><rect x="5" y="5.5" width="6" height="5" rx="1" class="fill"/>',
+  full: '<rect x="2.5" y="3" width="11" height="10" rx="1.5" class="fill"/>',
 };
 const ico = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -527,7 +531,7 @@ function renderTabs(anim) {
   $('#reload').disabled = !a;
   $('#b-pass').hidden = S.pass.state !== 'ready';
   $('#b-over').classList.toggle('live', ui === 'over');
-  $('#b-marks').classList.toggle('live', ui === 'marks');
+  $('#b-marks').classList.toggle('live', ui === 'marks' || dock === 'marks');
   $('#b-look').classList.toggle('live', ui === 'look');
   $('#b-mail').classList.toggle('live', !!a && a.url === 'kani://mail');
 }
@@ -1038,7 +1042,14 @@ async function showHome(quiet) {
   const d = await api.invoke('home');
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const folders = d.folders;
-  const names = ['Most used', ...folders.map((f) => f.title)];
+  // Folders you hid from the home page stay in Bookmarks; the home menu brings them back.
+  const hidden = S.settings.hiddenShelves || [];
+  const setHidden = (list) => {
+    api.send('settings:set', { hiddenShelves: list });
+    S.settings.hiddenShelves = list;
+    showHome(true);
+  };
+  const names = ['Most used', ...folders.map((f) => f.title).filter((t) => !hidden.includes(t))];
   const cache = { 'Most used': d.sites.filter((s) => !/placeholder/.test(s.host)) };
   const edit = async (op) => {
     await api.invoke('marks:edit', op);
@@ -1126,6 +1137,10 @@ async function showHome(quiet) {
         ['Move left', i > 0 && (() => edit({ do: 'move', path: [f.at], to: [], at: folders[i - 1].at }))],
         ['Move right', i < folders.length - 1 && (() => edit({ do: 'move', path: [f.at], to: [], at: folders[i + 1].at + 1 }))],
         ['Open in Bookmarks', () => openSheet('marks', f.title)],
+        ['Hide from home', () => {
+          if (lastShelf === f.title) lastShelf = '';
+          setHidden([...hidden, f.title]);
+        }],
         '-',
         ['New folder', newFolder],
         [f.count ? `Delete folder and its ${f.count} bookmarks` : 'Delete folder', () => {
@@ -1152,6 +1167,8 @@ async function showHome(quiet) {
     ['Bookmarks', () => openSheet('marks')],
     ['Look and settings', () => openSheet('look')],
     ['What Kani can do', () => openSheet('about')],
+    hidden.length > 0 && '-',
+    hidden.length > 0 && ['Show on home', [...hidden.map((t) => [t, () => setHidden(hidden.filter((x) => x !== t))]), '-', ['All of them', () => setHidden([])]]],
   ];
   homeEl.replaceChildren(col);
   if (!quiet) M.animate(homeEl, { opacity: [0, 1] }, SOFT);
@@ -1198,9 +1215,103 @@ async function openSite(card, url, e) {
   fly.remove();
 }
 
+/* ---------- panels you can put anywhere: floating, docked left or right, or the full page ---------- */
+
+// Bookmarks, History and Downloads each remember where you last put them. Docked, the panel sits beside
+// the pages (they make room for it), stays open while you browse, and its inner edge drags to resize it.
+const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads' };
+const dockEl = h('aside', { id: 'dock', hidden: '' });
+const dockGrip = h('div', { id: 'dockgrip', title: 'Drag to resize' });
+document.body.append(dockEl, dockGrip);
+let dock = null; // which panel is docked
+const placeOf = (kind) => ((S.settings.places || {})[kind]) || (kind === 'downloads' ? 'float' : 'float');
+let paneRoot = null; // where a panel's builder draws: the floating sheet, or the dock
+
+async function buildPanel(kind, root, arg) {
+  paneRoot = root;
+  root.className = kind + (root === sheet && placeOf(kind) === 'full' ? ' full' : '');
+  if (kind === 'marks') await buildMarks(arg);
+  else if (kind === 'history') await buildHistory();
+  else if (kind === 'downloads') await buildDownloads();
+  placeButtons(kind, root);
+}
+
+// The row of "put it here" buttons in a panel's header.
+function placeButtons(kind, root) {
+  const head = $('header', root);
+  if (!head || $('.places', head)) return;
+  const now = root === dockEl ? (document.body.classList.contains('dock-right') ? 'right' : 'left') : placeOf(kind);
+  const btn = (where, icon, say) => {
+    const b = h('button', { class: 'place' + (where === now ? ' on' : ''), title: say }, ico(icon));
+    b.onclick = () => movePanel(kind, where);
+    return b;
+  };
+  head.append(
+    h(
+      'div',
+      { class: 'places' },
+      btn('left', 'dockl', 'Dock on the left'),
+      btn('float', 'float', 'Floating'),
+      btn('full', 'full', 'Full page'),
+      btn('right', 'dockr', 'Dock on the right'),
+      root === dockEl && h('button', { class: 'place', title: 'Close', onclick: () => closeDock() }, ico('close')),
+    ),
+  );
+}
+
+async function movePanel(kind, where) {
+  api.send('settings:set', { places: { ...(S.settings.places || {}), [kind]: where } });
+  S.settings.places = { ...(S.settings.places || {}), [kind]: where };
+  if (dock === kind) closeDock();
+  if (ui === kind) await closeUi(true);
+  openSheet(kind);
+}
+
+async function openDock(kind, side, arg) {
+  if (ui) await closeUi(true);
+  dock = kind;
+  document.body.classList.remove('dock-left', 'dock-right');
+  document.body.classList.add('docked', 'dock-' + side);
+  document.documentElement.style.setProperty('--dockw', (S.settings.dockW || 380) + 'px');
+  dockEl.hidden = false;
+  dockGrip.hidden = false;
+  await buildPanel(kind, dockEl, arg);
+  renderTabs();
+}
+function closeDock() {
+  if (!dock) return;
+  dock = null;
+  dockEl.hidden = true;
+  dockGrip.hidden = true;
+  dockEl.replaceChildren();
+  document.body.classList.remove('docked', 'dock-left', 'dock-right');
+  renderTabs();
+}
+// Resize a docked panel by dragging its inner edge.
+dockGrip.addEventListener('pointerdown', (e) => {
+  dockGrip.setPointerCapture(e.pointerId);
+  const right = document.body.classList.contains('dock-right');
+  const move = (ev) => {
+    const w = Math.round(Math.max(260, Math.min(window.innerWidth * 0.6, right ? window.innerWidth - ev.clientX - 8 : ev.clientX - 8)));
+    document.documentElement.style.setProperty('--dockw', w + 'px');
+    dockGrip.dataset.w = w;
+  };
+  const up = () => {
+    dockGrip.removeEventListener('pointermove', move);
+    if (dockGrip.dataset.w) api.send('settings:set', { dockW: +dockGrip.dataset.w });
+  };
+  dockGrip.addEventListener('pointermove', move);
+  dockGrip.addEventListener('pointerup', up, { once: true });
+});
+
 /* ---------- sheets ---------- */
 
 async function openSheet(kind, arg) {
+  if (dock === kind) return closeDock();
+  if (PLACEABLE[kind] && (placeOf(kind) === 'left' || placeOf(kind) === 'right')) {
+    if (ui === kind) await closeUi(true);
+    return openDock(kind, placeOf(kind), arg);
+  }
   if (ui === kind) return closeUi();
   if (ui) await closeUi(true);
   ui = kind;
@@ -1208,13 +1319,12 @@ async function openSheet(kind, arg) {
   scrim.hidden = false;
   scrim.classList.add('top');
   sheet.className = kind;
-  if (kind === 'marks') await buildMarks(arg);
+  paneRoot = sheet;
+  if (PLACEABLE[kind]) await buildPanel(kind, sheet, arg);
   else if (kind === 'about') buildAbout();
   else if (kind === 'shield') await buildShield();
-  else if (kind === 'downloads') await buildDownloads();
-  else if (kind === 'history') await buildHistory();
   else buildLook();
-  if (kind === 'shield' || kind === 'downloads') sheet.removeAttribute('style');
+  if (kind === 'shield' || (kind === 'downloads' && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
   else placeSheet();
   sheet.hidden = false;
   M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
@@ -1249,7 +1359,11 @@ async function buildMarks(startFolder, keep) {
   const loose = walk(tree, 0, [], []);
   const cols = [...folders, ...(loose.length ? [{ title: 'Unsorted', path: '', at: [], root: true, items: loose }] : [])];
 
-  const again = (extra) => buildMarks(null, { y: $('.bm', sheet).scrollTop, q: filter.value, ...extra });
+  const root = paneRoot || sheet;
+  const again = (extra) => {
+    paneRoot = root;
+    return buildMarks(null, { y: $('.bm', root).scrollTop, q: filter.value, ...extra }).then(() => placeButtons('marks', root));
+  };
   const edit = async (op, extra) => {
     await api.invoke('marks:edit', op);
     await again(extra);
@@ -1375,7 +1489,7 @@ async function buildMarks(startFolder, keep) {
     ['New folder', newFolder],
     ['Undo last change', () => edit({ do: 'undo' })],
   ]);
-  sheet.replaceChildren(
+  root.replaceChildren(
     h('header', null, h('h1', null, 'Bookmarks'), h('p', null, `${all.length} saved. Right-click to edit, drag to move.`)),
     body,
   );
@@ -1674,7 +1788,7 @@ async function buildHistory() {
   };
   filter.addEventListener('input', draw);
   filter.addEventListener('keydown', (e) => e.key === 'Enter' && rows[0] && leaveTo(rows[0].url, e));
-  sheet.replaceChildren(h('header', null, h('h1', null, 'History')), h('div', { class: 'bm' }, filter, list));
+  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'History')), h('div', { class: 'bm' }, filter, list));
   await draw();
   setTimeout(() => filter.focus(), 60);
 }
@@ -1693,7 +1807,7 @@ async function buildDownloads() {
     busy = true;
     const all = (await api.invoke('downloads')) || [];
     busy = false;
-    if (ui !== 'downloads') return;
+    if (ui !== 'downloads' && dock !== 'downloads') return;
     clear.hidden = !all.some((d) => d.state !== 'going');
     if (!all.length) return list.replaceChildren(h('p', null, 'Nothing downloaded yet. Files go to your Downloads folder.'));
     list.replaceChildren(
@@ -1719,7 +1833,7 @@ async function buildDownloads() {
       }),
     );
   };
-  sheet.replaceChildren(h('header', null, h('h1', null, 'Downloads')), h('div', { class: 'scroll' }, list, clear));
+  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'Downloads')), h('div', { class: 'scroll' }, list, clear));
   await downDraw();
 }
 
@@ -2073,7 +2187,7 @@ api.on('cmd', (name, a) => {
     },
     downloads: () => openSheet('downloads'),
     history: () => openSheet('history'),
-    'downloads:show': () => ui !== 'downloads' && openSheet('downloads'),
+    'downloads:show': () => ui !== 'downloads' && dock !== 'downloads' && openSheet('downloads'),
     find: async () => {
       if (ui) await closeUi();
       openFind();
@@ -2103,7 +2217,7 @@ api.on('state', (s) => {
   layoutPanes(covers.size > 0);
   if (ui === 'over') markPick();
   if (ui === 'shield' && shieldDraw) shieldDraw();
-  if (ui === 'downloads' && downDraw) downDraw();
+  if ((ui === 'downloads' || dock === 'downloads') && downDraw) downDraw();
   const dn = $('#b-down');
   const dl = S.downloads || { n: 0, active: 0, pct: -1 };
   dn.hidden = !dl.n;

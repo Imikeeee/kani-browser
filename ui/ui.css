@@ -400,3 +400,29 @@ button:disabled { opacity: .5; }
 .tab.gl { margin-left: -4px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .tab.gr { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .tab.gl::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: color-mix(in oklch, var(--c) 55%, transparent); }
+
+/* ---------- docked panel ---------- */
+#dock { position: fixed; z-index: 5; top: 44px; bottom: 8px; width: var(--dockw, 380px); border-radius: 10px; background: var(--a); border: 1px solid var(--a3); display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
+body.dock-left #dock { left: 8px; }
+body.dock-right #dock { right: 8px; }
+body.dock-left #stage { left: calc(var(--dockw, 380px) + 16px); }
+body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
+#dockgrip { position: fixed; z-index: 6; top: 44px; bottom: 8px; width: 8px; cursor: ew-resize; }
+body.dock-left #dockgrip { left: calc(var(--dockw, 380px) + 6px); }
+body.dock-right #dockgrip { right: calc(var(--dockw, 380px) + 6px); }
+body:not(.docked) #dockgrip { display: none; }
+#dock header { padding: 18px 18px 12px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+#dock h1 { font-size: 24px; font-weight: 700; font-stretch: 75%; }
+#dock header p { color: var(--b2); font-size: 12px; flex-basis: 100%; order: 3; }
+#dock .scroll { flex: 1; overflow: hidden auto; padding: 0 18px 18px; }
+#dock #filter { margin: 0 18px 12px; }
+#dock .board { columns: 1; padding: 0 18px 18px; }
+#dock .hist { padding: 0 18px 18px; }
+/* the place buttons */
+.places { margin-left: auto; display: flex; gap: 2px; align-self: center; }
+.places .place { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--b2); }
+.places .place:hover { background: var(--a2); color: var(--b); }
+.places .place.on { background: var(--a3); color: var(--b); }
+/* full page */
+#sheet.full { top: 0; bottom: 0; left: 0; right: 0; width: auto; max-width: none; margin: 0; resize: none; }
+#sheet.full > header { cursor: default; }
