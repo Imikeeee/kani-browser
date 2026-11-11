@@ -1207,7 +1207,8 @@ function closeTab(id) {
   tidyGroups();
   if (activeId !== id) return push();
   activeId = null;
-  if (order.length) activate_(order[Math.min(i, order.length - 1)]);
+  // Closing a new tab you never used goes back to the tab you were on; otherwise to the neighbour.
+  if (order.length) activate_((!t.url && mru.find((x) => x !== id && order.includes(x))) || order[Math.min(i, order.length - 1)]);
   else if (wins.size > 1) {
     // the last tab of one of several windows takes its window with it
     push();
@@ -1218,15 +1219,36 @@ function closeTab(id) {
   }
 }
 
+// Ctrl+T and the + button: a new tab is a tab of its own in the strip, showing home with the bar ready. Closing it
+// closes only itself. (Already on an unused new tab: that one is used again.)
+function newTab() {
+  const t = tabs.get(activeId);
+  if (t && (t.url || t.app)) createTab('', { at: order.indexOf(activeId) + 1 });
+  cmd('bar', 'new');
+}
+// Ctrl+M on the Mail tab, and the like: back to the tab you were on before.
+function lastTab() {
+  const id = mru.find((x) => x !== activeId && order.includes(x));
+  if (id) activate_(id);
+}
+
 function go({ text, newTab, beside, bg }) {
   const url = resolveInput(text);
   if (!url) return;
+  // A new tab that has not been used yet is where the page goes.
+  const cur = tabs.get(activeId);
+  const blank = !!cur && !cur.url && !cur.app;
   // One Mail tab: asking again brings it forward.
   if (isApp(url)) {
     const have = order.find((id) => tabs.get(id).url === url);
-    return void (have ? activate_(have) : createTab(url, { at: activeId ? order.indexOf(activeId) + 1 : order.length }));
+    const unused = blank ? activeId : null;
+    if (have) activate_(have);
+    else createTab(url, { at: activeId ? order.indexOf(activeId) + 1 : order.length });
+    if (unused) closeTab(unused);
+    return;
   }
   const t = tabs.get(activeId);
+  if (blank && !bg) newTab = beside = false;
   if (beside && t && shownIds().length < MAX_TILES) return cmd('tile', createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }));
   // bg: a middle click, or "Open in a new tab": the tab opens behind, you stay where you are.
   if (bg) return void createTab(url, { activate: false, at: t ? order.indexOf(activeId) + 1 + bgRun++ : order.length });
@@ -1400,7 +1422,7 @@ function onKey(e, input) {
   const s = input.shift;
   const wc = activeWc();
   let hit = true;
-  if (c && !s && k === 't') cmd('bar', 'new');
+  if (c && !s && k === 't') newTab();
   else if (c && s && k === 't') closed.length && createTab(closed.pop());
   else if (c && k === 'n') newWindow(s);
   else if (c && s && k === 'm') activeId && phoneView(activeId);
@@ -1548,7 +1570,7 @@ function muteTab(id) {
 // A right click on the empty part of the strip. Windows would show its Restore / Minimise menu there.
 function stripMenu() {
   menu.popup(win, [
-    { label: 'New tab', hint: 'Ctrl+T', click: () => cmd('bar', 'new') },
+    { label: 'New tab', hint: 'Ctrl+T', click: () => newTab() },
     { label: 'New window', hint: 'Ctrl+N', click: () => newWindow() },
     { label: 'New private window', hint: 'Ctrl+Shift+N', click: () => newWindow(true) },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
@@ -2094,6 +2116,8 @@ function setupIpc() {
   on('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
   on('win:close', () => win.close());
   on('win:new', () => newWindow());
+  on('tab:new', () => newTab());
+  on('tab:back', () => lastTab());
   on('phone:menu', (id) => tabs.has(id) && menu.popup(win, phoneItems(id)));
   on('tab:out', (id) => tabOut(id, screen.getCursorScreenPoint()));
 
@@ -2240,6 +2264,14 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=newtab: a new tab, then it is closed; prints the tabs and which one you are on at each step.
+    if (act === 'newtab') {
+      const say = (what) => console.log('newtab:', what, JSON.stringify(order.map((id) => hostOf(tabs.get(id).url) || 'NEW')), 'on', hostOf((tabs.get(activeId) || {}).url || '') || 'NEW');
+      setTimeout(() => (activate_(order[2]), say('start')), 3500);
+      setTimeout(() => (newTab(), say('after Ctrl+T')), 4200);
+      if (arg('go')) setTimeout(() => (go({ text: 'https://example.com/', newTab: true }), say('after typing an address')), 6500);
+      else setTimeout(() => (closeTab(activeId), say('after Ctrl+W')), 6500);
+    }
     // --do=wheel: Ctrl and three wheel clicks up on the first page; prints the zoom it ends at
     if (act === 'wheel') {
       const wc0 = () => tabs.get(order[0]).view.webContents;

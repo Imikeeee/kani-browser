@@ -339,6 +339,9 @@ function makePane(id) {
 const appEls = new Map();
 async function openMail() {
   if (placeOf('mail') !== 'tab') return openSheet('mail');
+  // Mail is a tab and you are on it: the same key or button goes back to the tab you were on (Mail stays open).
+  const here = active();
+  if (here && here.url === 'kani://mail' && !ui) return api.send('tab:back');
   if (ui) await closeUi();
   api.send('nav:go', { text: 'kani://mail' });
 }
@@ -437,6 +440,7 @@ function makeTab(t) {
       return retile(S.shown.includes(id) && me.group ? 'untile' : 'tile', id);
     }
     if (ui === 'over') return pick(id);
+    if (id === S.activeId && blankActive()) return ui === 'bar' ? q.focus() : openBar('new');
     if (id === S.activeId) return ui === 'bar' ? closeUi() : openBar('edit');
     if (ui) await closeUi();
     api.send('tab:activate', id);
@@ -824,11 +828,19 @@ async function pick(id) {
 /* ---------- one bar ---------- */
 
 const bar = { mode: 'edit', items: [], sel: 0, touched: false, seq: 0, h: 0 };
+// A new tab that has not been used yet. While it is the tab you are on, home and the bar are what it shows.
+const blankActive = () => {
+  const a = active();
+  return !!a && !a.url;
+};
+let blankHold = 0; // a page is on its way into the new tab: do not put the bar back for a moment
+const holdBlank = () => (blankHold = Date.now());
 
 const looksLikeUrl = (s) => /^"?([a-z]:[\\/]|\\\\|file:\/\/)/i.test(s) || /^https?:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || (!/\s/.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s));
 const ENGINES = { ddg: 'DuckDuckGo', google: 'Google', brave: 'Brave', kagi: 'Kagi' };
 
 function goTo(text, mods) {
+  holdBlank();
   api.send('nav:go', { text, newTab: bar.mode === 'new' || !!(mods && mods.ctrl), beside: !!(mods && mods.shift) });
 }
 
@@ -937,6 +949,7 @@ async function openBar(m) {
   ui = 'bar';
   Sound.play('barOpen');
   bar.mode = m;
+  bar.blank = m === 'new' && blankActive();
   bar.touched = false;
   if (S.tabs.length) await coverOn('ui');
   const a = active();
@@ -1270,6 +1283,7 @@ api.on('shot', (host, src) => {
 
 async function leaveTo(url, e) {
   const beside = !!(e && e.shiftKey) && S.tabs.length > 0;
+  holdBlank();
   await closeUi();
   api.send('nav:go', { text: url, newTab: true, beside });
 }
@@ -1286,6 +1300,7 @@ async function openSite(card, url, e) {
   M.animate(fly, { x: r.left - st.left, y: r.top - st.top, width: r.width, height: r.height }, NOW);
   M.animate(fly, { x: 0, y: 0, width: st.width, height: st.height }, SP);
   await wait(260);
+  holdBlank();
   api.send('nav:go', { text: url, newTab: true });
   await wait(240);
   await closeUi();
@@ -3016,7 +3031,8 @@ api.on('found', (r) => {
 $('#back').onclick = () => api.send('nav:back');
 $('#fwd').onclick = () => api.send('nav:forward');
 $('#reload').onclick = () => api.send('nav:reload');
-$('#plus').onclick = () => (ui === 'bar' && bar.mode === 'new' && S.tabs.length ? closeUi() : openBar('new'));
+// + makes a new tab; on a new tab you have not used, it closes that tab again.
+$('#plus').onclick = () => (blankActive() ? api.send('tab:close', S.activeId) : api.send('tab:new'));
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-look').onclick = () => openSheet('look');
@@ -3049,6 +3065,8 @@ onMenu(homeEl, () => (homeMenu ? homeMenu() : []));
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    // Esc on a new tab you have not used closes it: you are back where you were.
+    if (ui === 'bar' && bar.mode === 'new' && blankActive()) return api.send('tab:close', S.activeId);
     if (ui === 'bar' && !S.tabs.length) return q.select();
     if (ui) return closeUi();
   }
@@ -3140,6 +3158,9 @@ api.on('state', (s) => {
     coverOff('ui');
   }
   layoutPanes(covers.size > 0);
+  // The new tab you are on shows home and the bar; leaving it (another tab, a page, closing it) puts them away.
+  if (blankActive() && !ui && !tabDrag && Date.now() - blankHold > 900) openBar('new');
+  else if (!blankActive() && ui === 'bar' && bar.mode === 'new' && bar.blank && S.tabs.length) closeUi();
   if (ui === 'over') markPick();
   if (ui === 'shield' && shieldDraw) shieldDraw();
   if ((ui === 'downloads' || dock === 'downloads') && downDraw) downDraw();

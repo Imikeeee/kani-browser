@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const SEND = new Set([
   'ui:ready', 'ui:rects', 'ui:cover', 'tab:close', 'tab:activate', 'tab:menu', 'tab:tile', 'tab:untile',
   'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set',
-  'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close', 'shield:site', 'download:do', 'ui:look', 'marks:menu', 'tab:mute', 'tab:move', 'tab:replace', 'tab:untile-all', 'tab:layout', 'tab:split', 'site:lookmenu', 'live:start', 'live:stop', 'tab:out', 'win:new', 'phone:menu', 'download:drag', 'tip:show', 'tip:hide',
+  'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close', 'shield:site', 'download:do', 'ui:look', 'marks:menu', 'tab:mute', 'tab:move', 'tab:replace', 'tab:untile-all', 'tab:layout', 'tab:split', 'site:lookmenu', 'live:start', 'live:stop', 'tab:out', 'win:new', 'phone:menu', 'download:drag', 'tip:show', 'tip:hide', 'tab:new', 'tab:back',
 ]);
 const INVOKE = new Set(['freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield', 'site:forget', 'data:clear', 'mail:google', 'downloads', 'suggest:forget', 'history', 'thumb', 'marks:retitle']);
 const ON = new Set(['state', 'cmd', 'found', 'shot', 'live']);
