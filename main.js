@@ -66,6 +66,12 @@ function saveSoon(name, make) {
   clearTimeout(timers[name]);
   timers[name] = setTimeout(() => fs.writeFile(file(name), JSON.stringify(make()), () => {}), 400);
 }
+const trouble = [];
+function troubleNote(line) {
+  trouble.push(new Date().toISOString().slice(11, 19) + ' ' + line);
+  if (trouble.length > 300) trouble.shift();
+  saveSoonText('net.log', () => trouble.join('\n'));
+}
 function saveSoonText(name, make) {
   clearTimeout(timers[name]);
   timers[name] = setTimeout(() => fs.writeFile(file(name), make(), () => {}), 400);
@@ -651,6 +657,11 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   wc.on('did-create-window', (w) => popupRules(w.webContents));
   wc.on('context-menu', (_e, p) => pageMenu(id, p));
+  // Errors a page prints go in the trouble log too, so a broken sign-in can be read afterwards.
+  wc.on('console-message', (e, level, message) => {
+    const d = e && e.message !== undefined ? e : { level, message };
+    if (d.level === 'error' || d.level === 3) troubleNote(`console ${String(d.message).slice(0, 300).replace(/s+/g, ' ')} on ${hostOf(wc.getURL())}`);
+  });
 
   if (url && !t.lazy && !app) wc.loadURL(url).catch(() => {});
   if (activate) activate_(id);
@@ -766,7 +777,7 @@ function onKey(e, input) {
   else if (c && (k === '=' || k === '+')) wc && wc.setZoomLevel(wc.getZoomLevel() + 0.5);
   else if (c && k === '-') wc && wc.setZoomLevel(wc.getZoomLevel() - 0.5);
   else if (c && k === '0') wc && wc.setZoomLevel(0);
-  else if (k === 'f12') wc && wc.openDevTools({ mode: 'detach' });
+  else if (k === 'f12' || (c && s && k === 'i')) wc && wc.openDevTools({ mode: 'detach' });
   else hit = false;
   if (hit) e.preventDefault();
 }
@@ -1020,6 +1031,34 @@ function createWindow() {
     // --do=type --text=words: types into the page's first text field, presses Continue or Next, prints what the page says.
     else if (act === 'type') setTimeout(async () => {
       const wc = tabs.get(order[0]).view.webContents;
+      // Test runs watch the page's own calls: status of each, and the reply to the sign-in steps.
+      try {
+        wc.debugger.attach('1.3');
+        await wc.debugger.sendCommand('Network.enable');
+        const urls = {};
+        wc.debugger.on('message', async (_e, method, p) => {
+          if (method === 'Network.requestWillBeSent' && /x.com/.test(p.request.url) && p.request.method === 'POST') {
+            console.log('sent:', p.request.url.slice(0, 110), 'cookies?', Object.keys(p.request.headers).join(','));
+          }
+          if (method === 'Network.responseReceived' && (p.response.status >= 400 || /onboarding|flow|task|sso/.test(p.response.url)) && p.type !== 'Document' && p.type !== 'Script') {
+            urls[p.requestId] = p.response.url;
+            console.log('reply:', p.response.status, p.response.url.slice(0, 110));
+          }
+          if (method === 'Network.loadingFinished' && urls[p.requestId]) {
+            const b = await wc.debugger.sendCommand('Network.getResponseBody', { requestId: p.requestId }).catch(() => null);
+            if (b) console.log('body:', urls[p.requestId].slice(0, 60), b.body.slice(0, 500).replace(/s+/g, ' '));
+          }
+        });
+      } catch (err) { console.log('debugger failed', String(err)); }
+      if (arg('wipe')) {
+        const ses = session.defaultSession;
+        const names = arg('wipe').split(',');
+        if (names[0] === 'storage') await ses.clearStorageData({ storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] });
+        else for (const c of await ses.cookies.get({})) if (names[0] === 'cookies' || names.includes(c.name)) await ses.cookies.remove('https://' + c.domain.replace(/^./, '') + c.path, c.name);
+        wc.reload();
+        await new Promise((r) => setTimeout(r, 6000));
+      }
+      console.log('cookies before:', (await session.defaultSession.cookies.get({})).filter((c) => /x.com|twitter/.test(c.domain)).map((c) => c.name + '@' + c.domain + (c.session ? '(s)' : '')).join(' '));
       const pick = "input[autocomplete='username'], input[name='text'], input[type='email'], input[type='text']";
       console.log('field:', await wc.executeJavaScript(`(() => { const i = document.querySelector("${pick}"); if (i) i.focus(); return !!i; })()`));
       wc.insertText(arg('text') || '');
@@ -1102,7 +1141,6 @@ app.whenReady().then(async () => {
   let soon = 0;
   // Trouble log: requests that failed or were refused (status 400 and up), newest last, in net.log in the
   // profile folder. Host, path and status only: no query strings, no bodies, no cookies. Kept to the last 300.
-  const trouble = [];
   const note = (d, what) => {
     try {
       const u = new URL(d.url);

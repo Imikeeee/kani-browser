@@ -38,6 +38,8 @@ let host = null;
 
 async function init(ses, impl) {
   host = impl;
+  // --nopass: run without the extension, to tell its effects apart from Kani's own.
+  if (process.argv.includes('--nopass')) return;
   try {
     const { ElectronChromeExtensions } = require('electron-chrome-extensions');
     api = new ElectronChromeExtensions({
