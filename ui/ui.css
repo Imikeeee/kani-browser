@@ -534,7 +534,9 @@ html.tabout #tabs .tab.lift { opacity: .45; }
 /* Phone view: the page stands phone-wide in the middle; around it, the plain ground and one quiet line. */
 .pane .phonesay { display: none; }
 .pane.phone .shot > img, .pane.phone .shot > .blank { visibility: hidden; }
-.pane.phone .phonesay { display: block; position: absolute; left: 16px; bottom: 14px; font-size: 12px; color: var(--b); opacity: .55; }
+.pane.phone .phonesay { display: block; position: absolute; left: 14px; top: 12px; padding: 6px 10px; border: 0; border-radius: 8px; font: inherit; font-size: 12.5px; color: var(--b); background: var(--a2); cursor: pointer; pointer-events: auto; }
+.pane.phone .phonesay:hover { background: var(--a3); }
+.pane.phone .phonesay::after { content: '  ▾'; opacity: .6; }
 
 /* a note moved up or down the scale: a short line inside its square, higher for higher */
 #pad .pgrid i { position: relative; }

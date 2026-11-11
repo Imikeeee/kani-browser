@@ -29,7 +29,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {} };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro' };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -211,19 +211,30 @@ const antiBot = (u) => {
 
 // Google's sign-in refuses embedded browsers, so there Kani says it is Firefox, to the server and to the page.
 const CHROME_UA = () => app.userAgentFallback || '';
-// Phone view: the page is drawn phone-wide and the site is told it is on a phone (Chrome on Android).
-const PHONE_W = 390;
-const PHONE_UA = () => {
+// Phone view: the page is drawn at a real device's size (in CSS pixels) and the site is told it is that device.
+const PHONES = [
+  { name: 'iPhone 16 Pro', w: 402, h: 874, os: 'ios' },
+  { name: 'iPhone 16 Pro Max', w: 440, h: 956, os: 'ios' },
+  { name: 'iPhone 16', w: 393, h: 852, os: 'ios' },
+  { name: 'iPhone SE', w: 375, h: 667, os: 'ios' },
+  { name: 'Pixel 9', w: 412, h: 915, os: 'android' },
+  { name: 'Galaxy S24', w: 360, h: 780, os: 'android' },
+  { name: 'iPad mini', w: 744, h: 1133, os: 'ipad' },
+  { name: 'iPad Air', w: 820, h: 1180, os: 'ipad' },
+];
+const phoneOf = (name) => PHONES.find((x) => x.name === name) || null;
+const PHONE_UA = (os) => {
   const v = (/Chrome\/(\d+)/.exec(CHROME_UA()) || [])[1] || '140';
-  return `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${v}.0.0.0 Mobile Safari/537.36`;
+  if (os === 'ios') return 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+  if (os === 'ipad') return 'Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+  return `Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${v}.0.0.0 Mobile Safari/537.36`;
 };
-const phones = new WeakSet(); // page views in phone view
-// The page is simply drawn phone-wide (so the site's own phone layout applies) and says it is a phone.
+const phones = new WeakMap(); // page view in phone view -> what it says it is
 const emulate = () => {};
 function fitUA(wc) {
   wc.on('did-start-navigation', (d) => {
     if (!d || !d.isMainFrame) return;
-    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : phones.has(wc) ? PHONE_UA() : CHROME_UA();
+    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : phones.get(wc) || CHROME_UA();
     if (ua && wc.getUserAgent() !== ua) wc.setUserAgent(ua);
   });
 }
@@ -880,7 +891,7 @@ function snapshot() {
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
         group: t.group,
-        phone: !!t.phone,
+        phone: t.phone ? `${t.phone}, ${phoneOf(t.phone).w} × ${phoneOf(t.phone).h}` : '',
         audible: !!t.audible,
         muted: t.view.webContents.isAudioMuted(),
         marked: markSet.has(t.url),
@@ -925,9 +936,13 @@ function layoutViews() {
     if (!visible) continue;
     const fs_ = htmlFullscreen && id === activeId;
     // A page in phone view stands phone-wide in the middle of its place.
-    const pr = t.phone && r.width > PHONE_W ? { ...r, x: Math.round(r.x + (r.width - PHONE_W) / 2), width: PHONE_W } : r;
+    // A page in phone view stands at its device's size in the middle of its place (cut short if the place is).
+    const dev = phoneOf(t.phone);
+    const pw = dev ? Math.min(dev.w, r.width) : 0;
+    const ph = dev ? Math.min(dev.h, r.height) : 0;
+    const pr = dev ? { x: Math.round(r.x + (r.width - pw) / 2), y: Math.round(r.y + (r.height - ph) / 2), width: pw, height: ph } : r;
     t.view.setBounds(fs_ ? { x: 0, y: 0, width: w, height: h } : pr);
-    t.view.setBorderRadius(fs_ ? 0 : 10);
+    t.view.setBorderRadius(fs_ ? 0 : dev ? 22 : 10);
   }
 }
 
@@ -1307,6 +1322,8 @@ function onKey(e, input) {
   else if (c && !s && k === 'h') cmd('history');
   else if (c && !s && k === 'd') markKey();
   else if (c && k === ',') cmd('look');
+  else if (c && !s && k === 'm') cmd('mail');
+  else if (c && !s && k === 'j') cmd('downloads');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
   // Ctrl+Tab: straight to the next tab along the strip; with Shift, the one before. (Ctrl+PageDown and
@@ -1346,7 +1363,7 @@ function tabMenu(id) {
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
     { label: 'Move to a new window', enabled: order.length > 1, click: () => tabOut(id, null) },
-    { label: t.phone ? 'Back to full width' : 'View as a phone', hint: 'Ctrl+Shift+M', enabled: !!t.url && !t.app, click: () => phoneView(id) },
+    ...(t.url && !t.app ? [{ label: 'View as a phone', submenu: phoneItems(id) }] : []),
     { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
     { type: 'separator' },
   ];
@@ -1376,20 +1393,33 @@ function tabMenu(id) {
   );
   menu.popup(win, items);
 }
-// Ctrl+Shift+M: how the page looks on a phone, and back. The page reloads so the site sees the change.
-function phoneView(id) {
+// Ctrl+Shift+M: how the page looks on a phone, and back. name picks a device (and is remembered as yours);
+// '' goes back to full width; nothing given flips between full width and your device.
+function phoneView(id, name) {
   const t = tabs.get(id);
   if (!t || t.app || !t.url) return;
   const wc = t.view.webContents;
-  t.phone = !t.phone;
-  if (t.phone) phones.add(wc);
+  const next = name === undefined ? (t.phone ? '' : phoneOf(settings.phone) ? settings.phone : PHONES[0].name) : phoneOf(name) ? name : '';
+  if (next) settings.phone = next;
+  const was = phones.get(wc) || '';
+  t.phone = next;
+  const ua = next ? PHONE_UA(phoneOf(next).os) : '';
+  if (ua) phones.set(wc, ua);
   else phones.delete(wc);
-  emulate(wc);
-  wc.setUserAgent(t.phone ? PHONE_UA() : CHROME_UA());
+  wc.setUserAgent(ua || CHROME_UA());
   layoutViews();
-  wc.reload();
+  // The page loads again only when what it is told it runs on changes; another size of the same kind just resizes.
+  if (ua !== was) wc.reload();
   push();
 }
+const phoneItems = (id) => {
+  const t = tabs.get(id);
+  return [
+    ...PHONES.map((d) => ({ label: (t && t.phone === d.name ? '✓  ' : '    ') + d.name, hint: d.w + ' × ' + d.h, click: () => phoneView(id, d.name) })),
+    { type: 'separator' },
+    { label: (t && !t.phone ? '✓  ' : '    ') + 'Full width', click: () => phoneView(id, '') },
+  ];
+};
 // Ctrl + and Ctrl -: bigger and smaller, remembered for the site. Ctrl+0 (by 0) puts it back.
 function zoomBy(by) {
   const wc = activeWc();
@@ -1545,7 +1575,7 @@ function pageMenu(id, p) {
     { type: 'separator' },
     ...markItems(t),
     { type: 'separator' },
-    { label: t.phone ? 'Back to full width' : 'View as a phone', hint: 'Ctrl+Shift+M', click: () => phoneView(id) },
+    { label: 'View as a phone', submenu: phoneItems(id) },
     { label: 'Print', hint: 'Ctrl+P', click: () => wc.print({ printBackground: true }) },
     { label: 'Save page', hint: 'Ctrl+S', click: () => savePage() },
     { label: 'View source', hint: 'Ctrl+U', enabled: isWeb(t.url), click: () => viewSource() },
@@ -1958,6 +1988,7 @@ function setupIpc() {
   on('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
   on('win:close', () => win.close());
   on('win:new', () => newWindow());
+  on('phone:menu', (id) => tabs.has(id) && menu.popup(win, phoneItems(id)));
   on('tab:out', (id) => tabOut(id, screen.getCursorScreenPoint()));
 
   handle('freeze', async () => {

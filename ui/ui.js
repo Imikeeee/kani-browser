@@ -318,7 +318,7 @@ function makePane(id) {
   const el = h(
     'div',
     { class: 'pane' },
-    h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span')), h('div', { class: 'phonesay' }, 'Phone view. Ctrl+Shift+M for full width')),
+    h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span')), h('button', { class: 'phonesay', title: 'Pick another device, or go back to full width (Ctrl+Shift+M)' })),
     h('div', { class: 'cap' }, h('span', { class: 'fav' }), h('span', { class: 'name' }), h('span', { class: 'host' }), h('span', { class: 'num', hidden: '' }), h('button', { class: 'tl' }, ico('tile')), h('button', { class: 'x', title: 'Close tab' }, ico('close'))),
   );
   el.addEventListener('click', (e) => {
@@ -392,6 +392,9 @@ function layoutPanes(anim) {
     }
     el.classList.toggle('wait', !!tab.wait && mode !== 'over');
     el.classList.toggle('phone', !!tab.phone && mode !== 'over');
+    const ps = $('.phonesay', el);
+    if (ps.textContent !== (tab.phone || '')) ps.textContent = tab.phone || '';
+    ps.onclick = (e) => (e.stopPropagation(), api.send('phone:menu', id));
     const tiled = S.shown.length > 1 && S.shown.includes(id);
     el.classList.toggle('tiled', mode === 'over' && tiled);
     const tl = $('.tl', el);
@@ -2200,9 +2203,14 @@ function buildLook() {
   paintStrength();
   strength.addEventListener('input', () => set({ strength: +strength.value }));
   const keys = [
-    ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['See every tab, the grid', 'Ctrl+G'], ['Bookmarks', 'Ctrl+B'],
-    ['Bookmark this page', 'Ctrl+D'], ['History', 'Ctrl+H'], ['Tile a tab beside this one', 'Shift+click it'], ['Find on page', 'Ctrl+F'], ['Close tab', 'Ctrl+W'],
-    ['Reopen closed tab', 'Ctrl+Shift+T'], ['Switch tabs, last used first', 'Ctrl+Tab'], ['Open a link behind this tab', 'Middle click'], ['Proton Pass', 'Ctrl+Shift+X'],
+    ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'],
+    ['Next tab, tab before', 'Ctrl+Tab, Ctrl+Shift+Tab'], ['Go to tab 1 to 8, last tab', 'Ctrl+1 to 8, Ctrl+9'], ['See every tab, the grid', 'Ctrl+G'],
+    ['Tile a tab beside this one', 'Shift+click it'], ['Open a link behind this tab', 'Middle click'],
+    ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+N'],
+    ['Look and settings (this panel)', 'Ctrl+,'], ['Mail', 'Ctrl+M'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
+    ['Downloads', 'Ctrl+J'], ['Proton Pass', 'Ctrl+Shift+X'],
+    ['Find on page', 'Ctrl+F'], ['Reload', 'Ctrl+R'], ['Back, forward', 'Alt+Left, Alt+Right'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
+    ['Whole screen', 'F11'], ['View as a phone', 'Ctrl+Shift+M'], ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
   ];
   // Clearing takes two clicks: the first one says what you lose.
   const clearBtn = (label, warn, kind) => {
