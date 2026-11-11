@@ -35,6 +35,7 @@ const ICONS = {
   over: '<path d="M2.5 2.5H7V7H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z"/>',
   marks: '<path d="M4 2.5h8v11l-4-3-4 3z"/>',
   mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 5l5.5 4 5.5-4"/>',
+  down: '<path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13.2h10"/>',
   shield: '<path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.2 5.2 6.4 3-1.2 5.2-3.4 5.2-6.4v-4z"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
@@ -849,8 +850,9 @@ async function openSheet(kind, arg) {
   if (kind === 'marks') await buildMarks(arg);
   else if (kind === 'about') buildAbout();
   else if (kind === 'shield') await buildShield();
+  else if (kind === 'downloads') await buildDownloads();
   else buildLook();
-  if (kind === 'shield') sheet.removeAttribute('style');
+  if (kind === 'shield' || kind === 'downloads') sheet.removeAttribute('style');
   else placeSheet();
   sheet.hidden = false;
   M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
@@ -1264,6 +1266,50 @@ function buildMail(root) {
   load();
 }
 
+/* ---------- downloads ---------- */
+
+let downDraw = null;
+async function buildDownloads() {
+  const list = h('div', { class: 'dl' });
+  const size = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+  const act = (id, what) => api.send('download:do', { id, act: what });
+  const clear = h('button', { class: 'opt', onclick: () => act(0, 'clear') }, 'Clear list');
+  let busy = false;
+  downDraw = async () => {
+    if (busy) return;
+    busy = true;
+    const all = (await api.invoke('downloads')) || [];
+    busy = false;
+    if (ui !== 'downloads') return;
+    clear.hidden = !all.some((d) => d.state !== 'going');
+    if (!all.length) return list.replaceChildren(h('p', null, 'Nothing downloaded yet. Files go to your Downloads folder.'));
+    list.replaceChildren(
+      ...all.map((d) => {
+        const going = d.state === 'going';
+        const says = going ? size(d.got) + (d.total ? ' of ' + size(d.total) : '') : d.state === 'done' ? size(d.got) : d.state === 'cancelled' ? 'Cancelled' : 'Failed';
+        const fill = h('i');
+        fill.style.width = (d.total ? Math.round((d.got / d.total) * 100) : 5) + '%';
+        return h(
+          'div',
+          { class: 'row', title: d.path },
+          h('b', null, d.name),
+          h('span', null, says),
+          going && h('div', { class: 'bar' }, fill),
+          h(
+            'div',
+            { class: 'acts' },
+            d.state === 'done' && h('a', { onclick: () => act(d.id, 'open') }, 'Open'),
+            d.state === 'done' && h('a', { onclick: () => act(d.id, 'show') }, 'Show in folder'),
+            going && h('a', { onclick: () => act(d.id, 'cancel') }, 'Cancel'),
+          ),
+        );
+      }),
+    );
+  };
+  sheet.replaceChildren(h('header', null, h('h1', null, 'Downloads')), h('div', { class: 'scroll' }, list, clear));
+  await downDraw();
+}
+
 function buildLook() {
   const set = (patch) => api.send('settings:set', patch);
   const s = S.settings;
@@ -1349,9 +1395,12 @@ function buildLook() {
       h(
         'div',
         null,
+        // The two sliders stay in view while the looks scroll under them, so you can pick one and tune it at once.
+        h('div', { class: 'pin' },
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
+        ),
         presets,
       ),
       h(
@@ -1366,6 +1415,9 @@ function buildLook() {
       S.pass.state === 'ready' && h('button', { class: 'opt', onclick: () => closeUi().then(() => api.send('pass:open')) }, 'Open Proton Pass'),
       h('h2', null, 'Bookmarks'),
       h('button', { class: 'opt', onclick: () => api.send('marks:import') }, 'Import again from Vivaldi'),
+      h('h2', null, 'Site permissions'),
+      h('p', null, Object.keys(S.settings.perms || {}).length ? 'Answers kept for: ' + Object.keys(S.settings.perms).join(', ') + '.' : 'Sites ask before using your camera, microphone, location or notifications. No answers kept yet.'),
+      Object.keys(S.settings.perms || {}).length > 0 && h('button', { class: 'opt', onclick: (e) => (set({ perms: {} }), (e.currentTarget.textContent = 'Forgotten. Sites will ask again')) }, 'Forget all answers'),
       h('h2', null, 'Clear'),
       h('p', null, 'For one site only, use the shield button on that site and pick Forget.'),
       h('div', { class: 'clear' },
@@ -1553,6 +1605,7 @@ $('#b-about').onclick = () => openSheet('about');
 $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
+$('#b-down').onclick = () => openSheet('downloads');
 $('#w-min').onclick = () => api.send('win:min');
 $('#w-max').onclick = () => api.send('win:max');
 $('#w-close').onclick = () => api.send('win:close');
@@ -1585,6 +1638,8 @@ api.on('cmd', (name, a) => {
     about: () => openSheet('about'),
     mail: () => openMail(),
     shield: () => openSheet('shield'),
+    downloads: () => openSheet('downloads'),
+    'downloads:show': () => ui !== 'downloads' && openSheet('downloads'),
     find: async () => {
       if (ui) await closeUi();
       openFind();
@@ -1614,6 +1669,13 @@ api.on('state', (s) => {
   layoutPanes(covers.size > 0);
   if (ui === 'over') markPick();
   if (ui === 'shield' && shieldDraw) shieldDraw();
+  if (ui === 'downloads' && downDraw) downDraw();
+  const dn = $('#b-down');
+  const dl = S.downloads || { n: 0, active: 0, pct: -1 };
+  dn.hidden = !dl.n;
+  dn.classList.toggle('n', dl.active > 0 && dl.pct >= 0);
+  dn.dataset.n = dl.pct + '%';
+  dn.classList.toggle('live', ui === 'downloads');
   const a = active();
   const n = a ? a.blocked || 0 : 0;
   const sb = $('#b-shield');

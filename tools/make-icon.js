@@ -1,33 +1,44 @@
-// Draws the app icon with no dependencies: a circle split on the diagonal, ground and ink.
+// Draws the app icon with no dependencies: Kani's own tab strip. One wide tab, two small ones, the page.
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 
-const A = [0x3a, 0x0d, 0x12];
-const B = [0xf4, 0xd9, 0xc6];
+const A = [0x3a, 0x0f, 0x15];
+const C = [0xf3, 0xa6, 0xa0];
+const mix = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
+// Inside a rounded rectangle? All in a 64-unit square.
+const rr = (px, py, x, y, w, h, r) => {
+  const dx = Math.max(x + r - px, 0, px - (x + w - r));
+  const dy = Math.max(y + r - py, 0, py - (y + h - r));
+  return px >= x && px <= x + w && py >= y && py <= y + h && dx * dx + dy * dy <= r * r;
+};
+// The colour at one point, or null outside the icon.
+function at(px, py) {
+  if (!rr(px, py, 0, 0, 64, 64, 15.5)) return null;
+  if (!rr(px, py, 3, 3, 58, 58, 12.5)) return C;
+  if (rr(px, py, 11, 17, 18, 11, 3) || rr(px, py, 11, 31, 42, 17, 4)) return C;
+  if (rr(px, py, 31, 17, 10, 11, 3) || rr(px, py, 43, 17, 10, 11, 3)) return mix(A, C, 0.45);
+  return A;
+}
 
 function png(size) {
   const raw = Buffer.alloc((size * 4 + 1) * size);
-  const c = size / 2;
-  const r = size * 0.46;
   const SS = 4;
   for (let y = 0; y < size; y++) {
     raw[y * (size * 4 + 1)] = 0;
     for (let x = 0; x < size; x++) {
       let inside = 0;
-      let ink = 0;
+      const sum = [0, 0, 0];
       for (let sy = 0; sy < SS; sy++) {
         for (let sx = 0; sx < SS; sx++) {
-          const px = x + (sx + 0.5) / SS;
-          const py = y + (sy + 0.5) / SS;
-          if (Math.hypot(px - c, py - c) > r) continue;
+          const c = at(((x + (sx + 0.5) / SS) / size) * 64, ((y + (sy + 0.5) / SS) / size) * 64);
+          if (!c) continue;
           inside++;
-          if (px + py > size) ink++;
+          for (let k = 0; k < 3; k++) sum[k] += c[k];
         }
       }
       const o = y * (size * 4 + 1) + 1 + x * 4;
-      const t = inside ? ink / inside : 0;
-      for (let k = 0; k < 3; k++) raw[o + k] = Math.round(A[k] + (B[k] - A[k]) * t);
+      for (let k = 0; k < 3; k++) raw[o + k] = inside ? Math.round(sum[k] / inside) : 0;
       raw[o + 3] = Math.round((inside / (SS * SS)) * 255);
     }
   }
@@ -61,7 +72,7 @@ fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'icon.png'), png(256));
 
 // .ico that carries PNG images, which Windows reads directly.
-const sizes = [16, 32, 48, 256];
+const sizes = [16, 24, 32, 48, 64, 256];
 const images = sizes.map(png);
 const dir = Buffer.alloc(6 + 16 * sizes.length);
 dir.writeUInt16LE(1, 2);

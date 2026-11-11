@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -24,7 +24,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [] };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {} };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -49,6 +49,9 @@ let markSet = new Set();
 let history = new Map();
 let icons = {};
 const closed = [];
+// Downloads: the list you see, newest first, and the ones still running.
+let dls = [];
+const dlLive = new Map();
 
 /* ---------- files ---------- */
 
@@ -87,6 +90,7 @@ const saveHistory = () =>
     icons,
     visits: [...history.values()].sort((a, b) => b.t - a.t).slice(0, 3000),
   }));
+const saveDls = () => saveSoon('downloads.json', () => dls.filter((d) => d.state !== 'going'));
 const saveMarks = () => saveSoon('bookmarks.json', () => marks);
 
 /* ---------- urls ---------- */
@@ -154,7 +158,7 @@ function popupHandler(at) {
         action: 'allow',
         overrideBrowserWindowOptions: {
           width: 520, height: 680, parent: win, autoHideMenuBar: true, backgroundColor: '#ffffff',
-          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
         },
       };
     }
@@ -467,7 +471,7 @@ function snapNext() {
 async function snapOne(x) {
   const w = new BrowserWindow({
     show: false, width: 1280, height: 800, skipTaskbar: true, focusable: false,
-    webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+    webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   const wc = w.webContents;
   try {
@@ -505,6 +509,11 @@ function snapshot() {
     shown: shownIds(),
     settings,
     pass: pass.status(),
+    downloads: (() => {
+      const live = dls.filter((d) => d.state === 'going');
+      const total = live.reduce((a, d) => a + d.total, 0);
+      return { n: dls.length, active: live.length, pct: total ? Math.round((live.reduce((a, d) => a + d.got, 0) / total) * 100) : -1 };
+    })(),
     tabs: order.map((id) => {
       const t = tabs.get(id);
       const nav = t.view.webContents.navigationHistory;
@@ -581,7 +590,7 @@ function tidyGroups() {
 function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0 } = {}) {
   const id = nextId++;
   const view = new WebContentsView({
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
@@ -804,6 +813,11 @@ function pageMenu(id, p) {
   if (!t) return;
   const wc = t.view.webContents;
   const items = [];
+  // A word the spell checker does not know: its fixes come first.
+  if (p.misspelledWord) {
+    for (const fix of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: fix, click: () => wc.replaceMisspelling(fix) });
+    items.push({ label: 'Add “' + p.misspelledWord.slice(0, 30) + '” to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
+  }
   if (p.linkURL && isWeb(p.linkURL)) {
     items.push(
       { label: 'Open link in new tab', click: () => createTab(p.linkURL, { activate: false, at: order.indexOf(id) + 1 }) },
@@ -812,6 +826,7 @@ function pageMenu(id, p) {
         cmd('tile', n);
       } },
       { label: 'Copy link', click: () => clipboard.writeText(p.linkURL) },
+      { label: 'Save link as a file', click: () => wc.downloadURL(p.linkURL) },
       { type: 'separator' },
     );
   }
@@ -819,6 +834,7 @@ function pageMenu(id, p) {
     items.push(
       { label: 'Open image in new tab', click: () => createTab(p.srcURL) },
       { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
+      { label: 'Save image', click: () => wc.downloadURL(p.srcURL) },
       { type: 'separator' },
     );
   }
@@ -854,6 +870,7 @@ function createWindow() {
   const h = readJson('history.json', {});
   icons = h.icons || {};
   history = new Map((h.visits || []).map((v) => [v.url, v]));
+  dls = readJson('downloads.json', []).filter((d) => d && d.path);
   marks = readJson('bookmarks.json', null);
   if (!marks) {
     marks = [];
@@ -975,6 +992,17 @@ function createWindow() {
     const host = t ? hostOf(t.url) : '';
     return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
   });
+  handle('downloads', () => dls);
+  on('download:do', ({ id, act } = {}) => {
+    const d = dls.find((x) => x.id === id);
+    if (act === 'clear') dls = dls.filter((x) => x.state === 'going');
+    else if (!d) return;
+    else if (act === 'open') shell.openPath(d.path);
+    else if (act === 'show') shell.showItemInFolder(d.path);
+    else if (act === 'cancel' && dlLive.has(id)) dlLive.get(id).cancel();
+    saveDls();
+    push();
+  });
   // Clear everything of one kind. history: the pages you visited. sites: cookies and storage, which signs you
   // out everywhere. cache: saved copies of files, which only makes the next visit a little slower.
   handle('data:clear', async (kind) => {
@@ -1081,6 +1109,8 @@ function createWindow() {
           console.log('pass popup url:', pop.getURL(), 'title:', pop.getTitle());
           console.log('pass popup text:', JSON.stringify(await pop.executeJavaScript('document.body.innerText.slice(0, 600)').catch((err) => String(err))));
         }
+        // --tabshot: also picture the first page itself (the window picture can catch another Kani window).
+        if (process.argv.includes('--tabshot') && order.length) fs.writeFileSync(SHOT.replace(/.png$/, '-tab.png'), (await tabs.get(order[0]).view.webContents.capturePage()).toPNG());
         for (const t of tabs.values()) console.log('tab:', t.url, 'blocked:', JSON.stringify(shield.stats(t.view.webContents.id).top));
         console.log(src ? 'shot: window' : 'shot: ui only', JSON.stringify(pass.status()));
       } catch (err) {
@@ -1122,8 +1152,121 @@ app.whenReady().then(async () => {
   // Sites get nothing sensitive by default: no camera, mic, location, notifications.
   const allowed = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
   const trusted = (origin) => typeof origin === 'string' && origin.startsWith('chrome-extension://');
-  ses.setPermissionRequestHandler((wc, permission, cb, details) => cb(allowed.has(permission) || trusted(details && details.requestingUrl)));
-  ses.setPermissionCheckHandler((_wc, permission, origin) => allowed.has(permission) || trusted(origin));
+  // Sites ask before they use these, and the answer is kept per site (settings.perms). Only secure pages may ask.
+  const ASKS = { camera: 'use your camera', microphone: 'use your microphone', notifications: 'send you notifications', geolocation: 'know your location', 'clipboard-read': 'read your clipboard' };
+  const kindsOf = (permission, details) =>
+    permission === 'media'
+      ? ((details && details.mediaTypes) || []).map((m) => (m === 'video' ? 'camera' : 'microphone'))
+      : ASKS[permission] ? [permission] : [];
+  const pending = new Map(); // one box per site and ask, however many times the page asks
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    if (allowed.has(permission) || trusted(details && details.requestingUrl)) return cb(true);
+    const url = (details && details.requestingUrl) || wc.getURL();
+    const host = hostOf(url);
+    const kinds = kindsOf(permission, details);
+    if (!kinds.length || !host || !(/^https:/.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url))) return cb(false);
+    const perms = settings.perms || (settings.perms = {});
+    const mine = perms[host] || {};
+    if (kinds.some((k) => mine[k] === false)) return cb(false);
+    if (kinds.every((k) => mine[k] === true)) return cb(true);
+    const key = host + '|' + kinds.join('+');
+    if (!pending.has(key)) {
+      pending.set(
+        key,
+        dialog
+          .showMessageBox(win, {
+            type: 'question',
+            message: `${host} wants to ${kinds.map((k) => ASKS[k]).join(' and ').replace(' and use your ', ' and ')}.`,
+            buttons: ['Allow', 'Block'],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+            checkboxLabel: 'Remember for this site',
+            checkboxChecked: true,
+          })
+          .then(({ response, checkboxChecked }) => {
+            pending.delete(key);
+            const ok = response === 0;
+            if (checkboxChecked) {
+              perms[host] = { ...(perms[host] || {}) };
+              for (const k of kinds) perms[host][k] = ok;
+              saveState();
+            }
+            return ok;
+          }),
+      );
+    }
+    pending.get(key).then(cb);
+  });
+  ses.setPermissionCheckHandler((_wc, permission, origin, details) => {
+    if (allowed.has(permission) || trusted(origin)) return true;
+    const mine = (settings.perms || {})[hostOf(origin)] || {};
+    if (permission === 'media') {
+      const m = details && details.mediaType;
+      return m === 'video' ? mine.camera === true : m === 'audio' ? mine.microphone === true : mine.camera === true || mine.microphone === true;
+    }
+    return mine[permission] === true;
+  });
+  // Screen sharing: the page asks, you pick a screen or a window from a list. Closing the list shares nothing.
+  ses.setDisplayMediaRequestHandler(async (_req, cb) => {
+    let done = false;
+    const give = (v) => {
+      if (done) return;
+      done = true;
+      try {
+        cb(v);
+      } catch {}
+    };
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
+      const row = (s) => ({ label: s.name.slice(0, 70) || 'Untitled', click: () => give({ video: s }) });
+      Menu.buildFromTemplate([
+        { label: 'Share which one?', enabled: false },
+        { type: 'separator' },
+        ...sources.filter((s) => s.id.startsWith('screen')).map(row),
+        { type: 'separator' },
+        ...sources.filter((s) => !s.id.startsWith('screen')).slice(0, 25).map(row),
+      ]).popup({ window: win, callback: () => setTimeout(() => give({}), 300) });
+    } catch {
+      give({});
+    }
+  });
+
+  // Downloads go straight to your Downloads folder, never over a file that is already there.
+  ses.on('will-download', (_e, item, wc) => {
+    const dir = app.getPath('downloads');
+    const raw = (item.getFilename() || 'download').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+    const ext = path.extname(raw);
+    const stem = path.basename(raw, ext);
+    let name = raw;
+    for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${stem} (${n})${ext}`;
+    const full = path.join(dir, name);
+    item.setSavePath(full);
+    const d = { id: Date.now() * 10 + (dls.length % 10), name, path: full, state: 'going', got: 0, total: item.getTotalBytes(), t: Date.now() };
+    dls.unshift(d);
+    if (dls.length > 60) dls.length = 60;
+    dlLive.set(d.id, item);
+    let last = 0;
+    item.on('updated', () => {
+      d.got = item.getReceivedBytes();
+      d.total = item.getTotalBytes();
+      if (Date.now() - last > 400) {
+        last = Date.now();
+        push();
+      }
+    });
+    item.once('done', (_e2, how) => {
+      d.state = how === 'completed' ? 'done' : how === 'cancelled' ? 'cancelled' : 'failed';
+      d.got = item.getReceivedBytes();
+      dlLive.delete(d.id);
+      saveDls();
+      push();
+    });
+    // A tab that was only opened to fetch the file has nothing to show, so it closes.
+    for (const [id, t] of tabs) if (wc && t.view.webContents === wc && !wc.getURL()) closeTab(id);
+    push();
+    cmd('downloads:show');
+  });
   await pass.init(ses, {
     createTab: (url, active) => {
       const id = createTab(isWeb(url) || /^chrome-extension:/.test(url || '') ? url : '', { activate: active !== false });

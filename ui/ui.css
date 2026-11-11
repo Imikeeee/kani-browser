@@ -283,10 +283,21 @@ button:disabled { opacity: .5; }
 /* ---------- blocking ---------- */
 
 .look .clear { display: flex; flex-wrap: wrap; gap: 8px; }
-#b-shield.n { display: flex; align-items: center; width: auto; padding: 0 9px 0 7px; gap: 5px; }
-#b-shield.n::after { content: attr(data-n); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-#sheet.shield { top: 8px; right: 8px; left: auto; bottom: auto; margin: 0; width: 340px; height: auto; max-height: calc(100% - 16px); min-height: 0; resize: none; }
-#sheet.shield > header { cursor: default; }
+#b-shield.n, #b-down.n { display: flex; align-items: center; width: auto; padding: 0 9px 0 7px; gap: 5px; }
+#b-shield.n::after, #b-down.n::after { content: attr(data-n); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#sheet.shield, #sheet.downloads { top: 8px; right: 8px; left: auto; bottom: auto; margin: 0; width: 340px; height: auto; max-height: calc(100% - 16px); min-height: 0; resize: none; }
+#sheet.shield > header, #sheet.downloads > header { cursor: default; }
+.downloads .scroll { padding: 0 28px 24px; }
+.dl { margin-bottom: 16px; }
+.dl p { color: var(--b2); line-height: 1.45; }
+.dl .row { padding: 10px 0; border-top: 1px solid var(--a3); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
+.dl .row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl .row span { color: var(--b2); font-variant-numeric: tabular-nums; }
+.dl .bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--a3); overflow: hidden; }
+.dl .bar i { display: block; height: 100%; background: var(--c); }
+.dl .acts { grid-column: 1 / -1; display: flex; gap: 14px; }
+.dl .acts a { cursor: pointer; color: var(--b2); text-decoration: underline; text-underline-offset: 3px; }
+.dl .acts a:hover { color: var(--b); }
 .shield .scroll { padding: 0 28px 24px; }
 .shield .num { font-size: 72px; line-height: 1; font-weight: 700; font-stretch: 75%; font-variant-numeric: tabular-nums; }
 .shield .num + p { margin: 8px 0 18px; color: var(--b2); line-height: 1.45; }
@@ -296,3 +307,4 @@ button:disabled { opacity: .5; }
 .shield .hosts .row i { font-style: normal; color: var(--b2); font-variant-numeric: tabular-nums; }
 .shield .foot { margin-top: 18px; font-size: 12px; color: var(--b2); line-height: 1.45; }
 .shield .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.look .pin { position: sticky; top: 0; z-index: 2; background: var(--a); padding-bottom: 8px; border-bottom: 1px solid var(--a3); margin-bottom: 12px; }
