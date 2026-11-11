@@ -307,6 +307,32 @@ function makeTab(t) {
   return el;
 }
 
+// Where a page is, in two parts: the place (site, or the folder a file sits in) and the rest, shown dimmer.
+// Files read as Windows paths, not file:///.
+function winPath(u) {
+  try {
+    const x = new URL(u);
+    return decodeURIComponent(x.pathname).replace(/^\/([a-z]:)/i, '$1').replace(/\//g, '\\') + x.hash;
+  } catch {
+    return u;
+  }
+}
+function addr(u) {
+  let x;
+  try {
+    x = new URL(u);
+  } catch {
+    return null;
+  }
+  if (x.protocol === 'file:') {
+    const p = decodeURIComponent(x.pathname).split('/').filter(Boolean);
+    return [p.length > 1 ? p[p.length - 2] : p[0] || '', p.length > 1 ? '\\' + p[p.length - 1] : ''];
+  }
+  if (!/^https?:$/.test(x.protocol)) return null;
+  const rest = (x.pathname === '/' ? '' : x.pathname) + x.search;
+  return [x.host.replace(/^www\./, ''), rest];
+}
+
 function renderTabs(anim) {
   const n = S.tabs.length;
   const k = S.shown.length;
@@ -341,9 +367,12 @@ function renderTabs(anim) {
       el.dataset.fav = t.favicon || host;
       $('.fav', el).replaceWith(fav(t.favicon, host || t.title));
     }
-    $('.name', el).textContent = t.title;
-    $('.host', el).textContent = host;
-    el.title = t.title;
+    // The tab you're on says where you are; the others keep their titles.
+    const at = t.id === S.activeId ? addr(t.url) : null;
+    if (at) $('.name', el).replaceChildren(at[0], h('span', { class: 'rest' }, at[1]));
+    else $('.name', el).textContent = t.title;
+    $('.host', el).textContent = at ? '' : host;
+    el.title = at ? t.title + '\n' + (/^file:/.test(t.url) ? winPath(t.url) : t.url) : t.title;
     el.classList.toggle('on', t.id === S.activeId);
     el.classList.toggle('shown', shown);
     el.classList.toggle('loading', t.loading);
@@ -514,7 +543,7 @@ async function openBar(m) {
   const a = active();
   barEl.className = m;
   barEl.hidden = false;
-  q.value = m === 'edit' && a ? a.url : '';
+  q.value = m === 'edit' && a ? (/^file:/.test(a.url) ? winPath(a.url) : a.url) : '';
   bar.h = 0;
   list.style.height = '0px';
   if (m === 'new') showHome();

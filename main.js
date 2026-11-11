@@ -168,7 +168,10 @@ function resolveInput(text) {
   const s = String(text || '').trim().replace(/^"(.*)"$/, '$1');
   if (!s) return null;
   if (isApp(s.toLowerCase())) return s.toLowerCase();
-  if (/^[a-z]:[\\/]/i.test(s) || /^\\\\/.test(s)) return pathToFileURL(s).href;
+  if (/^[a-z]:[\\/]/i.test(s) || /^\\\\/.test(s)) {
+    const i = s.indexOf('#');
+    return i < 0 ? pathToFileURL(s).href : pathToFileURL(s.slice(0, i)).href + s.slice(i);
+  }
   if (isFile(s)) return s;
   if (/^https?:\/\//i.test(s)) return isWeb(s) ? s : null;
   if (/^localhost(:\d+)?(\/|$)/i.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
