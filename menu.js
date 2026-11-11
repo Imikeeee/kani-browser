@@ -6,6 +6,7 @@ const path = require('path');
 
 let mw = null;
 let ready = null;
+let sfx = () => {}; // main says how a menu makes a sound
 let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y} }
 let test = false;
 let look = { a: '#3a0f15', b: '#f6d6cc', c: '#f3a6a0' };
@@ -65,6 +66,7 @@ function make(parent) {
   ipcMain.on('menu:pick', (e, key) => {
     if (!mine(e) || !cur) return;
     const fn = cur.picks.get(String(key));
+    sfx('menuPick');
     close(true);
     if (fn) fn();
   });
@@ -85,6 +87,7 @@ async function popup(parent, template, opts = {}) {
   if (!parent || parent.isDestroyed()) return;
   if (cur) close();
   if (!mw || mw.isDestroyed()) make(parent);
+  sfx('menuOpen');
   const picks = new Map();
   const conv = (list, trail) =>
     (list || []).filter(Boolean).map((it, i) => {
@@ -112,4 +115,4 @@ async function popup(parent, template, opts = {}) {
 
 const shot = async () => (mw && mw.isVisible() ? (await mw.webContents.capturePage()).toPNG() : null);
 const open = (key) => mw && mw.webContents.executeJavaScript(`(() => { const i = flat.findIndex((f) => f.r.label.startsWith(${JSON.stringify(key)})); if (i >= 0) go(i); })()`);
-module.exports = { popup, setLook, close, shot, open, setTest: (v) => (test = v) };
+module.exports = { popup, setLook, close, shot, open, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };

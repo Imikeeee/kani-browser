@@ -65,12 +65,35 @@ const Sound = (() => {
     unsaved: () => note(784, 0.16, { type: 'sine', to: 523, gain: 0.3 }),
     look: (i) => (note(pitch(i), 0.35, { gain: 0.4 }), note(pitch(i) * 1.5, 0.45, { type: 'sine', gain: 0.2, at: 0.05 })),
     sent: () => (noise(0.32, { f: 500, to: 5000, q: 1.2, gain: 0.5 }), note(880, 0.3, { type: 'sine', gain: 0.25, at: 0.22 })),
+    // The small ones, for everything else you touch.
+    tap: () => noise(0.018, { f: 1800, q: 3, gain: 0.22 }),
+    step: () => note(1175, 0.035, { type: 'sine', gain: 0.12 }),
+    barOpen: () => (note(523, 0.07, { type: 'sine', gain: 0.3 }), note(784, 0.12, { type: 'sine', gain: 0.25, at: 0.04 })),
+    barClose: () => note(784, 0.08, { type: 'sine', to: 523, gain: 0.2 }),
+    overOpen: () => (noise(0.16, { f: 2500, to: 400, q: 1, gain: 0.3 }), note(440, 0.16, { type: 'sine', to: 294, gain: 0.25 })),
+    overClose: () => (noise(0.14, { f: 400, to: 2500, q: 1, gain: 0.3 }), note(294, 0.14, { type: 'sine', to: 440, gain: 0.25 })),
+    findOpen: () => note(988, 0.07, { type: 'sine', gain: 0.25 }),
+    none: () => note(233, 0.08, { type: 'sine', gain: 0.25 }),
+    lift: () => (noise(0.03, { f: 1200, q: 4, gain: 0.3 }), note(300, 0.06, { type: 'sine', to: 420, gain: 0.2 })),
+    drop: () => (noise(0.04, { f: 600, q: 5, gain: 0.5 }), note(260, 0.07, { type: 'sine', to: 170, gain: 0.35 })),
+    // A slider sings as it moves: v is 0..1 along the track.
+    slide: (v) => note(330 * 2 ** ((v || 0) * 2), 0.05, { type: 'sine', gain: 0.14 }),
+    menuOpen: () => noise(0.03, { f: 3000, q: 2, gain: 0.25 }),
+    menuPick: () => note(880, 0.05, { type: 'sine', gain: 0.22 }),
+    downStart: () => note(587, 0.12, { type: 'sine', to: 392, gain: 0.3 }),
+    downDone: () => (note(523, 0.1, { gain: 0.3 }), note(659, 0.1, { gain: 0.3, at: 0.08 }), note(784, 0.3, { gain: 0.3, at: 0.16 })),
+    ask: () => (note(740, 0.12, { type: 'sine', gain: 0.3 }), note(932, 0.2, { type: 'sine', gain: 0.3, at: 0.12 })),
+    sweep: () => noise(0.4, { f: 4000, to: 200, q: 0.8, gain: 0.45 }),
+    back: () => note(494, 0.07, { type: 'sine', to: 415, gain: 0.25 }),
+    forward: () => note(415, 0.07, { type: 'sine', to: 494, gain: 0.25 }),
+    reload: () => (note(440, 0.05, { type: 'sine', gain: 0.2 }), note(440, 0.07, { type: 'sine', gain: 0.2, at: 0.07 })),
     nope: () => (note(196, 0.09, { type: 'square', gain: 0.15 }), note(165, 0.14, { type: 'square', gain: 0.15, at: 0.1 })),
   };
   return {
     setLevel: (v) => (level = Math.max(0, Math.min(100, v ?? 60)) / 100),
     // Test hook: plays one without swallowing errors.
     raw: (name, arg) => (ready(), S[name](arg), ctx.state),
+    names: () => Object.keys(S),
     play: (name, arg) => {
       try {
         if (S[name] && ready()) S[name](arg);

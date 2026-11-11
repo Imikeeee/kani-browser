@@ -667,6 +667,7 @@ function swMark() {
   if (c) c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 async function swStep(dir) {
+  Sound.play('step');
   if (sw) {
     sw.at = (sw.at + dir + sw.ids.length) % sw.ids.length;
     return swMark();
@@ -767,6 +768,7 @@ async function openOver() {
   if (!S.tabs.length) return;
   if (ui) await closeUi(true);
   ui = 'over';
+  Sound.play('overOpen');
   await coverOn('ui');
   thumbs = await api.invoke('thumbs');
   mode = 'over';
@@ -907,6 +909,7 @@ async function openBar(m) {
   if (ui === 'bar' && bar.mode === m) return q.select();
   if (ui) await closeUi(true);
   ui = 'bar';
+  Sound.play('barOpen');
   bar.mode = m;
   bar.touched = false;
   if (S.tabs.length) await coverOn('ui');
@@ -1019,6 +1022,7 @@ function canDrag(el, what, text) {
   el.addEventListener('dragstart', (e) => {
     e.stopPropagation();
     drag = what;
+    Sound.play('lift');
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', text || '');
   });
@@ -1038,6 +1042,7 @@ function canDrop(el, ok, done) {
     e.stopPropagation();
     const d = drag;
     drag = null;
+    Sound.play('drop');
     done(d);
   });
 }
@@ -1327,12 +1332,14 @@ async function openDock(kind, side, arg) {
   document.documentElement.style.setProperty('--dockw', (S.settings.dockW || 380) + 'px');
   dockEl.hidden = false;
   dockGrip.hidden = false;
+  Sound.play('panelOpen');
   await buildPanel(kind, dockEl, arg);
   renderTabs();
 }
 function closeDock() {
   if (!dock) return;
   dock = null;
+  Sound.play('panelClose');
   dockEl.hidden = true;
   dockGrip.hidden = true;
   dockEl.replaceChildren();
@@ -2178,6 +2185,7 @@ function buildLook() {
       }
       b.disabled = true;
       await api.invoke('data:clear', kind);
+      Sound.play('sweep');
       b.textContent = 'Cleared';
     };
     return b;
@@ -2366,12 +2374,14 @@ async function closeUi(keep) {
   if (was === 'bar' && keep && !S.tabs.length && bar.mode === 'new') {
     // Nothing is open, so home stays where it is and the next surface opens over it.
   } else if (was === 'bar') {
+    Sound.play('barClose');
     await M.animate(barEl, { opacity: 0, y: -8 }, { type: 'tween', duration: 0.11 });
     barEl.hidden = true;
     M.animate(barEl, { y: 0 }, NOW);
     homeEl.hidden = true;
     scrim.hidden = true;
   } else if (was === 'over') {
+    Sound.play('overClose');
     mode = 'page';
     layoutPanes(true);
     if (!keep) await wait(380);
@@ -2401,6 +2411,7 @@ async function closeUi(keep) {
 function openFind() {
   if (!active()) return;
   if (findEl.hidden) {
+    Sound.play('findOpen');
     findEl.hidden = false;
     M.animate(findEl, { width: [0, 236], opacity: [0, 1] }, SP);
     renderTabs();
@@ -2424,7 +2435,10 @@ findq.addEventListener('keydown', (e) => {
     closeFind();
   }
 });
-api.on('found', (r) => ($('#count').textContent = r.total ? `${r.active}/${r.total}` : 'none'));
+api.on('found', (r) => {
+  if (!r.total && $('#count').textContent !== 'none') Sound.play('none');
+  $('#count').textContent = r.total ? `${r.active}/${r.total}` : 'none';
+});
 
 /* ---------- wiring ---------- */
 
@@ -2480,6 +2494,7 @@ document.addEventListener('keydown', (e) => {
 
 api.on('cmd', (name, a) => {
   const run = {
+    sound: () => Sound.play(a),
     bar: () => openBar(a || 'edit'),
     overview: () => openOver(),
     marks: () => openSheet('marks'),
@@ -2575,3 +2590,26 @@ new ResizeObserver(() => {
 }).observe(stage);
 
 api.send('ui:ready');
+
+/* ---------- sounds for everything you touch ---------- */
+
+// Anything clickable gives a tap unless it already has a sound of its own (tabs, looks, panel buttons).
+const OWN_SOUND = { back: 'back', fwd: 'forward', reload: 'reload', 'b-over': '', 'b-about': '', 'b-mail': '', 'b-marks': '', 'b-down': '', 'b-shield': '', 'b-look': '' };
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, .nm, .site, .mrow, .feat, .row, a');
+  if (!t || t.closest('#tabs') || t.classList.contains('pair')) return;
+  const own = OWN_SOUND[t.id];
+  if (own === '') return;
+  Sound.play(own || 'tap');
+}, true);
+// Arrow keys moving through a list (the bar's suggestions, the grid, a panel) tick as they go.
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && ui) Sound.play('step');
+}, true);
+let slideAt = 0;
+document.addEventListener('input', (e) => {
+  const r = e.target;
+  if (r.type !== 'range' || Date.now() - slideAt < 45) return;
+  slideAt = Date.now();
+  Sound.play('slide', (r.value - r.min) / (r.max - r.min));
+}, true);

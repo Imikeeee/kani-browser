@@ -579,6 +579,9 @@ async function snapOne(x) {
   }
 }
 
+// Things that happen outside the UI (menus, downloads, a site asking for something) still sound: the UI plays them.
+const sfx = (name) => win && !win.isDestroyed() && win.webContents.send('cmd', 'sound', name);
+
 // Live cards: a home card you hover (and the big one on each shelf) plays the site inside it. Each is a hidden,
 // muted, sandboxed off-screen page whose frames are sent to the UI a few times a second. Two at most.
 const lives = new Map(); // key -> { w, last }
@@ -1264,6 +1267,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   applyLook();
+  menu.setSfx(sfx);
   win.on('close', () => [...lives.keys()].forEach(liveStop));
   win.once('ready-to-show', () => (SHOT ? win.showInactive() : win.show()));
   win.webContents.on('before-input-event', onKey);
@@ -1565,7 +1569,7 @@ function createWindow() {
     menu.setTest(true);
     // Test runs are silent. --do=sounds plays every sound once (run it with --mute-audio) and prints any that throw.
     settings.sound = act === 'sounds' ? 60 : 0;
-    if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of ['tabOpen','tabClose','tabSwitch','tile','untile','panelOpen','panelClose','saved','unsaved','look','sent','nope']) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
+    if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     if (act === 'tile') setTimeout(() => cmd('tile', order[1]), 4000);
     // --do=laypick: the grid with the "one big, two small" layout picked and two of its three cards clicked.
     // --do=layfull: all three clicked, so the layout is applied.
@@ -1754,6 +1758,7 @@ app.whenReady().then(async () => {
     if (kinds.every((k) => mine[k] === true)) return cb(true);
     const key = host + '|' + kinds.join('+');
     if (!pending.has(key)) {
+      sfx('ask');
       pending.set(
         key,
         dialog
@@ -1829,6 +1834,7 @@ app.whenReady().then(async () => {
     dls.unshift(d);
     if (dls.length > 60) dls.length = 60;
     dlLive.set(d.id, item);
+    sfx('downStart');
     let last = 0;
     item.on('updated', () => {
       d.got = item.getReceivedBytes();
@@ -1841,6 +1847,7 @@ app.whenReady().then(async () => {
     item.once('done', (_e2, how) => {
       d.state = how === 'completed' ? 'done' : how === 'cancelled' ? 'cancelled' : 'failed';
       d.got = item.getReceivedBytes();
+      sfx(d.state === 'done' ? 'downDone' : d.state === 'failed' ? 'nope' : 'tap');
       dlLive.delete(d.id);
       saveDls();
       push();

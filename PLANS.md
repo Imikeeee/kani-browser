@@ -92,5 +92,8 @@ asks for something new. Order inside a section = build order.
 - [x] Tab open/close/switch, tile and untile, panel open/close, bookmark saved/removed, mail sent, send failed,
       a note of its own for every look. Off / Quiet / Normal / Loud in Look.
 - [ ] Sean hasn't heard them yet: tune by ear with him (which are too much, which are missing).
-- [ ] Download finished, new mail arrived, find-on-page no match, permission prompt.
+- [x] Also: a tap on anything clickable, back/forward/reload, the bar, the grid, Ctrl+Tab steps, arrow keys in
+      lists, menus opening and a pick, drag lift and drop, sliders that sing, find (and no match), downloads
+      start/finish/fail, a site asking permission, clearing data.
+- [ ] New mail arrived, page finished loading (if wanted), typing in the bar.
 - [ ] Sound sets to pick from (soft, wooden, arcade), matched to the look.
