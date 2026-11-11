@@ -54,3 +54,24 @@ Proton Pass extension loads (state ready, 1.43.0).
 - Design: two tones, one typeface (Bahnschrift), no slop vocabulary (see global CLAUDE.md). A Write hook
   blocks class names containing pill, badge, chip, ribbon, eyebrow, kicker.
 - Never patch source with sed; use real edits and `node --check` after.
+
+## Handoff, night of 11-11 (stopped here)
+
+Everything below is built, committed and in the running `dist` build. Feature checklists live in `PLANS.md`
+(read it first, the `kani-feature` skill says so).
+
+Shipped tonight, after 0bbd590: automatic tile layouts (Tiles setting gone); thinner sliders; four- and five-tone
+looks; floating panels resize from any edge (wide grab zone) and dock by dragging to an edge, pull off again;
+mail account colours (right-click an account, Colour); live home cards (big card plays, hovered card plays; main.js
+`liveStart`, 2 at most, 10 fps); panels grow out of their toolbar button; sounds everywhere (ui/sounds.js, Web
+Audio, Off/Quiet/Normal/Loud in Look); site look menu previews on hover without reloads (sitelook.js `clear`);
+the Loop pad on home's left margin (7 instruments, 16 steps, Surprise, Keep, ?), only when the window is 1480px+.
+
+Untested by Sean / unseen by eye: every sound (nobody has heard them), panel grow motion, drag-to-dock, mail
+colours with real accounts, look hover preview on a real site.
+
+Open questions to Sean: "no right click on colour one" (which colour thing?); Ctrl+Tab already switches on
+release, does he want something else there.
+
+Next step: several windows plus drag a tab out of the strip into its own window (second monitor). main.js
+assumes one `win` everywhere; start by making tabs/order/trees per window. See PLANS.md "Windows".
