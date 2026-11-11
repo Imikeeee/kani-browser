@@ -1391,6 +1391,7 @@ async function openSheet(kind, arg) {
   if (kind === 'shield' || (kind === 'downloads' && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
   else placeSheet();
   sheet.hidden = false;
+  Sound.play('panelOpen');
   // The panel grows out of the toolbar button that stands for it, and goes back into it when it closes.
   if (fromButton(kind)) M.animate(sheet, { scale: [0.35, 1], opacity: [0, 1] }, { scale: SP, opacity: { type: 'tween', duration: 0.14 } });
   else M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
@@ -1920,7 +1921,8 @@ function buildMail(root) {
           inReplyTo: d.inReplyTo,
         })) || { error: 'Could not send.' };
       go.disabled = false;
-      if (r.error) return (note.textContent = r.error);
+      if (r.error) return (Sound.play('nope'), (note.textContent = r.error));
+      Sound.play('sent');
       pane.replaceChildren(h('p', { class: 'none' }, 'Sent from ' + nameOf(from) + '.'));
     };
     const go = h('button', { class: 'opt sel', onclick: send }, 'Send');
@@ -2143,6 +2145,7 @@ function buildLook() {
     btn.addEventListener('click', () => {
       presets.querySelectorAll('.pair').forEach((b) => b.classList.toggle('sel', b === btn));
       hue.value = 0;
+      Sound.play('look', i);
       set({ pair: i, hue: 0, swap: false });
     });
     box.append(btn);
@@ -2199,6 +2202,9 @@ function buildLook() {
       h(
         'div',
         null,
+      h('h2', null, 'Sounds'),
+      h('p', null, 'Made by Kani itself: tabs, tiles, panels, bookmarks, sent mail, and a note for every look.'),
+      seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']]),
       h('h2', null, 'Search with'),
       seg('search', Object.entries(ENGINES)),
       h('h2', null, 'Proton Pass'),
@@ -2371,6 +2377,7 @@ async function closeUi(keep) {
     if (!keep) await wait(380);
   } else {
     if (sheetBox) readSheet(); // keeps a size set with the corner grip
+    Sound.play('panelClose');
     if (fromButton(was)) await M.animate(sheet, { scale: 0.35, opacity: 0 }, { type: 'tween', duration: 0.16, ease: [0.4, 0, 1, 1] });
     else await M.animate(sheet, { y: 24, opacity: 0 }, { type: 'tween', duration: 0.12 });
     M.animate(sheet, { scale: 1 }, NOW);
@@ -2519,7 +2526,19 @@ api.on('cmd', (name, a) => {
 
 api.on('state', (s) => {
   const first = !S;
+  const was = S;
   S = s;
+  Sound.setLevel(S.settings.sound);
+  if (was) {
+    const a0 = was.tabs.find((t) => t.id === was.activeId);
+    const a1 = active();
+    if (S.tabs.length > was.tabs.length) Sound.play('tabOpen');
+    else if (S.tabs.length < was.tabs.length) Sound.play('tabClose');
+    else if (S.shown.length > was.shown.length && S.shown.length > 1) Sound.play('tile');
+    else if (S.shown.length < was.shown.length) Sound.play('untile');
+    else if (S.activeId !== was.activeId) Sound.play('tabSwitch');
+    else if (a0 && a1 && a0.url === a1.url && !a0.marked !== !a1.marked) Sound.play(a1.marked ? 'saved' : 'unsaved');
+  }
   applyLook();
   renderTabs(first ? false : undefined);
   if (ui === 'over' && !S.tabs.length) {

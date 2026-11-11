@@ -28,7 +28,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {} };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60 };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1261,7 +1261,7 @@ function createWindow() {
     ...(SHOT ? { x: -8000, y: -8000, skipTaskbar: true, focusable: false } : {}),
     title: 'Kani',
     icon: path.join(__dirname, 'build', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   applyLook();
   win.on('close', () => [...lives.keys()].forEach(liveStop));
@@ -1563,6 +1563,9 @@ function createWindow() {
   if (SHOT) {
     const act = arg('do');
     menu.setTest(true);
+    // Test runs are silent. --do=sounds plays every sound once (run it with --mute-audio) and prints any that throw.
+    settings.sound = act === 'sounds' ? 60 : 0;
+    if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of ['tabOpen','tabClose','tabSwitch','tile','untile','panelOpen','panelClose','saved','unsaved','look','sent','nope']) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     if (act === 'tile') setTimeout(() => cmd('tile', order[1]), 4000);
     // --do=laypick: the grid with the "one big, two small" layout picked and two of its three cards clicked.
     // --do=layfull: all three clicked, so the layout is applied.

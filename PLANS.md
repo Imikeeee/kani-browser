@@ -86,3 +86,11 @@ asks for something new. Order inside a section = build order.
 
 - Look mockup pick (A/B/C), icon pick (ring with smile or strip face).
 - Check on the real screen: drag-to-tile feel, themed menus, permission prompts, YouTube ads.
+
+## Sounds (ui/sounds.js, made with Web Audio, no files)
+
+- [x] Tab open/close/switch, tile and untile, panel open/close, bookmark saved/removed, mail sent, send failed,
+      a note of its own for every look. Off / Quiet / Normal / Loud in Look.
+- [ ] Sean hasn't heard them yet: tune by ear with him (which are too much, which are missing).
+- [ ] Download finished, new mail arrived, find-on-page no match, permission prompt.
+- [ ] Sound sets to pick from (soft, wooden, arcade), matched to the look.
