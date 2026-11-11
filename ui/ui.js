@@ -1709,6 +1709,21 @@ function buildMail(root) {
       if (k !== kind) ((kind = k), drawSeg());
     });
     const pw = field('App password', { type: 'password' });
+    // Google accounts you're already signed into in Kani: one click fills the address and opens Google's
+    // app password page for that account beside Mail, so you can copy the password straight across.
+    const mine = h('div', { class: 'seg' });
+    api.invoke('mail:google').then((list) => {
+      const have = new Set(accts.map((a) => a.email.toLowerCase()));
+      const left = (list || []).filter((g) => !have.has(g.email.toLowerCase()));
+      mine.replaceChildren(...left.map((g) => h('button', { class: 'opt', onclick: () => {
+        kind = 'gmail';
+        drawSeg();
+        $('input', email).value = g.email;
+        $('input', pw).focus();
+        leaveTo('https://myaccount.google.com/apppasswords?authuser=' + encodeURIComponent(g.email), { shiftKey: true });
+      } }, g.email)));
+      if (left.length) mine.before(h('p', { class: 'meta' }, 'Signed into Google in Kani. Click one: its app password page opens beside Mail. Name it Kani, copy the 16 letters, paste them here.'));
+    });
     const note = h('p', { class: 'meta' }, '');
     const go = h('button', { class: 'opt sel', onclick: async () => {
       go.disabled = true;
@@ -1723,6 +1738,7 @@ function buildMail(root) {
     pane.replaceChildren(
       h('h2', null, 'Add an account'),
       h('p', { class: 'meta' }, 'Kani signs in with an app password, a separate password you make for one app. Your normal password is never asked for. It is kept on this PC only, encrypted by Windows.'),
+      mine,
       h('label', { class: 'field' }, h('span', null, 'Provider'), seg),
       email,
       pw,
@@ -1851,6 +1867,27 @@ function buildLook() {
     }
     return box;
   };
+  const tileChoice = () => {
+    const box = h('div', { class: 'tilepick' });
+    const pic = (value, label, cells) => {
+      const p = h('div', { class: 'tp' }, ...cells.map((c) => {
+        const d = h('span');
+        Object.assign(d.style, c);
+        return d;
+      }));
+      const b = h('button', { class: 'tc' + (s.tile === value ? ' sel' : '') }, p, h('span', null, label));
+      b.onclick = () => {
+        [...box.children].forEach((x) => x.classList.toggle('sel', x === b));
+        set({ tile: value });
+      };
+      return b;
+    };
+    box.append(
+      pic('main', 'One big, the rest stacked', [{ gridRow: '1 / 3' }, {}, {}]),
+      pic('grid', 'Even grid', [{}, {}, {}, {}]),
+    );
+    return box;
+  };
   const hue = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(s.hue) });
   // The slider is a strip of what you would get: ground on top, accent under it, at every position.
   const paintHue = () => {
@@ -1935,7 +1972,8 @@ function buildLook() {
         'div',
         null,
       h('h2', null, 'Tiles'),
-      seg('tile', [['main', 'One big, rest stacked'], ['grid', 'Even grid']]),
+      h('p', null, 'How three or four tiled pages start out. You can still drag tabs to any edge afterwards.'),
+      tileChoice(),
       h('h2', null, 'Search with'),
       seg('search', Object.entries(ENGINES)),
       h('h2', null, 'Proton Pass'),
@@ -2133,6 +2171,15 @@ $('#b-about').onclick = () => openSheet('about');
 $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
+// Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
+for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads']]) {
+  onMenu($(sel), () => {
+    const now = placeOf(kind);
+    const row = (where, label) => [(now === where ? '✓  ' : '    ') + label, () => movePanel(kind, where)];
+    return [row('float', 'Floating'), row('left', 'Docked on the left'), row('right', 'Docked on the right'), row('full', 'Full page'), '-', ['History, the same way', [row2('float', 'Floating'), row2('left', 'Docked on the left'), row2('right', 'Docked on the right'), row2('full', 'Full page')]]];
+  });
+}
+const row2 = (where, label) => [(placeOf('history') === where ? '✓  ' : '    ') + label, () => movePanel('history', where)];
 $('#b-site').onclick = () => {
   const r = $('#b-site').getBoundingClientRect();
   api.send('site:lookmenu', { x: r.left - 120, y: r.bottom + 6 });

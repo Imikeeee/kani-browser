@@ -426,3 +426,13 @@ body:not(.docked) #dockgrip { display: none; }
 /* full page */
 #sheet.full { top: 0; bottom: 0; left: 0; right: 0; width: auto; max-width: none; margin: 0; resize: none; }
 #sheet.full > header { cursor: default; }
+
+/* ---------- tiles setting as pictures ---------- */
+.tilepick { display: flex; gap: 10px; }
+.tilepick .tc { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: var(--a2); color: var(--b2); font-weight: 600; font-size: 12px; text-align: left; }
+.tilepick .tc:hover { color: var(--b); background: var(--a3); }
+.tilepick .tc.sel { background: var(--c); color: var(--a); }
+.tilepick .tp { width: 120px; height: 72px; display: grid; grid-template-columns: 1.4fr 1fr; grid-template-rows: 1fr 1fr; gap: 4px; }
+.tilepick .tc:last-child .tp { grid-template-columns: 1fr 1fr; }
+.tilepick .tp span { border-radius: 4px; background: currentColor; opacity: .5; }
+.tilepick .tc.sel .tp span { opacity: .9; }

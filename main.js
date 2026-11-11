@@ -895,7 +895,9 @@ const swapLeaf = (n, a, b) => (n.id != null ? { id: n.id === a ? b : n.id === b 
 function startTree(ids) {
   const L = ids.map((id) => ({ id }));
   if (L.length === 2) return { dir: 'row', kids: L };
-  if (L.length === 3) return { dir: 'row', kids: [L[0], { dir: 'col', kids: [L[1], L[2]] }] };
+  const even = settings.tile === 'grid';
+  if (L.length === 3) return even ? { dir: 'col', kids: [{ dir: 'row', kids: [L[0], L[1]] }, L[2]] } : { dir: 'row', kids: [L[0], { dir: 'col', kids: [L[1], L[2]] }] };
+  if (!even && L.length === 4) return { dir: 'row', kids: [L[0], { dir: 'col', kids: L.slice(1) }] };
   return { dir: 'col', kids: [{ dir: 'row', kids: [L[0], L[1]] }, { dir: 'row', kids: L.slice(2) }] };
 }
 // Keeps a group's tree in step with which tabs are in it (one tiled with Shift+click, one closed, ...).
@@ -1363,6 +1365,26 @@ function createWindow() {
   });
   on('ui:look', (l) => menu.setLook(l));
   on('site:lookmenu', (at) => lookMenu(at));
+  // The Google accounts you are signed into in Kani, from Gmail's unread feed: address and unread count.
+  // Used so adding Gmail to Mail is a click on your address instead of typing it.
+  handle('mail:google', async () => {
+    const out = [];
+    const seen = new Set();
+    for (let u = 0; u < 6; u++) {
+      try {
+        const r = await session.defaultSession.fetch(`https://mail.google.com/mail/u/${u}/feed/atom`, { redirect: 'manual', cache: 'no-store' });
+        if (r.status !== 200) break;
+        const x = await r.text();
+        const email = ((/<title>[^<]*?fors+([^<s]+@[^<s]+)</title>/i.exec(x) || [])[1] || '').trim();
+        if (!email || seen.has(email)) break;
+        seen.add(email);
+        out.push({ email, unread: +((/<fullcount>(d+)</fullcount>/i.exec(x) || [])[1] || 0) });
+      } catch {
+        break;
+      }
+    }
+    return out;
+  });
   on('marks:import', () => {
     importVivaldi();
     push();
