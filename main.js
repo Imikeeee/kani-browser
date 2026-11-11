@@ -592,7 +592,6 @@ function snapshot() {
   return {
     activeId,
     mru: mru.filter((id) => tabs.has(id)),
-    mail: mailAccts,
     shown: shownIds(),
     settings,
     tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
@@ -611,8 +610,7 @@ function snapshot() {
         title: t.title || hostOf(t.url) || 'New tab',
         favicon: t.favicon || icons[hostOf(t.url)] || '',
         loading: t.loading,
-        wait: !!t.url && (!t.app || t.mail) && !t.painted,
-        mailU: t.mail ? t.mailU : undefined,
+        wait: !!t.url && !t.app && !t.painted,
         group: t.group,
         audible: !!t.audible,
         muted: t.view.webContents.isAudioMuted(),
@@ -639,64 +637,31 @@ function cmd(name, a) {
 
 /* ---------- views ---------- */
 
-/* ---------- Mail: your real Gmail inboxes in one tab ---------- */
-
-// The Mail tab is Gmail itself, so it is always up to date and everything Gmail does works. Every Google
-// account you are signed into gets a button in the bar on top, with its unread count; the counts come
-// from Gmail's own unread feed, checked every two minutes, so they stay true for the accounts you are
-// not looking at too.
-const MAILBAR = 40;
-const mailUrl = (u) => `https://mail.google.com/mail/u/${u}/`;
-let mailAccts = []; // [{ u, email, unread }]
-async function mailCheck() {
-  const out = [];
-  const seen = new Set();
-  for (let u = 0; u < 6; u++) {
-    try {
-      const r = await session.defaultSession.fetch(mailUrl(u) + 'feed/atom', { redirect: 'manual', cache: 'no-store' });
-      if (r.status !== 200) break;
-      const x = await r.text();
-      const email = ((/<title>[^<]*?for\s+([^<\s]+@[^<\s]+)<\/title>/i.exec(x) || [])[1] || '').trim();
-      const unread = +((/<fullcount>(\d+)<\/fullcount>/i.exec(x) || [])[1] || 0);
-      // Past the last account Google answers with the first one again.
-      if (!email || seen.has(email)) break;
-      seen.add(email);
-      out.push({ u, email, unread });
-    } catch {
-      break;
-    }
-  }
-  mailAccts = out;
-  push();
-}
-setInterval(() => mailAccts.length && mailCheck(), 120000);
-
 function layoutViews() {
   if (!win || win.isDestroyed()) return;
   const shown = new Set(cover ? [] : shownIds());
   const [w, h] = win.getContentSize();
   for (const [id, t] of tabs) {
     const r = rects[id] || (shown.size === 1 ? fullRect : null);
-    const wanted = shown.has(id) && !!r && !!t.url && (!t.app || t.mail);
+    const wanted = shown.has(id) && !!r && !!t.url && !t.app;
     // Tabs from last time load the first time you look at them (so 30 tabs do not all load at start-up).
     if (wanted && t.lazy) {
       t.lazy = false;
-      t.view.webContents.loadURL(t.mail ? mailUrl(t.mailU || 0) : t.url).catch(() => {});
-      if (t.mail) mailCheck();
+      t.view.webContents.loadURL(t.url).catch(() => {});
     }
     // A page goes on screen once it has something to show. Until then the UI shows its last picture, not white.
     const visible = wanted && t.painted;
     t.view.setVisible(visible);
     if (!visible) continue;
     const fs_ = htmlFullscreen && id === activeId;
-    t.view.setBounds(fs_ ? { x: 0, y: 0, width: w, height: h } : t.mail ? { x: r.x, y: r.y + MAILBAR, width: r.width, height: Math.max(0, r.height - MAILBAR) } : r);
+    t.view.setBounds(fs_ ? { x: 0, y: 0, width: w, height: h } : r);
     t.view.setBorderRadius(fs_ ? 0 : 10);
   }
 }
 
 async function capture(id) {
   const t = tabs.get(id);
-  if (!t || !t.url || (t.app && !t.mail) || cover || !shownIds().includes(id)) return null;
+  if (!t || !t.url || t.app || cover || !shownIds().includes(id)) return null;
   try {
     const img = await Promise.race([t.view.webContents.capturePage(), new Promise((r) => setTimeout(() => r(null), 500))]);
     if (!img || img.isEmpty()) return null;
@@ -722,8 +687,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
-  const mail = url === 'kani://mail';
-  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: (lazy && !!url && !app) || mail, snap: '', app, mail, mailU: 0, painted: false };
+  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, snap: '', app, painted: false };
   tabs.set(id, t);
   order.splice(at, 0, id);
   win.contentView.addChildView(view);
@@ -733,11 +697,6 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   fitUA(wc);
   pass.addTab(wc, win);
   const sync = () => {
-    if (t.mail) {
-      const m = /mail\.google\.com\/mail\/u\/(\d+)/.exec(wc.getURL());
-      if (m) t.mailU = +m[1];
-      return push();
-    }
     t.url = wc.getURL();
     visit(t.url, '');
     push();
@@ -749,10 +708,6 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   wc.on('did-navigate-in-page', (_e, _u, isMain) => isMain && sync());
   wc.on('page-title-updated', (_e, text) => {
-    if (t.mail) {
-      t.title = 'Mail';
-      return mailCheck();
-    }
     t.title = text;
     visit(t.url, text);
     push();
@@ -844,7 +799,7 @@ function activate_(id) {
   layoutViews();
   const t = tabs.get(id);
   pass.selectTab(t.view.webContents);
-  if (t.app && !t.mail) win.webContents.focus();
+  if (t.app) win.webContents.focus();
   else if (!cover) t.view.webContents.focus();
   push();
 }
@@ -1408,19 +1363,6 @@ function createWindow() {
   });
   on('ui:look', (l) => menu.setLook(l));
   on('site:lookmenu', (at) => lookMenu(at));
-  // Mail: show one account, sign in to another, or check the counts now.
-  on('mail:go', (u) => {
-    const t = [...tabs.values()].find((x) => x.mail);
-    if (!t) return;
-    const wc = t.view.webContents;
-    if (u === 'add') wc.loadURL('https://accounts.google.com/AddSession?continue=' + encodeURIComponent('https://mail.google.com/mail/'));
-    else if (Number.isInteger(u)) {
-      t.mailU = u;
-      t.lazy = false;
-      wc.loadURL(mailUrl(u));
-    }
-    mailCheck();
-  });
   on('marks:import', () => {
     importVivaldi();
     push();
@@ -1566,7 +1508,6 @@ function createWindow() {
       setTimeout(() => cmd('overview'), 4500);
       setTimeout(() => win.webContents.executeJavaScript(`layBtns[3].click(); const cs = [...paneEls.values()]; cs[2].click(); cs[0].click(); ${act === 'layfull' ? 'cs[3].click();' : ''}`), 6500);
     }
-    else if (act === 'mail') setTimeout(() => go({ text: 'kani://mail' }), 4000);
     else if (act === 'tint' || act === 'reader') {
       settings.looks = { [hostOf(arg('open') || '')]: act };
     }
@@ -1655,7 +1596,7 @@ function createWindow() {
           console.log('pass popup text:', JSON.stringify(await pop.executeJavaScript('document.body.innerText.slice(0, 600)').catch((err) => String(err))));
         }
         // --tabshot: also picture the first page itself (the window picture can catch another Kani window).
-        if (process.argv.includes('--tabshot') && order.length) { const tt = tabs.get(activeId) || tabs.get(order[0]); console.log('active url:', tt.view.webContents.getURL(), 'painted', tt.painted); fs.writeFileSync(SHOT.replace(/.png$/, '-tab.png'), (await tt.view.webContents.capturePage()).toPNG()); }
+        if (process.argv.includes('--tabshot') && order.length) fs.writeFileSync(SHOT.replace(/.png$/, '-tab.png'), (await tabs.get(order[0]).view.webContents.capturePage()).toPNG());
         const mshot = await menu.shot();
         if (mshot) fs.writeFileSync(SHOT.replace(/.png$/, '-menu.png'), mshot);
         for (const t of tabs.values()) console.log('tab:', t.url, 'blocked:', JSON.stringify(shield.stats(t.view.webContents.id).top));
