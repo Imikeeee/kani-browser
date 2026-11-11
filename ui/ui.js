@@ -1620,7 +1620,7 @@ api.on('found', (r) => ($('#count').textContent = r.total ? `${r.active}/${r.tot
 $('#back').onclick = () => api.send('nav:back');
 $('#fwd').onclick = () => api.send('nav:forward');
 $('#reload').onclick = () => api.send('nav:reload');
-$('#plus').onclick = () => openBar('new');
+$('#plus').onclick = () => (ui === 'bar' && bar.mode === 'new' && S.tabs.length ? closeUi() : openBar('new'));
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-look').onclick = () => openSheet('look');
@@ -1634,8 +1634,8 @@ $('#w-max').onclick = () => api.send('win:max');
 $('#w-close').onclick = () => api.send('win:close');
 $('#drag').ondblclick = () => api.send('win:max');
 scrim.onclick = () => closeUi();
-// A left click on the empty sides goes back to the page. A right click anywhere opens the home menu.
-homeEl.addEventListener('mousedown', (e) => e.button === 0 && e.target === homeEl && S.tabs.length && closeUi());
+// Clicking the empty parts of home does nothing (it used to drop you back on the page, which read as a glitch).
+// Home closes with Esc, the + button again, or a click on any tab. A right click anywhere opens the home menu.
 onMenu(homeEl, () => (homeMenu ? homeMenu() : []));
 
 document.addEventListener('keydown', (e) => {
