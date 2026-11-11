@@ -28,7 +28,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60 };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1148,18 +1148,21 @@ function lookOn(wc) {
   if (look !== 'off') sitelook.apply(wc, look, lookPal());
 }
 // Off reloads the page as its makers drew it; tint and reader go straight onto it.
-function setLook(host, look) {
-  if (!host) return;
-  const was = (settings.looks || {})[host] || 'off';
-  settings.looks = { ...(settings.looks || {}) };
-  if (look === 'off') delete settings.looks[host];
-  else settings.looks[host] = look;
+// Shows one look on every open tab of a site without saving it (the menu's preview, and the real change).
+async function showLook(host, look) {
   for (const t of tabs.values()) {
     if (hostOf(t.url) !== host || t.lazy || t.app) continue;
     const wc = t.view.webContents;
-    if (look === 'off' || was !== 'off') wc.reload();
-    else sitelook.apply(wc, look, lookPal());
+    await sitelook.clear(wc);
+    if (look !== 'off') await sitelook.apply(wc, look, lookPal());
   }
+}
+function setLook(host, look) {
+  if (!host) return;
+  settings.looks = { ...(settings.looks || {}) };
+  if (look === 'off') delete settings.looks[host];
+  else settings.looks[host] = look;
+  showLook(host, look);
   push();
 }
 function lookMenu(at) {
@@ -1167,7 +1170,14 @@ function lookMenu(at) {
   const host = t && isWeb(t.url) ? hostOf(t.url) : '';
   if (!host) return menu.popup(win, [{ label: 'Open a website to give it Kani\'s look', head: true }]);
   const now = lookOf(t.url);
-  const row = (look, label, hint) => ({ label: (now === look ? '✓  ' : '    ') + label, hint, click: () => setLook(host, look) });
+  // Resting on a row shows that look on the page; it only stays if you click.
+  let shown = now;
+  const peek = (look) => {
+    if (shown === look) return;
+    shown = look;
+    showLook(host, look);
+  };
+  const row = (look, label, hint) => ({ label: (now === look ? '✓  ' : '    ') + label, hint, hover: () => peek(look), click: () => ((shown = look), setLook(host, look)) });
   const b = win.getContentBounds();
   menu.popup(
     win,
@@ -1177,7 +1187,7 @@ function lookMenu(at) {
       row('tint', 'Tint', 'your colours'),
       row('reader', 'Reader', 'just the article'),
     ],
-    at && Number.isFinite(at.x) ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {},
+    { ...(at && Number.isFinite(at.x) ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {}), onClose: (picked) => !picked && peek(now) },
   );
 }
 
@@ -1588,6 +1598,9 @@ function createWindow() {
     }
     // --do=livehome: the home page over the tabs, so the big card plays live.
     else if (act === 'livehome') {
+      const demo = new Array(48).fill(0);
+      [0, 11, 18, 29, 36, 40, 44, 22, 5].forEach((i) => (demo[i] = 1));
+      settings.pad = { cells: demo, bpm: 108, kept: [{ cells: demo, bpm: 108 }, { cells: demo.slice().reverse(), bpm: 84 }], start: 0 };
       setTimeout(() => win.webContents.executeJavaScript("openBar('new')"), 5000);
       let n = 0;
       const count = () => n++;

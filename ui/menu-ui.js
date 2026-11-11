@@ -42,7 +42,9 @@ function draw() {
   window.menu.size(b.width, box.scrollHeight + 2);
 }
 
+let told = null;
 function mark(n) {
+  if (flat[n] && flat[n].r.key !== told) window.menu.hover((told = flat[n].r.key));
   at = n;
   flat.forEach((f, i) => f.row.classList.toggle('on', i === n));
   if (flat[n]) flat[n].row.scrollIntoView({ block: 'nearest' });
@@ -67,6 +69,7 @@ window.menu.onShow((m) => {
   rows = m.rows;
   open = new Set();
   at = -1;
+  told = null;
   box.scrollTop = 0;
   draw();
 });

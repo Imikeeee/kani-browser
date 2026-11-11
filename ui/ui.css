@@ -469,3 +469,37 @@ body:not(.docked) #dockgrip { display: none; }
 /* Mail as a panel */
 #sheet.mail, #dock.mail { display: flex; flex-direction: column; }
 #sheet.mail .mailbox, #dock.mail .mailbox { flex: 1; min-height: 0; }
+
+/* ---------- the loop pad on home ---------- */
+
+/* Sits in the empty margin left of the home column, and stays put while the shelves scroll. */
+#pad { position: fixed; left: 28px; top: 304px; width: clamp(140px, calc((100vw - 1136px) / 2 - 44px), 280px); }
+@media (max-width: 1300px) { #pad { display: none; } }
+#home.typing #pad { opacity: .18; }
+#pad .pgrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; touch-action: none; }
+#pad .pgrid i { aspect-ratio: 1; border-radius: 3px; background: var(--a2); transition: background .12s, transform .12s; }
+#pad .pgrid i:nth-child(n + 41) { border-radius: 50%; }
+#pad .pgrid i:hover { background: var(--a3); }
+#pad .pgrid i.on { background: var(--b2); }
+#pad .pgrid i.now { background: var(--a3); }
+#pad .pgrid i.on.now { background: var(--c); transform: scale(1.18); }
+#pad .pbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+#pad .pbtns .opt { height: 26px; padding: 0 8px; font-size: 12px; }
+#pad .pkept { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+#pad .pk { display: grid; grid-template-columns: repeat(8, 4px); gap: 1px; padding: 4px; border-radius: 5px; background: var(--a2); outline: 2px solid transparent; }
+#pad .pk:hover { background: var(--a3); }
+#pad .pk.start { outline-color: var(--c); }
+#pad .pk i { width: 4px; height: 4px; border-radius: 1px; }
+#pad .pk i.on { background: var(--b); }
+
+/* ---------- grabbing panels: resize cursors near any edge, and where a dragged panel will dock ---------- */
+
+html.rs-n *, html.rs-s * { cursor: ns-resize !important; }
+html.rs-e *, html.rs-w * { cursor: ew-resize !important; }
+html.rs-ne *, html.rs-sw * { cursor: nesw-resize !important; }
+html.rs-nw *, html.rs-se * { cursor: nwse-resize !important; }
+#dockhint { position: fixed; z-index: 9; top: 44px; bottom: 8px; width: var(--dockw, 380px); border-radius: 10px; background: color-mix(in oklch, var(--c) 22%, transparent); outline: 2px solid var(--c); outline-offset: -2px; pointer-events: none; }
+#dockhint.left { left: 8px; }
+#dockhint.right { right: 8px; }
+#dockhint.full { left: 8px; right: 8px; width: auto; }
+#dock > header { cursor: grab; user-select: none; }

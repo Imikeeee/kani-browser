@@ -6,7 +6,7 @@
 
 // Runs inside the page. pal: { a: ground, b: ink, c: accent } as [r, g, b].
 function tint(pal) {
-  const K = (window.__kaniTint = window.__kaniTint || { orig: new WeakMap(), pal: null, obs: null, queue: new Set(), busy: false });
+  const K = (window.__kaniTint = window.__kaniTint || { orig: new WeakMap(), done: new Set(), pal: null, obs: null, queue: new Set(), busy: false });
   K.pal = pal;
   const parse = (s) => {
     const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s || '');
@@ -31,7 +31,10 @@ function tint(pal) {
     if (!o) {
       const cs = getComputedStyle(el);
       o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A' };
+      // what the element said for itself, so the tint can be taken off again
+      o.own = ['background-color', 'color', 'border-color'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
       K.orig.set(el, o);
+      K.done.add(el);
     }
     const P = K.pal;
     const s = el.style;
@@ -111,6 +114,7 @@ function reader(pal) {
   };
   walk(best);
   const st = document.createElement('style');
+  st.id = '__kani_reader_css';
   st.textContent = `
     html, body { background: ${css(pal.a)} !important; margin: 0 !important; }
     body > *:not(#__kani_reader) { display: none !important; }
@@ -142,6 +146,25 @@ const hex = (h) => {
 };
 const palette = (p, swap) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b) });
 
+// Runs inside the page: takes Tint or Reader off again, leaving the page as the site made it.
+function undo() {
+  for (const id of ['__kani_reader', '__kani_reader_css']) {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+  }
+  const K = window.__kaniTint;
+  if (!K) return true;
+  if (K.obs) K.obs.disconnect();
+  for (const el of K.done || []) {
+    const o = K.orig.get(el);
+    if (o && o.own) for (const [k, v, pr] of o.own) v ? el.style.setProperty(k, v, pr) : el.style.removeProperty(k);
+  }
+  document.documentElement.style.removeProperty('color-scheme');
+  delete window.__kaniTint;
+  return true;
+}
+const clear = (wc) => (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL()) ? Promise.resolve(false) : wc.executeJavaScript(`(${undo.toString()})()`, true).catch(() => false));
+
 // Puts a site's look on a page once it has loaded. look: 'tint' or 'reader'.
 function apply(wc, look, pal) {
   if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) return Promise.resolve(false);
@@ -150,4 +173,4 @@ function apply(wc, look, pal) {
   return wc.executeJavaScript(`(${fn.toString()})(${JSON.stringify(pal)})`, true).catch(() => false);
 }
 
-module.exports = { apply, palette };
+module.exports = { apply, clear, palette };

@@ -87,6 +87,8 @@ const Sound = (() => {
     back: () => note(494, 0.07, { type: 'sine', to: 415, gain: 0.25 }),
     forward: () => note(415, 0.07, { type: 'sine', to: 494, gain: 0.25 }),
     reload: () => (note(440, 0.05, { type: 'sine', gain: 0.2 }), note(440, 0.07, { type: 'sine', gain: 0.2, at: 0.07 })),
+    // The loop pad on home: five notes of the scale (row 0 is the highest) and a knock on the bottom row.
+    pad: (row) => (row >= 5 ? (noise(0.05, { f: 420, q: 4, gain: 0.7 }), note(120, 0.1, { type: 'sine', to: 70, gain: 0.6 })) : (note(pitch(4 - row) , 0.3, { gain: 0.32 }), note(pitch(4 - row) * 2, 0.18, { type: 'sine', gain: 0.08 }))),
     nope: () => (note(196, 0.09, { type: 'square', gain: 0.15 }), note(165, 0.14, { type: 'square', gain: 0.15, at: 0.1 })),
   };
   return {

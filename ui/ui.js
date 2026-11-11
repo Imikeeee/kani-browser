@@ -1188,7 +1188,7 @@ async function showHome(quiet) {
     hidden.length > 0 && '-',
     hidden.length > 0 && ['Show on home', [...hidden.map((t) => [t, () => setHidden(hidden.filter((x) => x !== t))]), '-', ['All of them', () => setHidden([])]]],
   ];
-  homeEl.replaceChildren(col);
+  homeEl.replaceChildren(col, padBox());
   if (!quiet) M.animate(homeEl, { opacity: [0, 1] }, SOFT);
   pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
   if (renameShelf) {
@@ -2260,36 +2260,65 @@ function placeSheet() {
   scrim.classList.add('clear');
 }
 const readSheet = () => (sheetBox = { x: sheet.offsetLeft, y: sheet.offsetTop, w: sheet.offsetWidth, h: sheet.offsetHeight });
-// Any edge or corner of a floating sheet resizes it: the pointer says which way when it is close enough.
-const EDGE = 8;
-const canResize = () => !sheet.classList.contains('full') && !sheet.classList.contains('shield') && !sheet.classList.contains('downloads');
+// Any edge or corner of a floating sheet resizes it. The grab zone is wide and reaches outside the sheet too,
+// so you do not have to hit a thin line: the pointer changes as soon as you are near an edge.
+const EDGE_IN = 10;
+const EDGE_OUT = 12;
+const canResize = () => !sheet.hidden && !sheet.classList.contains('full') && !sheet.classList.contains('shield') && !sheet.classList.contains('downloads');
 function edgeAt(e) {
   if (!canResize()) return '';
   const r = sheet.getBoundingClientRect();
-  const y = e.clientY - r.top < EDGE ? 'n' : r.bottom - e.clientY < EDGE ? 's' : '';
-  const x = e.clientX - r.left < EDGE ? 'w' : r.right - e.clientX < EDGE ? 'e' : '';
-  return y + x;
+  const x = e.clientX;
+  const y = e.clientY;
+  if (x < r.left - EDGE_OUT || x > r.right + EDGE_OUT || y < r.top - EDGE_OUT || y > r.bottom + EDGE_OUT) return '';
+  // The top edge is thinner inside, so the header stays easy to grab for moving.
+  const v = y < r.top + 5 ? 'n' : y > r.bottom - EDGE_IN ? 's' : '';
+  const hz = x < r.left + EDGE_IN ? 'w' : x > r.right - EDGE_IN ? 'e' : '';
+  return v + hz;
 }
-sheet.addEventListener('pointermove', (e) => {
-  if (e.buttons) return;
-  const d = edgeAt(e);
-  sheet.style.cursor = d ? d + '-resize' : '';
-});
-sheet.addEventListener('pointerleave', () => (sheet.style.cursor = ''));
-sheet.addEventListener('pointerdown', (e) => {
-  const edge = e.button === 0 ? edgeAt(e) : '';
-  const top = !edge && e.target.closest('#sheet > header') && !e.target.closest('button, input, a');
+const edgeCursor = (d) => {
+  for (const c of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) document.documentElement.classList.toggle('rs-' + c, c === d);
+};
+document.addEventListener('pointermove', (e) => !e.buttons && edgeCursor(edgeAt(e)), true);
+
+// Where a panel dragged by its top would dock: near the left or right edge of the window, or the top for full page.
+const dropHint = h('div', { id: 'dockhint', hidden: '' });
+document.body.append(dropHint);
+function dockSpot(e, kind) {
+  if (!PLACEABLE[kind]) return '';
+  if (e.clientX < 36) return 'left';
+  if (e.clientX > innerWidth - 36) return 'right';
+  if (e.clientY < 50) return 'full';
+  return '';
+}
+function showHint(spot) {
+  dropHint.hidden = !spot;
+  dropHint.className = spot;
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || sheet.hidden) return;
+  const edge = edgeAt(e);
+  const top = !edge && e.target.closest && e.target.closest('#sheet > header') && !e.target.closest('button, input, a');
   if (!edge && !top) return;
+  if (top && sheet.classList.contains('full')) return;
   e.preventDefault();
+  e.stopPropagation();
   readSheet();
   placeSheet();
+  const kind = ui;
   const start = { ...sheetBox, px: e.clientX, py: e.clientY };
   const from = { x: e.clientX - sheetBox.x, y: e.clientY - sheetBox.y };
+  let spot = '';
   sheet.setPointerCapture(e.pointerId);
+  // A press that ends outside the sheet would otherwise count as a click on the dimmed page and close it.
+  const eat = (c) => (c.stopPropagation(), c.preventDefault());
   const move = (m) => {
     if (!edge) {
       sheetBox.x = m.clientX - from.x;
       sheetBox.y = m.clientY - from.y;
+      spot = Math.abs(m.clientX - start.px) + Math.abs(m.clientY - start.py) > 12 ? dockSpot(m, kind) : '';
+      showHint(spot);
     } else {
       const dx = m.clientX - start.px;
       const dy = m.clientY - start.py;
@@ -2311,10 +2340,43 @@ sheet.addEventListener('pointerdown', (e) => {
   const up = () => {
     sheet.removeEventListener('pointermove', move);
     sheet.removeEventListener('pointerup', up);
+    sheet.removeEventListener('pointercancel', up);
+    window.addEventListener('click', eat, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', eat, true), 60);
+    showHint('');
+    if (spot) {
+      // Dropped on an edge: it docks there (or fills the page), and floats where it was the next time.
+      sheetBox = { ...start };
+      Sound.play('drop');
+      return movePanel(kind, spot);
+    }
     readSheet();
   };
   sheet.addEventListener('pointermove', move);
   sheet.addEventListener('pointerup', up);
+  sheet.addEventListener('pointercancel', up);
+}, true);
+
+// A docked panel pulls off its edge the same way: drag its top away and it floats under the pointer.
+dockEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !dock || !e.target.closest('#dock > header') || e.target.closest('button, input, a')) return;
+  const kind = dock;
+  const x0 = e.clientX;
+  const y0 = e.clientY;
+  const move = (m) => {
+    if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) < 40) return;
+    done();
+    const w = Math.min(720, innerWidth - 120);
+    sheetBox = { x: Math.max(20, Math.min(innerWidth - w - 20, m.clientX - w / 2)), y: Math.max(50, m.clientY - 20) - 44, w, h: Math.min(640, innerHeight - 140) };
+    Sound.play('lift');
+    movePanel(kind, 'float');
+  };
+  const done = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', done);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', done);
 });
 sheet.addEventListener('dblclick', (e) => {
   if (!e.target.closest('#sheet > header') || e.target.closest('button, input, a')) return;
@@ -2544,6 +2606,10 @@ api.on('state', (s) => {
   const was = S;
   S = s;
   Sound.setLevel(S.settings.sound);
+  if (first) {
+    const p = padState();
+    if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start].cells, p.kept[p.start].bpm), 600);
+  }
   if (was) {
     const a0 = was.tabs.find((t) => t.id === was.activeId);
     const a1 = active();
@@ -2613,3 +2679,136 @@ document.addEventListener('input', (e) => {
   slideAt = Date.now();
   Sound.play('slide', (r.value - r.min) / (r.max - r.min));
 }, true);
+
+/* ---------- the loop pad: something to play with on home ---------- */
+
+// Eight steps across, five notes and a knock down. Click or drag to fill squares, and it loops. What you make is
+// kept as you go; Keep puts it on the shelf under the pad, and a kept loop can be what Kani plays when it starts.
+const PAD_STEPS = 8;
+const PAD_ROWS = 6;
+const PAD_SPEEDS = [[84, 'Slow'], [108, 'Medium'], [138, 'Fast']];
+let padEl = null;
+let padTimer = 0;
+const padState = () => {
+  const p = S.settings.pad || {};
+  return { cells: Array.isArray(p.cells) && p.cells.length === PAD_STEPS * PAD_ROWS ? p.cells.slice() : new Array(PAD_STEPS * PAD_ROWS).fill(0), bpm: p.bpm || 108, kept: Array.isArray(p.kept) ? p.kept : [], start: p.start ?? -1 };
+};
+function padPlayOnce(cells, bpm) {
+  let step = 0;
+  const t = setInterval(() => {
+    for (let r = 0; r < PAD_ROWS; r++) if (cells[r * PAD_STEPS + step]) Sound.play('pad', r);
+    if (++step >= PAD_STEPS) clearInterval(t);
+  }, 30000 / bpm);
+}
+function padBox() {
+  if (padEl) return padEl;
+  const st = padState();
+  let saveT = 0;
+  const save = () => {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => api.send('settings:set', { pad: { cells: st.cells, bpm: st.bpm, kept: st.kept, start: st.start } }), 700);
+  };
+  const grid = h('div', { class: 'pgrid' });
+  const cells = st.cells.map((on, i) => {
+    const c = h('i', { class: on ? 'on' : '' });
+    c.dataset.i = i;
+    return c;
+  });
+  grid.append(...cells);
+  const paintCells = () => cells.forEach((c, i) => c.classList.toggle('on', !!st.cells[i]));
+  // Press a square to switch it; keep the button down and move to paint more of the same.
+  let painting = -1;
+  const touch = (c) => {
+    const i = +c.dataset.i;
+    if (st.cells[i] === painting) return;
+    st.cells[i] = painting;
+    c.classList.toggle('on', !!painting);
+    if (painting) Sound.play('pad', Math.floor(i / PAD_STEPS));
+    save();
+  };
+  grid.addEventListener('pointerdown', (e) => {
+    const c = e.target.closest('i');
+    if (!c || e.button !== 0) return;
+    painting = st.cells[+c.dataset.i] ? 0 : 1;
+    touch(c);
+    if (!padTimer && st.cells.some(Boolean)) play();
+  });
+  grid.addEventListener('pointerover', (e) => {
+    const c = e.target.closest('i');
+    if (c && painting >= 0 && e.buttons === 1) touch(c);
+  });
+  window.addEventListener('pointerup', () => (painting = -1));
+
+  let step = -1;
+  const tick = () => {
+    step = (step + 1) % PAD_STEPS;
+    cells.forEach((c, i) => c.classList.toggle('now', i % PAD_STEPS === step));
+    for (let r = 0; r < PAD_ROWS; r++) if (st.cells[r * PAD_STEPS + step]) Sound.play('pad', r);
+  };
+  const playBtn = h('button', { class: 'opt' }, 'Play');
+  const stop = () => {
+    clearInterval(padTimer);
+    padTimer = 0;
+    step = -1;
+    cells.forEach((c) => c.classList.remove('now'));
+    playBtn.textContent = 'Play';
+  };
+  const play = () => {
+    stop();
+    padTimer = setInterval(tick, 30000 / st.bpm);
+    playBtn.textContent = 'Stop';
+  };
+  playBtn.onclick = () => (padTimer ? stop() : play());
+  const speedBtn = h('button', { class: 'opt' }, (PAD_SPEEDS.find((x) => x[0] === st.bpm) || PAD_SPEEDS[1])[1]);
+  speedBtn.onclick = () => {
+    const n = (PAD_SPEEDS.findIndex((x) => x[0] === st.bpm) + 1) % PAD_SPEEDS.length;
+    st.bpm = PAD_SPEEDS[n][0];
+    speedBtn.textContent = PAD_SPEEDS[n][1];
+    if (padTimer) play();
+    save();
+  };
+  const kept = h('div', { class: 'pkept' });
+  const drawKept = () => {
+    kept.replaceChildren(
+      ...st.kept.map((k, n) => {
+        const b = h('button', { class: 'pk' + (st.start === n ? ' start' : ''), title: st.start === n ? 'Plays when Kani starts' : 'Kept loop ' + (n + 1) }, ...k.cells.map((on) => h('i', { class: on ? 'on' : '' })));
+        b.onclick = () => {
+          st.cells = k.cells.slice();
+          st.bpm = k.bpm;
+          speedBtn.textContent = (PAD_SPEEDS.find((x) => x[0] === st.bpm) || PAD_SPEEDS[1])[1];
+          paintCells();
+          play();
+          save();
+        };
+        onMenu(b, () => [
+          st.start === n ? ['Stop playing it when Kani starts', () => ((st.start = -1), drawKept(), save())] : ['Play it when Kani starts', () => ((st.start = n), drawKept(), save())],
+          ['Remove', () => (st.kept.splice(n, 1), (st.start = st.start === n ? -1 : st.start > n ? st.start - 1 : st.start), drawKept(), save())],
+        ]);
+        return b;
+      }),
+    );
+  };
+  drawKept();
+  const keep = h('button', { class: 'opt' }, 'Keep');
+  keep.onclick = () => {
+    if (!st.cells.some(Boolean)) return;
+    st.kept.push({ cells: st.cells.slice(), bpm: st.bpm });
+    if (st.kept.length > 12) {
+      st.kept.shift();
+      if (st.start >= 0) st.start--;
+    }
+    drawKept();
+    save();
+  };
+  const clear = h('button', { class: 'opt' }, 'Clear');
+  clear.onclick = () => {
+    st.cells.fill(0);
+    paintCells();
+    stop();
+    save();
+  };
+  padEl = h('aside', { id: 'pad' }, grid, h('div', { class: 'pbtns' }, playBtn, speedBtn, keep, clear), kept);
+  // The loop stops when home goes away.
+  new MutationObserver(() => homeEl.hidden && stop()).observe(homeEl, { attributes: true, attributeFilter: ['hidden'] });
+  return padEl;
+}

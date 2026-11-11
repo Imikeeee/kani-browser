@@ -97,3 +97,29 @@ asks for something new. Order inside a section = build order.
       start/finish/fail, a site asking permission, clearing data.
 - [ ] New mail arrived, page finished loading (if wanted), typing in the bar.
 - [ ] Sound sets to pick from (soft, wooden, arcade), matched to the look.
+
+## Windows (asked 11-11, not started: main.js assumes one window)
+
+- [ ] More than one Kani window (Ctrl+N), each with its own tabs, tiles and panels.
+- [ ] Drag a tab off the strip and out of the window: it becomes its own window where you let go (second monitor).
+      Drag it back onto another window's strip to join it.
+- [ ] Pop a panel (Mail, Bookmarks, History, Downloads) out into its own small window, and drop it back to dock.
+- [ ] Windows and their tabs restore on restart, each on the monitor it was on.
+
+## Panels that attach like lanes
+
+- [x] Drag a floating panel by its top to the left/right edge to dock it, to the top for full page; a docked
+      panel pulls off by its top and floats. Resize grab zone is wide and reaches outside the panel.
+- [ ] Two panels docked on the same side stack (split) and share the height; drag the line between them.
+- [ ] Dock a panel inside a tile set as a lane of its own.
+
+## Loop pad (home, left margin)
+
+- [x] 8 steps, five notes and a knock; click or drag to fill; Play, speed, Keep, Clear; kept loops under it; a
+      kept loop can play when Kani starts.
+- [ ] More to do with a kept loop: use it as a sound (new mail, download done), longer loops, other voices.
+
+## Site look
+
+- [x] Resting on Off / Tint / Reader in the menu shows it on the page; it stays only if you click. No reloads.
+- [ ] The same preview when resting on a swatch in Look (whole browser), back to yours when you leave.

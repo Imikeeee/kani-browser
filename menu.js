@@ -45,6 +45,7 @@ function make(parent) {
   const mine = (e) => mw && e.sender === mw.webContents;
   ipcMain.removeAllListeners('menu:size');
   ipcMain.removeAllListeners('menu:pick');
+  ipcMain.removeAllListeners('menu:hover');
   ipcMain.removeAllListeners('menu:close');
   // The page says how big the menu came out; it is placed at the pointer, kept on the screen, then shown.
   ipcMain.on('menu:size', (e, w, h) => {
@@ -70,6 +71,11 @@ function make(parent) {
     close(true);
     if (fn) fn();
   });
+  ipcMain.on('menu:hover', (e, key) => {
+    if (!mine(e) || !cur) return;
+    const fn = cur.hovers.get(String(key));
+    if (fn) fn();
+  });
   ipcMain.on('menu:close', (e) => mine(e) && close());
 }
 
@@ -89,6 +95,7 @@ async function popup(parent, template, opts = {}) {
   if (!mw || mw.isDestroyed()) make(parent);
   sfx('menuOpen');
   const picks = new Map();
+  const hovers = new Map(); // key -> what to show while the pointer rests on that row (a preview)
   const conv = (list, trail) =>
     (list || []).filter(Boolean).map((it, i) => {
       const key = trail + i;
@@ -100,13 +107,14 @@ async function popup(parent, template, opts = {}) {
       const row = { key, label: String(it.label || '').slice(0, 90), off: it.enabled === false, hint: it.hint ? String(it.hint).slice(0, 24) : '', head: !!it.head };
       if (Array.isArray(it.submenu)) row.sub = conv(it.submenu, key + '.');
       else if (it.click) picks.set(key, it.click);
+      if (it.hover) hovers.set(key, it.hover);
       return row;
     });
   let rows = conv(template, '');
   // No line first, last, or twice in a row.
   rows = rows.filter((r, i) => !r.sep || (i > 0 && i < rows.length - 1 && !rows[i - 1].sep));
   if (!rows.length) return opts.onClose && opts.onClose(false);
-  cur = { picks, onClose: opts.onClose, at: opts.at || screen.getCursorScreenPoint() };
+  cur = { picks, hovers, onClose: opts.onClose, at: opts.at || screen.getCursorScreenPoint() };
   const mine = cur;
   await ready;
   if (cur !== mine || !mw) return;

@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld('menu', {
   onShow: (fn) => ipcRenderer.on('menu:show', (_e, m) => fn(m)),
   size: (w, h) => ipcRenderer.send('menu:size', w, h),
   pick: (key) => ipcRenderer.send('menu:pick', key),
+  hover: (key) => ipcRenderer.send('menu:hover', key),
   close: () => ipcRenderer.send('menu:close'),
 });
