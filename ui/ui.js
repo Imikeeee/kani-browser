@@ -1401,7 +1401,9 @@ async function openSheet(kind, arg) {
   else buildLook();
   if (kind === 'shield' || (kind === 'downloads' && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
   else placeSheet();
-  if (homeUnder) scrim.classList.add('clear'); // home stays fully in view under the panel
+  // Home stays fully in view and usable under the panel (the loop pad, the shelves); Esc or the button closes it.
+  scrim.classList.toggle('through', homeUnder);
+  if (homeUnder) scrim.classList.add('clear');
   sheet.hidden = false;
   Sound.play('panelOpen');
   // The panel grows out of the toolbar button that stands for it, and goes back into it when it closes.
