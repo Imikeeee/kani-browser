@@ -39,6 +39,7 @@ const ICONS = {
   sound: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="M10.4 5.8a3 3 0 0 1 0 4.4"/>',
   muted: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="m10.6 6.4 2.8 3.2M13.4 6.4l-2.8 3.2"/>',
   tile: '<rect x="2.5" y="3" width="4.6" height="10" rx="1.2"/><rect x="8.9" y="3" width="4.6" height="10" rx="1.2"/>',
+  paint: '<path d="M8 2.2a5.8 5.8 0 1 0 0 11.6c.9 0 1.3-.6 1-1.4-.3-.8.2-1.6 1.1-1.6h1.3a2.4 2.4 0 0 0 2.4-2.4C13.8 4.9 11.2 2.2 8 2.2z"/><circle class="fill" cx="5.3" cy="7" r=".9"/><circle class="fill" cx="8" cy="5.2" r=".9"/><circle class="fill" cx="10.7" cy="7" r=".9"/>',
   shield: '<path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.2 5.2 6.4 3-1.2 5.2-3.4 5.2-6.4v-4z"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
@@ -2132,6 +2133,10 @@ $('#b-about').onclick = () => openSheet('about');
 $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
+$('#b-site').onclick = () => {
+  const r = $('#b-site').getBoundingClientRect();
+  api.send('site:lookmenu', { x: r.left - 120, y: r.bottom + 6 });
+};
 $('#b-down').onclick = () => openSheet('downloads');
 $('#w-min').onclick = () => api.send('win:min');
 $('#w-max').onclick = () => api.send('win:max');
@@ -2226,6 +2231,8 @@ api.on('state', (s) => {
   dn.classList.toggle('live', ui === 'downloads');
   const a = active();
   const n = a ? a.blocked || 0 : 0;
+  const looks = S.settings.looks || {};
+  $('#b-site').classList.toggle('live', !!(a && looks[hostOf(a.url)]));
   const sb = $('#b-shield');
   sb.classList.toggle('n', n > 0);
   sb.dataset.n = n > 999 ? '999+' : n || '';

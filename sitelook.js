@@ -1,0 +1,153 @@
+// Kani's look on websites, set per site:
+//   tint:   the site keeps its layout; its backgrounds, text, borders and links take your two tones.
+//   reader: just the article, set in Kani's type and colours. For reading; does nothing for apps.
+// Both run as small scripts inside the page. They only change how things look, never what the page does,
+// and turning a site back to Off reloads it as its makers drew it.
+
+// Runs inside the page. pal: { a: ground, b: ink, c: accent } as [r, g, b].
+function tint(pal) {
+  const K = (window.__kaniTint = window.__kaniTint || { orig: new WeakMap(), pal: null, obs: null, queue: new Set(), busy: false });
+  K.pal = pal;
+  const parse = (s) => {
+    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s || '');
+    return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null;
+  };
+  const light = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+  const sat = (c) => (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])) / 255;
+  const mix = (x, y, t) => x.map((v, i) => Math.round(v + (y[i] - v) * t));
+  const css = (c, al) => `rgba(${c[0]},${c[1]},${c[2]},${al == null ? 1 : al})`;
+  // Is the page itself light? Then light things become ground and dark things become ink, and the other
+  // way round for a dark page.
+  const pageBg = parse(getComputedStyle(document.body || document.documentElement).backgroundColor);
+  const htmlBg = parse(getComputedStyle(document.documentElement).backgroundColor);
+  const base = pageBg && pageBg[3] > 0.1 ? pageBg : htmlBg && htmlBg[3] > 0.1 ? htmlBg : [255, 255, 255, 1];
+  const lightPage = light(base) > 0.5;
+  const depth = (c) => (lightPage ? 1 - light(c) : light(c)); // 0: like the page ground, 1: like its ink
+
+  const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR']);
+  function paint(el) {
+    if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return;
+    let o = K.orig.get(el);
+    if (!o) {
+      const cs = getComputedStyle(el);
+      o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A' };
+      K.orig.set(el, o);
+    }
+    const P = K.pal;
+    const s = el.style;
+    if (o.bg && o.bg[3] > 0.05) {
+      // Backgrounds stay near the ground; the further a background was from the page's own, the more ink it takes.
+      s.setProperty('background-color', css(mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4)), o.bg[3]), 'important');
+    }
+    if (o.fg) {
+      const t = depth(o.fg);
+      const colourful = sat(o.fg) > 0.25;
+      const fg = o.link || colourful ? P.c : mix(P.a, P.b, 0.45 + 0.55 * t);
+      s.setProperty('color', css(fg, o.fg[3]), 'important');
+    }
+    if (o.bd && o.bw > 0) s.setProperty('border-color', css(mix(P.a, P.b, 0.22)), 'important');
+  }
+  function sweep(root) {
+    paint(root);
+    if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) paint(el);
+  }
+  const start = () => {
+    document.documentElement.style.setProperty('background-color', css(K.pal.a), 'important');
+    document.documentElement.style.setProperty('color-scheme', 'dark');
+    sweep(document.documentElement);
+  };
+  start();
+  // New parts of the page (feeds, menus, comments) get painted as they arrive, a batch at a time.
+  if (!K.obs) {
+    K.obs = new MutationObserver((list) => {
+      for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) K.queue.add(n);
+      if (K.busy) return;
+      K.busy = true;
+      requestAnimationFrame(() => {
+        const q = [...K.queue];
+        K.queue.clear();
+        K.busy = false;
+        for (const n of q) if (n.isConnected) sweep(n);
+      });
+    });
+    K.obs.observe(document.documentElement, { childList: true, subtree: true });
+  }
+  return true;
+}
+
+// Runs inside the page: finds the article and shows only it, in Kani's type and colours.
+function reader(pal) {
+  if (document.getElementById('__kani_reader')) return true;
+  const css = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+  const score = (el) => [...el.querySelectorAll('p')].reduce((n, p) => n + (p.innerText || '').trim().length, 0);
+  const cands = [...document.querySelectorAll('article, main, [role=main], #content, .post, .entry, .article, #mw-content-text, div, section')];
+  let best = null;
+  let top = 0;
+  for (const el of cands) {
+    const s = score(el);
+    // prefer the smallest element that still holds most of the text
+    if (s > top * 1.15 || (s >= top * 0.85 && best && best.contains(el))) {
+      best = el;
+      top = Math.max(top, s);
+    }
+  }
+  if (!best || top < 400) return false;
+  const keep = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'UL', 'OL', 'PRE', 'FIGURE', 'IMG', 'TABLE']);
+  const out = document.createElement('div');
+  out.id = '__kani_reader';
+  const title = document.createElement('h1');
+  title.textContent = (document.querySelector('h1') || {}).innerText || document.title;
+  out.append(title);
+  const walk = (el) => {
+    for (const c of el.children) {
+      if (/^(nav|aside|footer|header|form|button|script|style)$/i.test(c.tagName) || /nav|footer|sidebar|comment|share|related|promo|advert|cookie|banner|infobox|navbox|toc|reference/i.test(c.className + ' ' + c.id)) continue;
+      if (keep.has(c.tagName)) {
+        if (c.tagName === 'H1' && c.innerText === title.textContent) continue;
+        const k = c.cloneNode(true);
+        for (const bad of k.querySelectorAll('script, style, button, sup.reference, .mw-editsection')) bad.remove();
+        out.append(k);
+      } else walk(c);
+    }
+  };
+  walk(best);
+  const st = document.createElement('style');
+  st.textContent = `
+    html, body { background: ${css(pal.a)} !important; margin: 0 !important; }
+    body > *:not(#__kani_reader) { display: none !important; }
+    #__kani_reader { max-width: 680px; margin: 0 auto; padding: 56px 24px 120px; color: ${css(pal.b)}; font: 18px/1.7 Bahnschrift, 'Segoe UI', sans-serif; }
+    #__kani_reader *:not(img) { background: transparent !important; border-color: rgba(127,127,127,.3) !important; float: none !important; width: auto !important; }
+    #__kani_reader a, #__kani_reader a * { color: ${css(pal.c)} !important; }
+    #__kani_reader h1 { font-size: 44px; line-height: 1.05; font-weight: 700; font-stretch: 75%; color: ${css(pal.c)}; margin: 0 0 32px; }
+    #__kani_reader h2, #__kani_reader h3 { font-stretch: 75%; color: ${css(pal.c)}; margin: 1.6em 0 .4em; line-height: 1.15; }
+    #__kani_reader p, #__kani_reader li { color: ${css(pal.b)}; opacity: .92; }
+    #__kani_reader a { color: ${css(pal.c)}; text-underline-offset: 3px; }
+    #__kani_reader img { max-width: 100%; height: auto; border-radius: 8px; }
+    #__kani_reader figure { margin: 24px 0; }
+    #__kani_reader figcaption { font-size: 14px; opacity: .6; }
+    #__kani_reader blockquote { border-left: 3px solid ${css(pal.c)}; margin: 1em 0; padding-left: 18px; }
+    #__kani_reader pre { white-space: pre-wrap; background: rgba(255,255,255,.06); padding: 12px; border-radius: 8px; }
+    #__kani_reader table { border-collapse: collapse; font-size: 15px; }
+    #__kani_reader td, #__kani_reader th { border: 1px solid rgba(127,127,127,.3); padding: 4px 8px; }
+  `;
+  document.head.append(st);
+  document.body.append(out);
+  window.scrollTo(0, 0);
+  return true;
+}
+
+const hex = (h) => {
+  const s = String(h || '').replace('#', '');
+  const v = s.length === 3 ? s.split('').map((x) => x + x).join('') : s;
+  return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) || 0);
+};
+const palette = (p, swap) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b) });
+
+// Puts a site's look on a page once it has loaded. look: 'tint' or 'reader'.
+function apply(wc, look, pal) {
+  if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) return Promise.resolve(false);
+  const fn = look === 'reader' ? reader : look === 'tint' ? tint : null;
+  if (!fn) return Promise.resolve(false);
+  return wc.executeJavaScript(`(${fn.toString()})(${JSON.stringify(pal)})`, true).catch(() => false);
+}
+
+module.exports = { apply, palette };

@@ -7,6 +7,7 @@ const pass = require('./pass.js');
 const mail = require('./mail.js');
 const shield = require('./shield.js');
 const menu = require('./menu.js');
+const sitelook = require('./sitelook.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -27,7 +28,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [] };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {} };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -730,6 +731,8 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   wc.on('dom-ready', () => setTimeout(paint, 120));
   wc.on('did-fail-load', (_e, _code, _desc, _url, isMain) => isMain && paint());
   wc.on('did-stop-loading', paint);
+  // Kani's look on this site (tint or reader), each time a page of it loads.
+  wc.on('dom-ready', () => lookOn(wc));
   wc.on('did-stop-loading', () => {
     t.loading = false;
     push();
@@ -1094,6 +1097,48 @@ function stripMenu() {
   ]);
 }
 
+/* ---------- Kani's look on websites ---------- */
+
+const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || 'off';
+const lookPal = () => sitelook.palette(PAIRS[settings.pair] || PAIRS[0], settings.swap);
+function lookOn(wc) {
+  const look = lookOf(wc.getURL());
+  if (look !== 'off') sitelook.apply(wc, look, lookPal());
+}
+// Off reloads the page as its makers drew it; tint and reader go straight onto it.
+function setLook(host, look) {
+  if (!host) return;
+  const was = (settings.looks || {})[host] || 'off';
+  settings.looks = { ...(settings.looks || {}) };
+  if (look === 'off') delete settings.looks[host];
+  else settings.looks[host] = look;
+  for (const t of tabs.values()) {
+    if (hostOf(t.url) !== host || t.lazy || t.app) continue;
+    const wc = t.view.webContents;
+    if (look === 'off' || was !== 'off') wc.reload();
+    else sitelook.apply(wc, look, lookPal());
+  }
+  push();
+}
+function lookMenu(at) {
+  const t = tabs.get(activeId);
+  const host = t && isWeb(t.url) ? hostOf(t.url) : '';
+  if (!host) return menu.popup(win, [{ label: 'Open a website to give it Kani\'s look', head: true }]);
+  const now = lookOf(t.url);
+  const row = (look, label, hint) => ({ label: (now === look ? '✓  ' : '    ') + label, hint, click: () => setLook(host, look) });
+  const b = win.getContentBounds();
+  menu.popup(
+    win,
+    [
+      { label: 'Look of ' + host, head: true },
+      row('off', 'Off', 'as the site made it'),
+      row('tint', 'Tint', 'your colours'),
+      row('reader', 'Reader', 'just the article'),
+    ],
+    at && Number.isFinite(at.x) ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {},
+  );
+}
+
 function pageMenu(id, p) {
   const t = tabs.get(id);
   if (!t) return;
@@ -1294,6 +1339,7 @@ function createWindow() {
   on('settings:set', (patch) => {
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     applyLook();
+    if (patch && ('pair' in patch || 'swap' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') sitelook.apply(t.view.webContents, 'tint', lookPal());
     push();
   });
   on('marks:toggle', () => markKey());
@@ -1316,6 +1362,7 @@ function createWindow() {
     menu.popup(win, markItems(t, true), ok ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {});
   });
   on('ui:look', (l) => menu.setLook(l));
+  on('site:lookmenu', (at) => lookMenu(at));
   on('marks:import', () => {
     importVivaldi();
     push();
@@ -1460,6 +1507,9 @@ function createWindow() {
     else if (act === 'laypick' || act === 'layfull') {
       setTimeout(() => cmd('overview'), 4500);
       setTimeout(() => win.webContents.executeJavaScript(`layBtns[3].click(); const cs = [...paneEls.values()]; cs[2].click(); cs[0].click(); ${act === 'layfull' ? 'cs[3].click();' : ''}`), 6500);
+    }
+    else if (act === 'tint' || act === 'reader') {
+      settings.looks = { [hostOf(arg('open') || '')]: act };
     }
     else if (act === 'dock') {
       settings.places = { marks: 'left' };
