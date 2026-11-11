@@ -95,9 +95,144 @@ async function add(op) {
   return { ok: true };
 }
 
+// People: the addresses mail came from and the ones you wrote to, kept in the profile (names and addresses
+// only) so To can offer them. Ranked by how often you wrote to them, then by how lately they were seen.
+const cfile = () => path.join(app.getPath('userData'), 'mail-contacts.json');
+let people = null;
+let peopleT = 0;
+function contacts() {
+  if (people) return people;
+  try {
+    people = JSON.parse(fs.readFileSync(cfile(), 'utf8'));
+  } catch {}
+  if (!people || typeof people !== 'object' || Array.isArray(people)) people = {};
+  return people;
+}
+const ROBOT = /(^|[._+-])(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?)([._+-]|@)/i;
+function meet(list, wrote, date) {
+  const all = contacts();
+  let changed = false;
+  for (const x of list || []) {
+    const email = text(x && x.address, 200).trim().toLowerCase();
+    if (!/^[^@\s<>"',;]+@[^@\s<>"',;]+\.[^@\s<>"',;]+$/.test(email) || email === '__proto__') continue;
+    if (!wrote && ROBOT.test(email)) continue;
+    let p = Object.prototype.hasOwnProperty.call(all, email) ? all[email] : null;
+    if (!p) {
+      p = all[email] = { n: '', w: 0, t: 0 };
+      changed = true;
+    }
+    const name = text(x.name, 80).replace(/["<>]/g, '').trim();
+    if (name && !/@/.test(name) && p.n !== name && (!p.n || wrote)) ((p.n = name), (changed = true));
+    const t = wrote ? Date.now() : +new Date(date || 0) || 0;
+    if (wrote) (p.w++, (changed = true));
+    if (t > p.t) ((p.t = t), (changed = true));
+  }
+  if (!changed) return;
+  clearTimeout(peopleT);
+  peopleT = setTimeout(() => {
+    const keys = Object.keys(all);
+    // never grows without end: the ones you never wrote to and saw longest ago go first
+    if (keys.length > 4000) for (const k of keys.filter((k) => !all[k].w).sort((x, y) => all[x].t - all[y].t).slice(0, keys.length - 3000)) delete all[k];
+    try {
+      fs.writeFileSync(cfile(), JSON.stringify(all));
+    } catch {}
+  }, 1500);
+}
+const peopleList = () =>
+  Object.entries(contacts())
+    .map(([email, p]) => ({ email, name: p.n || '', w: p.w || 0, t: p.t || 0 }))
+    .sort((x, y) => y.w - x.w || y.t - x.t)
+    .slice(0, 3000)
+    .map(({ email, name, w }) => ({ email, name, w }));
+
+// The first words of a message, for the list: a small piece of its text part is fetched, not the message.
+const previews = new Map();
+const textPart = (n) => {
+  let plain = null;
+  let html = null;
+  const walk = (x) => {
+    if (!x || x.disposition === 'attachment') return;
+    if (Array.isArray(x.childNodes)) return x.childNodes.forEach(walk);
+    if (x.type === 'text/plain' && !plain) plain = x;
+    else if (x.type === 'text/html' && !html) html = x;
+  };
+  walk(n);
+  return plain && plain.size > 0 ? plain : html || plain;
+};
+const ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '', zwj: '', shy: '', ndash: '-', mdash: '-', hellip: '...', rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"', copy: '(c)', reg: '', trade: '' };
+function firstWords(buf, part, decoded) {
+  try {
+    const enc = String(part.encoding || '').toLowerCase();
+    if (!decoded && enc === 'base64') {
+      const b = buf.toString('latin1').replace(/[^A-Za-z0-9+/]/g, '');
+      buf = Buffer.from(b.slice(0, b.length - (b.length % 4)), 'base64');
+    } else if (!decoded && enc === 'quoted-printable') buf = require('libqp').decode(buf.toString('latin1').replace(/=[0-9A-Fa-f]?$/, ''));
+    const iconv = require('iconv-lite');
+    const cs = String((part.parameters && part.parameters.charset) || 'utf-8');
+    let t = iconv.decode(buf, iconv.encodingExists(cs) ? cs : 'utf-8');
+    if (part.type === 'text/html') {
+      t = t
+        .replace(/<(head|style|script|title)\b[\s\S]*?(<\/\1\s*>|$)/gi, ' ')
+        .replace(/<!--[\s\S]*?(-->|$)/g, ' ')
+        .replace(/<[^>]*(>|$)/g, ' ')
+        .replace(/&#(x?)([0-9a-f]+);?/gi, (_, x, n) => {
+          const c = parseInt(n, x ? 16 : 10);
+          return c > 31 && c < 0x10ffff && c !== 847 ? String.fromCodePoint(c) : ' ';
+        })
+        .replace(/&([a-z]+);/gi, (m, k) => (k.toLowerCase() in ENT ? ENT[k.toLowerCase()] : ' '))
+        .replace(/&[a-z#0-9]*$/i, '');
+    } else {
+      t = t
+        .split(/\r?\n/)
+        .filter((l) => !/^\s*>/.test(l) && !/^\s*On .{4,120} wrote:\s*$/.test(l) && !/^[-_=*\s]{4,}$/.test(l))
+        .join(' ');
+    }
+    return t
+      .replace(/https?:\/\/\S+/g, ' ')
+      .replace(/[\u200b-\u200f\u2060\ufeff\u00ad\u034f\ufffd]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200);
+  } catch {
+    return '';
+  }
+}
+// rows: [{ row, node }] of one open mailbox. Never fails the list: a row without first words is still a row.
+async function addPreviews(c, a, rows) {
+  const groups = new Map();
+  for (const { row, node } of rows) {
+    const key = a.id + '|' + row.box + '|' + row.uid;
+    if (previews.has(key)) {
+      row.preview = previews.get(key);
+      continue;
+    }
+    const part = textPart(node);
+    if (!part) continue;
+    const id = part.part || '1';
+    const g = id + '|' + (part.type === 'text/html' ? 'h' : 'p');
+    if (!groups.has(g)) groups.set(g, { id, len: part.type === 'text/html' ? 16000 : 1500, uids: [], by: new Map() });
+    groups.get(g).uids.push(row.uid);
+    groups.get(g).by.set(row.uid, { row, part, key });
+  }
+  for (const g of groups.values()) {
+    try {
+      for await (const m of c.fetch(g.uids, { uid: true, bodyParts: [{ key: g.id, start: 0, maxLength: g.len }] }, { uid: true })) {
+        const x = g.by.get(m.uid);
+        const got = m.bodyParts && [...m.bodyParts.entries()][0];
+        if (!x || !got || !got[1]) continue;
+        x.row.preview = firstWords(got[1], x.part, !!(m.binaryParts && m.binaryParts.has(got[0])));
+        previews.set(x.key, x.row.preview);
+      }
+    } catch {}
+  }
+  while (previews.size > 3000) previews.delete(previews.keys().next().value);
+}
+
 const rowOf = (a, m, box) => {
   const env = m.envelope || {};
   const f = (env.from || [])[0] || {};
+  meet([f], false, env.date);
+  const got = [...(env.to || []), ...(env.cc || [])].map((x) => String((x && x.address) || '').toLowerCase());
   return {
     acct: a.id,
     uid: m.uid,
@@ -108,6 +243,9 @@ const rowOf = (a, m, box) => {
     date: +new Date(env.date || 0) || 0,
     seen: m.flags ? m.flags.has('\\Seen') : true,
     clip: !!(m.bodyStructure && hasFile(m.bodyStructure)),
+    // which of your own addresses it came to, when that is not the account's main one
+    to: ((a.aliases || []).find((y) => got.includes(y.email)) || {}).email || '',
+    preview: '',
   };
 };
 // true when a message carries a file (so the list can show a paperclip without opening it)
@@ -118,10 +256,14 @@ async function inboxOf(a, limit) {
     withInbox(a, async (c) => {
       const total = c.mailbox.exists;
       const out = [];
+      const rows = [];
       if (!total) return out;
       for await (const m of c.fetch(`${Math.max(1, total - limit + 1)}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true })) {
-        out.push(rowOf(a, m, 'INBOX'));
+        const row = rowOf(a, m, 'INBOX');
+        out.push(row);
+        rows.push({ row, node: m.bodyStructure });
       }
+      await addPreviews(c, a, rows);
       return out;
     }),
     45000,
@@ -188,6 +330,7 @@ async function read(op) {
     if (!p) return { error: 'That message is gone.' };
     const first = (p.from && p.from.value && p.from.value[0]) || {};
     const people = (v) => ((v && v.value) || []).map((x) => text(x.address, 200)).filter(Boolean);
+    meet([...((p.from && p.from.value) || []), ...((p.to && p.to.value) || []), ...((p.cc && p.cc.value) || [])], false, p.date);
     let budget = 14e6; // how much picture data goes to the UI with the message
     return {
       subject: text(p.subject, 300) || '(no subject)',
@@ -285,9 +428,15 @@ async function search(op) {
         withBox(a, a.kind === 'gmail' ? '\\all' : 'INBOX', async (c) => {
           const uids = (await c.search(a.kind === 'gmail' ? { gmraw: q } : { or: [{ subject: q }, { from: q }, { body: q }] }, { uid: true })) || [];
           const out = [];
+          const rows = [];
           const pick = uids.slice(-40);
           if (!pick.length) return out;
-          for await (const m of c.fetch(pick, { envelope: true, flags: true, uid: true, bodyStructure: true }, { uid: true })) out.push(rowOf(a, m, c.mailbox.path));
+          for await (const m of c.fetch(pick, { envelope: true, flags: true, uid: true, bodyStructure: true }, { uid: true })) {
+            const row = rowOf(a, m, c.mailbox.path);
+            out.push(row);
+            rows.push({ row, node: m.bodyStructure });
+          }
+          await addPreviews(c, a, rows);
           return out;
         }),
         45000,
@@ -336,6 +485,10 @@ async function send(op) {
       45000,
       'Sending',
     );
+    try {
+      const parse = require('nodemailer/lib/addressparser');
+      meet(parse([to, text(op.cc, 2000), text(op.bcc, 2000)].filter((x) => x.trim()).join(', '), { flatten: true }), true);
+    } catch {}
     return { ok: true };
   } catch (e) {
     return { error: why(e) };
@@ -390,6 +543,7 @@ module.exports = function mail(op) {
   if (op.do === 'file') return fileOp(op);
   if (op.do === 'move') return move(op);
   if (op.do === 'search') return search(op);
+  if (op.do === 'people') return peopleList();
   if (op.do === 'remove') return remove(op);
   if (op.do === 'rename') return rename(op);
   if (op.do === 'color') return recolor(op);

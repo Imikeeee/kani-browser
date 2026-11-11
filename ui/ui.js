@@ -1689,9 +1689,113 @@ function buildMail(root) {
   // An account's nickname if you gave it one, else its address.
   const show = (a) => (a && (a.label || a.email)) || '';
   const nameOf = (id) => show(accts.find((a) => a.id === id));
+  // Today's mail shows its time, this week's its day, older mail its date (the year only when it is not this one).
   const when = (t) => {
     const d = new Date(t);
-    return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const now = new Date();
+    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    if (days <= 0) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (days === 1) return 'Yesterday';
+    if (days < 7) return d.toLocaleDateString([], { weekday: 'long' });
+    return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  };
+  const clipIcon = () => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 16 16');
+    s.setAttribute('class', 'clip');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', 'M13 7.4 7.9 12.5a3.1 3.1 0 0 1-4.4-4.4l5.3-5.3a2.1 2.1 0 0 1 3 3L6.6 11a1 1 0 0 1-1.5-1.5l4.7-4.7');
+    const t = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    t.textContent = 'Has files attached';
+    s.append(t, p);
+    return s;
+  };
+
+  // People you can write to: senders of loaded mail and everyone you wrote to, most written to first.
+  let known = [];
+  const loadPeople = async () => (known = (await mail({ do: 'people' })) || []);
+  const ADDR = /^[^@\s<>"',;]+@[^@\s<>"',;]+\.[^@\s<>"',;]+$/;
+  // A To, Cc or Bcc field: each person is one piece you can take off, and typing offers people you know.
+  const people = (label, start) => {
+    const picked = [];
+    const input = h('input', { spellcheck: 'false', autocomplete: 'off' });
+    const box = h('div', { class: 'rcpt', onclick: (e) => e.target === box && input.focus() }, input);
+    const drop = h('div', { class: 'rdrop', hidden: '' });
+    const el = h('div', { class: 'field ppl' }, h('span', null, label), box, drop);
+    let offers = [];
+    let at = 0;
+    const draw = () => {
+      box.querySelectorAll('.who').forEach((x) => x.remove());
+      input.before(...picked.map((p) => h('span', { class: 'who', title: p.email }, p.name || p.email, h('button', { title: 'Take ' + p.email + ' off', tabindex: '-1', onclick: () => (picked.splice(picked.indexOf(p), 1), draw(), input.focus()) }, '×'))));
+    };
+    const drawDrop = () => {
+      drop.hidden = !offers.length;
+      drop.replaceChildren(...offers.map((p, i) => h('div', { class: 'ro' + (i === at ? ' on' : ''), onmousedown: (e) => (e.preventDefault(), take(p)) }, h('b', null, p.name || p.email), p.name && h('i', null, p.email))));
+    };
+    const add = (p) => {
+      const email = p.email.toLowerCase();
+      if (picked.some((x) => x.email === email)) return;
+      const k = known.find((x) => x.email === email);
+      picked.push({ email, name: p.name || (k && k.name) || '' });
+    };
+    const take = (p) => {
+      add(p);
+      input.value = '';
+      offers = [];
+      draw();
+      drawDrop();
+    };
+    // What is typed becomes people when every piece of it is an address; otherwise it stays to be fixed.
+    const commit = () => {
+      const bits = input.value.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+      if (!bits.length) return true;
+      const got = bits.map((x) => {
+        const m = /^"?([^"<]*?)"?\s*<([^<>]+)>$/.exec(x);
+        return m ? { name: m[1].trim(), email: m[2].trim() } : { name: '', email: x };
+      });
+      if (got.some((p) => !ADDR.test(p.email))) return false;
+      got.forEach(add);
+      input.value = '';
+      offers = [];
+      draw();
+      drawDrop();
+      return true;
+    };
+    const suggest = () => {
+      const q = input.value.trim().toLowerCase();
+      const hit = (p) => {
+        const n = p.name.toLowerCase();
+        return p.email.startsWith(q) || n.split(/\s+/).some((w) => w.startsWith(q)) ? 0 : p.email.includes(q) || n.includes(q) ? 1 : 2;
+      };
+      offers = !q ? [] : known.filter((p) => !picked.some((x) => x.email === p.email)).map((p) => [hit(p), p]).filter((x) => x[0] < 2).sort((x, y) => x[0] - y[0]).slice(0, 6).map((x) => x[1]);
+      at = 0;
+      drawDrop();
+    };
+    input.addEventListener('input', () => (/[,;\n]/.test(input.value) && commit() ? 0 : suggest()));
+    input.addEventListener('blur', () => (commit(), (offers = []), drawDrop()));
+    input.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (offers.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        at = (at + (e.key === 'ArrowDown' ? 1 : offers.length - 1)) % offers.length;
+        e.preventDefault();
+        return drawDrop();
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        if (offers.length) return (e.preventDefault(), take(offers[at]));
+        if (input.value.trim() && (!commit() || e.key === 'Enter')) e.preventDefault();
+        return;
+      }
+      if ((e.key === ',' || e.key === ';' || e.key === ' ') && ADDR.test(input.value.trim())) return (e.preventDefault(), commit());
+      if (e.key === 'Backspace' && !input.value && picked.length) return (picked.pop(), draw());
+      if (e.key === 'Escape' && offers.length) (e.stopPropagation(), (offers = []), drawDrop());
+    });
+    input.value = start || '';
+    commit();
+    return {
+      el,
+      input,
+      value: () => picked.map((p) => (p.name ? '"' + p.name.replace(/["\\]/g, '') + '" <' + p.email + '>' : p.email)).concat(input.value.trim() || []).join(', '),
+    };
   };
   const field = (label, props) => h('label', { class: 'field' }, h('span', null, label), h(props.rows ? 'textarea' : 'input', { spellcheck: 'false', autocomplete: 'off', ...props }));
 
@@ -1757,9 +1861,10 @@ function buildMail(root) {
         const row = h(
           'div',
           { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), style: accts.find((a) => a.id === m.acct)?.color ? `--acct:${accts.find((a) => a.id === m.acct).color}` : null, onclick: () => read(m) },
-          h('div', { class: 'top' }, h('b', null, m.from), m.clip && h('u', { class: 'clip', title: 'Has files attached' }, 'file'), h('i', null, when(m.date))),
-          h('div', { class: 'sub' }, m.subject),
-          cur === 'all' && accts.length > 1 && h('div', { class: 'to' }, nameOf(m.acct)),
+          h('div', { class: 'top' }, h('b', null, m.from), m.clip && clipIcon(), h('time', { title: new Date(m.date).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, when(m.date))),
+          // who it came to: always when it is one of your other addresses, and the account when All mixes several
+          h('div', { class: 'sub' }, h('span', null, m.subject), (m.to || (cur === 'all' && accts.length > 1)) && h('i', { title: 'Came to ' + (m.to || nameOf(m.acct)) }, m.to || nameOf(m.acct))),
+          m.preview && h('div', { class: 'pre' }, m.preview),
         );
         onMenu(row, () => [
           ['Open', () => read(m)],
@@ -1778,6 +1883,7 @@ function buildMail(root) {
 
   const load = async () => {
     accts = (await mail({ do: 'accounts' })) || [];
+    loadPeople();
     drawFlip();
     if (!accts.length) {
       msgs = [];
@@ -1788,6 +1894,7 @@ function buildMail(root) {
     status.textContent = 'Checking mail.';
     const r = (await mail({ do: 'inbox' })) || { messages: [], errors: ['Could not check mail.'] };
     msgs = r.messages;
+    loadPeople();
     status.textContent = r.errors.length ? r.errors.join(' ') : `${msgs.length} messages across ${accts.length} ${accts.length === 1 ? 'account' : 'accounts'}.`;
     drawFlip();
     drawList();
@@ -1996,11 +2103,11 @@ function buildMail(root) {
       ...(a.aliases || []).map((x) => h('button', { class: 'opt' + (a.id === from && as === x.email ? ' sel' : ''), title: 'Leaves through ' + a.email, onclick: () => ((from = a.id), (as = x.email), drawSeg()) }, x.email)),
     ]));
     drawSeg();
-    const to = field('To', { value: d.to || '' });
-    const cc = field('Cc', { value: d.cc || '' });
-    const bcc = field('Bcc', {});
-    cc.hidden = bcc.hidden = !d.cc;
-    const ccBtn = h('a', { class: 'more', onclick: () => ((cc.hidden = bcc.hidden = false), ccBtn.remove(), $('input', cc).focus()) }, 'Cc and Bcc');
+    const to = people('To', d.to);
+    const cc = people('Cc', d.cc);
+    const bcc = people('Bcc', '');
+    cc.el.hidden = bcc.el.hidden = !d.cc;
+    const ccBtn = h('a', { class: 'more', onclick: () => ((cc.el.hidden = bcc.el.hidden = false), ccBtn.remove(), cc.input.focus()) }, 'Cc and Bcc');
     const subject = field('Subject', { value: d.subject || '' });
 
     // The message itself.
@@ -2139,9 +2246,9 @@ function buildMail(root) {
           do: 'send',
           from,
           as,
-          to: $('input', to).value,
-          cc: $('input', cc).value,
-          bcc: $('input', bcc).value,
+          to: to.value(),
+          cc: cc.value(),
+          bcc: bcc.value(),
           subject: $('input', subject).value,
           html: ed.innerHTML,
           text: ed.innerText,
@@ -2152,6 +2259,7 @@ function buildMail(root) {
       go.disabled = false;
       if (r.error) return (Sound.play('nope'), (note.textContent = r.error));
       Sound.play('sent');
+      loadPeople();
       pane.replaceChildren(h('p', { class: 'none' }, 'Sent from ' + (as || nameOf(from)) + '.'));
     };
     const go = h('button', { class: 'opt sel', onclick: send }, 'Send');
@@ -2162,10 +2270,10 @@ function buildMail(root) {
     pane.replaceChildren(
       h('h2', null, d.title || (d.to ? 'Reply' : 'New message')),
       h('label', { class: 'field' }, h('span', null, 'From'), seg),
-      to,
+      to.el,
       ...(d.cc ? [] : [ccBtn]),
-      cc,
-      bcc,
+      cc.el,
+      bcc.el,
       subject,
       h('label', { class: 'field' }, h('span', null, 'Message'), bar, ed),
       chips,
@@ -2174,7 +2282,7 @@ function buildMail(root) {
       h('p', { class: 'meta' }, 'Ctrl+Enter sends. Drop files on the message to attach them.'),
     );
     pane.addEventListener('keydown', keys);
-    setTimeout(() => (d.to ? ed : $('input', to)).focus(), 30);
+    setTimeout(() => (d.to ? ed : to.input).focus(), 30);
     if (d.to) setTimeout(() => window.getSelection().collapse(ed, 0), 40);
   };
 

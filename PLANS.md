@@ -45,6 +45,18 @@ asks for something new. Order inside a section = build order.
 ## Mail
 
 - [x] Accounts with nicknames, colour per account, compose with formatting/Cc/Bcc/attachments.
+- [x] To/Cc/Bcc offer people as you type (senders of loaded mail and people written to, most written to first;
+      arrows, Enter or Tab takes one; each person is a piece you can take off). Kept in `mail-contacts.json`.
+- [x] List rows: sender and time, subject and the address it came to, a line of first words, paperclip; unread
+      set heavier. Times today, weekday this week, date before that.
+- [ ] Gmail categories (Primary, Promotions, Social, Updates, Forums) as tabs above the list, and labels both
+      ways: "Move to / Label" on a message changes Gmail, a refresh brings Gmail's changes back. Other providers:
+      plain folders.
+- [ ] Opening feels instant: envelope at once, opened messages cached, never stuck on "Opening." (a Carnival
+      message sat there on real mail; find out why).
+- [ ] Drafts save themselves into the IMAP Drafts folder; a Sent view.
+- [ ] Conversations grouped: two mock-ups first (all open like a chat / older collapsed), Sean picks.
+- [ ] Drag a file out of a message (like Downloads).
 - [ ] Settings page per account: nickname, colour, signature, display name on sent mail, which account sends by
       default, notifications on/off, how far back to fetch.
 - [ ] Folders: Inbox, Sent, Archive, Trash, Starred, Gmail labels. Archive and Delete on each message (with undo).
@@ -127,3 +139,12 @@ asks for something new. Order inside a section = build order.
 ## Launch
 
 - [ ] A one to two second intro when Kani opens: the rocket blasts off, circles the planet in 3D, then the window opens. Must never slow the start (Sean, Nov 11, "food for thought"). The rocket and planet are drawn on seankani.com/browser.
+
+## Calendar (asked 11-11, not started)
+
+- [ ] His iOS calendar in Kani, both ways, like The Grid has it. The Grid does it on the phone through EventKit;
+      Windows has no such thing, so Kani talks to iCloud itself over CalDAV (caldav.icloud.com) with an
+      app-specific password, the same kind Mail's iCloud sign-in uses. Events made in Kani show on the phone and
+      the other way round on refresh.
+- [ ] A calendar panel (day, week, month), make/move/delete an event with undo, pick which calendar.
+- [ ] Mail hands over: an invite or a date in a message becomes an event in one click.
