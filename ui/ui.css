@@ -305,7 +305,8 @@ button:disabled { opacity: .5; }
 .downloads .scroll { padding: 0 28px 24px; }
 .dl { margin-bottom: 16px; }
 .dl p { color: var(--b2); line-height: 1.45; }
-.dl .row { padding: 10px 0; border-top: 1px solid var(--a3); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
+/* each download is a rounded row with room inside it, so the light under the pointer never touches the words */
+.dl .row { padding: 10px 12px; margin: 0 -12px 4px; border-radius: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-size: 13px; }
 .dl .row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl .row span { color: var(--b2); font-variant-numeric: tabular-nums; }
 .dl .bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--a3); overflow: hidden; }
@@ -578,3 +579,4 @@ header > p a { cursor: pointer; text-decoration: underline; text-underline-offse
 
 /* a finished download can be dragged out as the file */
 .dl .row.file { cursor: grab; }
+.dl .row:hover { background: var(--a2); }

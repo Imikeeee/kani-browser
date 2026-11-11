@@ -2227,6 +2227,11 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=downloads: two made-up finished downloads, the first lit as if the pointer were on it
+    if (act === 'downloads') {
+      dls = [{ id: 1, name: 'Menu Ay Jalisco 2026.pdf', path: 'C:/Users/x/Downloads/Menu Ay Jalisco 2026.pdf', state: 'done', got: 1300000, total: 1300000, t: Date.now() }, { id: 2, name: 'a-very-long-file-name-that-goes-on-and-on-2026-final-v3.zip', path: 'C:/x.zip', state: 'done', got: 88000000, total: 88000000, t: Date.now() }];
+      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('.dl .row').style.background = 'var(--a2)'"), 6000);
+    }
     // --do=tip: rests the pointer on the grid button, so its hint is pictured
     if (act === 'tip') setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#b-over').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))"), 4000);
     if (act === 'mailtest') {
