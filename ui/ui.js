@@ -673,6 +673,7 @@ function canDrop(el, ok, done) {
 const samePath = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 // The shelf: one row of names (most used, then your bookmark folders), and the sites of the one you picked.
+let homeMenu = null;
 let lastShelf = '';
 let renameShelf = '';
 async function showHome(quiet) {
@@ -787,13 +788,15 @@ async function showHome(quiet) {
     h('div', { class: 'nm add', title: 'New folder', onclick: newFolder }, '+'),
   );
   const col = h('div', { class: 'col' }, h('h1', null, date), h('div', { class: 'body' }, nav, grid, more));
-  onMenu(col, () => [
+  // The same menu anywhere on the home page, the empty sides included.
+  homeMenu = () => [
     ['New folder', newFolder],
     ['Undo last bookmark change', () => edit({ do: 'undo' })],
     '-',
     ['Bookmarks', () => openSheet('marks')],
     ['Look and settings', () => openSheet('look')],
-  ]);
+    ['What Kani can do', () => openSheet('about')],
+  ];
   homeEl.replaceChildren(col);
   if (!quiet) M.animate(homeEl, { opacity: [0, 1] }, SOFT);
   pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
@@ -1613,7 +1616,9 @@ $('#w-max').onclick = () => api.send('win:max');
 $('#w-close').onclick = () => api.send('win:close');
 $('#drag').ondblclick = () => api.send('win:max');
 scrim.onclick = () => closeUi();
-homeEl.addEventListener('mousedown', (e) => e.target === homeEl && S.tabs.length && closeUi());
+// A left click on the empty sides goes back to the page. A right click anywhere opens the home menu.
+homeEl.addEventListener('mousedown', (e) => e.button === 0 && e.target === homeEl && S.tabs.length && closeUi());
+onMenu(homeEl, () => (homeMenu ? homeMenu() : []));
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
