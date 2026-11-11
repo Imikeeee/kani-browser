@@ -1298,6 +1298,13 @@ function onKey(e, input) {
   else if (c && (k === '=' || k === '+')) wc && wc.setZoomLevel(wc.getZoomLevel() + 0.5);
   else if (c && k === '-') wc && wc.setZoomLevel(wc.getZoomLevel() - 0.5);
   else if (c && k === '0') wc && wc.setZoomLevel(0);
+  else if (k === 'f11') {
+    // The page you're on fills the whole screen, strip and all; F11 again comes back.
+    const full = !win.isFullScreen();
+    win.setFullScreen(full);
+    htmlFullscreen = full && !!wc;
+    layoutViews();
+  }
   else if (k === 'f12' || (c && s && k === 'i')) wc && wc.openDevTools({ mode: 'detach' });
   else hit = false;
   if (hit) e.preventDefault();
@@ -1552,6 +1559,11 @@ function createWindow(init = {}) {
   W.on('closed', () => dropWindow(w));
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, saveState);
   W.on('focus', () => enter(w));
+  W.on('leave-full-screen', () => {
+    enter(w);
+    htmlFullscreen = false;
+    layoutViews();
+  });
   W.once('ready-to-show', () => {
     if (SHOT) return W.showInactive();
     if (init.max) W.maximize();
