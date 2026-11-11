@@ -359,3 +359,17 @@ button:disabled { opacity: .5; }
 #overbar { position: absolute; z-index: 3; left: 12px; right: 12px; top: 6px; height: 34px; display: flex; align-items: center; gap: 14px; color: var(--b2); font-size: 13px; }
 #overbar b { color: var(--b); font-weight: 600; }
 #overbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- the grid: layouts to pick, and the order cards were clicked in ---------- */
+#overbar .lays { display: flex; gap: 6px; flex: none; }
+#strip ~ * .lay, .lay { width: 36px; height: 26px; padding: 4px; border-radius: 6px; background: var(--a2); display: grid; gap: 2px; flex: none; }
+.lay span { background: var(--b2); border-radius: 2px; flex: none; }
+.lay:hover { background: var(--a3); }
+.lay.on { background: var(--c); }
+.lay.on span { background: var(--a); }
+.lay:disabled { opacity: .3; pointer-events: none; }
+.pane .cap .num { flex: none; width: 20px; height: 20px; border-radius: 5px; background: var(--c); color: var(--a); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.pane.card.picked { outline: 2px solid var(--c); outline-offset: -2px; }
+.pane.card .cap { height: 32px; font-size: 12px; }
+.pane.card .shot { inset: 32px 5px 5px 5px; }
+.lay.on { outline: 2px solid var(--c); outline-offset: 2px; }

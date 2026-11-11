@@ -42,6 +42,7 @@ let order = [];
 let activeId = null;
 let nextId = 1;
 let nextGroup = 1;
+const groupLayout = new Map(); // tiled set -> the layout it was given in the grid (cols, rows, main, grid)
 let rects = {};
 let fullRect = null;
 let cover = false;
@@ -86,7 +87,7 @@ const saveState = () =>
   saveSoon('state.json', () => ({
     settings,
     active: order.indexOf(activeId),
-    tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group })),
+    tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group, layout: (t.group && groupLayout.get(t.group)) || undefined })),
   }));
 const saveHistory = () =>
   saveSoon('history.json', () => ({
@@ -585,6 +586,7 @@ function snapshot() {
     activeId,
     shown: shownIds(),
     settings,
+    layout: (tabs.get(activeId) && tabs.get(activeId).group && groupLayout.get(tabs.get(activeId).group)) || null,
     pass: pass.status(),
     downloads: (() => {
       const live = dls.filter((d) => d.state === 'going');
@@ -1053,10 +1055,14 @@ function createWindow() {
       const groups = {};
       list.forEach((s, i) => {
         const group = s.group ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
+        if (group && typeof s.layout === 'string') groupLayout.set(group, s.layout);
         createTab(s.url, { activate: false, lazy: !SHOT && i !== (saved.active || 0), title: s.title || '', group });
       });
       tidyGroups();
       if (order.length) activate_(order[Math.max(0, Math.min(SHOT ? 0 : saved.active || 0, order.length - 1))]);
+      // Opened by double-clicking a file: that file is the tab you land on.
+      const first = SHOT ? null : handed(process.argv);
+      if (first) createTab(first);
     }
     push();
   });
@@ -1077,6 +1083,24 @@ function createWindow() {
   on('tab:mute', (id) => muteTab(id));
   on('tab:tile', (id) => tile(id));
   on('tab:untile', (id) => untile(id));
+  // A layout picked in the grid and the cards clicked into it, in order. One card: that page on its own.
+  on('tab:layout', ({ ids, kind } = {}) => {
+    if (!Array.isArray(ids) || !ids.length || ids.length > MAX_TILES || new Set(ids).size !== ids.length || !ids.every((id) => tabs.has(id))) return;
+    if (ids.length === 1) {
+      tabs.get(ids[0]).group = 0;
+      tidyGroups();
+      return activate_(ids[0]);
+    }
+    const g = nextGroup++;
+    const at = Math.min(...ids.map((id) => order.indexOf(id)));
+    const before = order.slice(0, at).filter((id) => !ids.includes(id)).length;
+    order = order.filter((id) => !ids.includes(id));
+    order.splice(before, 0, ...ids);
+    for (const id of ids) tabs.get(id).group = g;
+    if (['cols', 'rows', 'main', 'grid'].includes(kind)) groupLayout.set(g, kind);
+    tidyGroups();
+    activate_(ids[0]);
+  });
   on('tab:untile-all', () => {
     for (const t of tabs.values()) t.group = 0;
     layoutViews();
@@ -1274,6 +1298,12 @@ function createWindow() {
     const act = arg('do');
     menu.setTest(true);
     if (act === 'tile') setTimeout(() => cmd('tile', order[1]), 4000);
+    // --do=laypick: the grid with the "one big, two small" layout picked and two of its three cards clicked.
+    // --do=layfull: all three clicked, so the layout is applied.
+    else if (act === 'laypick' || act === 'layfull') {
+      setTimeout(() => cmd('overview'), 4500);
+      setTimeout(() => win.webContents.executeJavaScript(`layBtns[3].click(); const cs = [...paneEls.values()]; cs[2].click(); cs[0].click(); ${act === 'layfull' ? 'cs[3].click();' : ''}`), 6500);
+    }
     else if (act === 'tileover') {
       setTimeout(() => cmd('tile', order[1]), 4000);
       setTimeout(() => cmd('overview'), 6500);
@@ -1362,12 +1392,23 @@ function createWindow() {
 // Sites sniff for "Electron" and refuse sign-in; present as plain Chrome.
 app.userAgentFallback = app.userAgentFallback.replace(/\s(Electron|Kani|kani-browser)\/\S+/g, '');
 
+// A web address or a local file (a saved page, a PDF, a picture) handed to Kani.exe opens as a tab.
+function handed(argv) {
+  for (const a of argv.slice(1)) {
+    if (a.startsWith('--')) continue;
+    if (isWeb(a)) return a;
+    try {
+      if (/^[a-z]:[\\/]/i.test(a) && /\.(html?|xhtml|pdf|svg)$/i.test(a) && fs.statSync(a).isFile()) return pathToFileURL(a).href;
+    } catch {}
+  }
+  return null;
+}
 app.on('second-instance', (_e, argv) => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
   // A web address or a local .html file handed to Kani.exe opens as a new tab.
-  const url = argv.slice(1).find(isWeb) || argv.slice(1).filter((a) => /^[a-z]:[\\/].*\.html?$/i.test(a)).map((a) => pathToFileURL(a).href)[0];
+  const url = handed(argv);
   if (url) createTab(url);
 });
 

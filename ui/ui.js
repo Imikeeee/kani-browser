@@ -147,8 +147,14 @@ function tileRects(ids) {
   const H = stage.clientHeight;
   const n = ids.length;
   const out = new Map();
+  const L = S.layout;
   if (n === 1) out.set(ids[0], { x: 0, y: 0, w: W, h: H });
-  else if (n === 2 || S.settings.tile === 'grid') {
+  else if (L === 'cols' || L === 'rows') {
+    // n side by side, or n stacked
+    const across = L === 'cols';
+    const one = ((across ? W : H) - GAP * (n - 1)) / n;
+    ids.forEach((id, i) => out.set(id, across ? { x: i * (one + GAP), y: 0, w: one, h: H } : { x: 0, y: i * (one + GAP), w: W, h: one }));
+  } else if (!(L === 'main' && n > 2) && (L === 'grid' || n === 2 || S.settings.tile === 'grid')) {
     const c = n === 2 ? 2 : Math.ceil(Math.sqrt(n));
     const r = Math.ceil(n / c);
     const w = (W - GAP * (c - 1)) / c;
@@ -163,46 +169,105 @@ function tileRects(ids) {
   return out;
 }
 
-// The grid's own bar: how many tabs, and the one-click way out of tiling.
+// The grid's own bar: how many tabs, the layouts you can pick, and the one-click way out of tiling.
+// Pick a layout, then click that many cards in the order you want them placed.
+const LAYOUTS = [
+  { kind: 'one', n: 1, say: 'One page', cols: '1fr', rows: '1fr', cells: [''] },
+  { kind: 'cols', n: 2, say: 'Two side by side', cols: '1fr 1fr', rows: '1fr', cells: ['', ''] },
+  { kind: 'rows', n: 2, say: 'Two stacked', cols: '1fr', rows: '1fr 1fr', cells: ['', ''] },
+  { kind: 'main', n: 3, say: 'One big, two small', cols: '1.4fr 1fr', rows: '1fr 1fr', cells: ['1 / 3', '', ''] },
+  { kind: 'cols', n: 3, say: 'Three side by side', cols: '1fr 1fr 1fr', rows: '1fr', cells: ['', '', ''] },
+  { kind: 'grid', n: 4, say: 'Four', cols: '1fr 1fr', rows: '1fr 1fr', cells: ['', '', '', ''] },
+];
+let overPick = null; // { lay, ids } while you are filling a layout
+const layBtns = LAYOUTS.map((lay) => {
+  const b = h('button', { class: 'lay', title: lay.say }, ...lay.cells.map((row) => {
+    const s = h('span');
+    if (row) s.style.gridRow = row;
+    return s;
+  }));
+  b.style.gridTemplateColumns = lay.cols;
+  b.style.gridTemplateRows = lay.rows;
+  b.onclick = () => {
+    overPick = overPick && overPick.lay === lay ? null : { lay, ids: [] };
+    drawOverBar();
+  };
+  return b;
+});
 const overBar = h(
   'div',
   { id: 'overbar', hidden: '' },
   h('b'),
-  h('span', null, 'Click a card to go to it. The two-panes button on a card tiles it with the page you\'re on.'),
+  h('div', { class: 'lays' }, ...layBtns),
+  h('span'),
   h('button', { class: 'opt', onclick: () => api.send('tab:untile-all') }, 'Untile all'),
 );
 stage.append(overBar);
-const OVER_TOP = 40;
+const OVER_TOP = 44;
+
+function drawOverBar() {
+  overBar.hidden = mode !== 'over';
+  $('b', overBar).textContent = S.tabs.length + (S.tabs.length === 1 ? ' tab' : ' tabs');
+  $('button.opt', overBar).hidden = !S.tabs.some((t) => t.group);
+  layBtns.forEach((b, i) => {
+    b.classList.toggle('on', !!overPick && overPick.lay === LAYOUTS[i]);
+    b.disabled = LAYOUTS[i].n > S.tabs.length;
+  });
+  const p = overPick;
+  $('#overbar > span').textContent = !p
+    ? 'Click a card to go to it. Or pick a layout, then the cards to put in it.'
+    : p.lay.n === 1
+      ? 'Click the card to show on its own.'
+      : `Click ${p.lay.n} cards in the order you want them. ${p.ids.length} of ${p.lay.n} picked.`;
+  for (const [id, el] of paneEls) {
+    const at = p ? p.ids.indexOf(id) : -1;
+    const num = $('.num', el);
+    num.hidden = at < 0;
+    num.textContent = at + 1;
+    el.classList.toggle('picked', at >= 0);
+  }
+}
+
+// A card clicked while a layout is being filled. The last one needed applies it and leaves the grid.
+async function overPickCard(id) {
+  const p = overPick;
+  const at = p.ids.indexOf(id);
+  if (at >= 0) p.ids.splice(at, 1);
+  else p.ids.push(id);
+  if (p.ids.length < p.lay.n) return drawOverBar();
+  overPick = null;
+  api.send('tab:layout', { ids: p.ids, kind: p.lay.kind });
+  ui = null;
+  mode = 'page';
+  renderTabs();
+  await wait(430);
+  coverOff('ui');
+}
 
 function overRects() {
   const W = stage.clientWidth;
   const H = stage.clientHeight - OVER_TOP;
   const ids = S.tabs.map((t) => t.id);
   const n = ids.length;
-  // The cards fill the whole stage. Pick the column count that keeps them closest to the shape of a page.
+  // Cards stay small, about the size of a thumbnail, however few tabs there are. More tabs than fit: more
+  // columns, smaller cards.
   const pad = 12;
   const gap = 10;
   const cap = 38;
-  let c = 1;
-  let bestOff = Infinity;
-  for (let k = 1; k <= n; k++) {
-    const r = Math.ceil(n / k);
-    const w = (W - pad * 2 - gap * (k - 1)) / k;
-    const hh = (H - pad * 2 - gap * (r - 1)) / r - cap;
-    const off = Math.abs(Math.log(w / Math.max(1, hh) / (W / H)));
-    if (off < bestOff) {
-      bestOff = off;
-      c = k;
-    }
-  }
+  const size = (c) => {
+    const w = Math.min(300, (W - pad * 2 - gap * (c - 1)) / c);
+    return { w, h: w * 0.6 + cap };
+  };
+  let c = Math.max(1, Math.min(n, Math.floor((W - pad * 2 + gap) / (250 + gap))));
+  while (c < n && Math.ceil(n / c) * (size(c).h + gap) > H - pad) c++;
+  const { w } = size(c);
   const r = Math.ceil(n / c);
-  const hh = (H - pad * 2 - gap * (r - 1)) / r;
+  const hh = Math.min(size(c).h, (H - pad * 2 - gap * (r - 1)) / r);
+  const x0 = (W - (c * w + (c - 1) * gap)) / 2;
   const out = new Map();
   ids.forEach((id, i) => {
     const row = Math.floor(i / c);
-    const inRow = row === r - 1 ? n - row * c : c; // a short last row stretches to fill
-    const w = (W - pad * 2 - gap * (inRow - 1)) / inRow;
-    out.set(id, { x: pad + (i - row * c) * (w + gap), y: OVER_TOP + pad + row * (hh + gap), w, h: hh });
+    out.set(id, { x: x0 + (i - row * c) * (w + gap), y: OVER_TOP + pad + row * (hh + gap), w, h: hh });
   });
   out.cols = c;
   return out;
@@ -227,10 +292,11 @@ function makePane(id) {
     'div',
     { class: 'pane' },
     h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span'))),
-    h('div', { class: 'cap' }, h('span', { class: 'fav' }), h('span', { class: 'name' }), h('span', { class: 'host' }), h('button', { class: 'tl' }, ico('tile')), h('button', { class: 'x', title: 'Close tab' }, ico('close'))),
+    h('div', { class: 'cap' }, h('span', { class: 'fav' }), h('span', { class: 'name' }), h('span', { class: 'host' }), h('span', { class: 'num', hidden: '' }), h('button', { class: 'tl' }, ico('tile')), h('button', { class: 'x', title: 'Close tab' }, ico('close'))),
   );
   el.addEventListener('click', (e) => {
     if (mode !== 'over') return;
+    if (overPick && !e.target.closest('.x')) return overPickCard(id);
     if (e.target.closest('.tl')) {
       // Tile this tab with the page you're on, or take it back out, without leaving the grid.
       const me = S.tabs.find((x) => x.id === id);
@@ -262,9 +328,7 @@ function layoutPanes(anim) {
   for (const id of appEls.keys()) if (!S.tabs.some((t) => t.id === id)) appEls.delete(id);
   const T = mode === 'over' ? overRects() : tileRects(S.shown);
   panes.classList.toggle('over', mode === 'over');
-  overBar.hidden = mode !== 'over';
-  $('b', overBar).textContent = S.tabs.length + (S.tabs.length === 1 ? ' tab' : ' tabs');
-  $('button', overBar).hidden = !S.tabs.some((t) => t.group);
+  if (mode !== 'over') overPick = null;
   for (const [id, el] of paneEls) {
     if (T.has(id)) continue;
     paneEls.delete(id);
@@ -310,6 +374,7 @@ function layoutPanes(anim) {
     el.style.zIndex = id === S.activeId ? 2 : 1;
     i++;
   }
+  drawOverBar();
 }
 
 /* ---------- tabs that make room ---------- */
