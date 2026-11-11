@@ -2048,7 +2048,7 @@ function buildMail(root) {
 /* ---------- history ---------- */
 
 async function buildHistory() {
-  const filter = h('input', { id: 'filter', placeholder: 'Type to find a page you visited, Enter opens the first', spellcheck: 'false' });
+  const filter = h('input', { id: 'filter', placeholder: 'Find a page by its name, or by anything it said', spellcheck: 'false' });
   const list = h('div', { class: 'hist' });
   let rows = [];
   let seq = 0;
@@ -2066,16 +2066,19 @@ async function buildHistory() {
     const out = [];
     let last = '';
     for (const v of rows) {
-      const d = day(v.t);
+      // Pages found by what they said come after the ones found by name, under their own heading.
+      const d = v.snip ? 'Said inside the page' : day(v.t);
       if (d !== last) out.push(h('h2', null, (last = d)));
       const row = h(
         'div',
-        { class: 'row', title: v.url },
+        { class: 'row' + (v.snip ? ' deep' : ''), title: v.url },
         fav(v.icon, hostOf(v.url)),
         h('b', null, v.title),
         h('span', null, hostOf(v.url)),
-        h('i', null, new Date(v.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })),
+        h('i', null, v.snip ? day(v.t) : new Date(v.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })),
       );
+      // the line it was found in, with the words you typed in bold
+      if (v.snip) row.append(h('q', null, ...v.snip.split(/[«»]/).map((part, n) => (n % 2 ? h('mark', null, part) : part))));
       row.addEventListener('click', (e) => leaveTo(v.url, e));
       onMenu(row, () => [
         ['Open in a new tab', () => openBg(v.url)],

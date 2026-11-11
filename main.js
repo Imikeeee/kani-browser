@@ -8,6 +8,7 @@ const mail = require('./mail.js');
 const shield = require('./shield.js');
 const menu = require('./menu.js');
 const sitelook = require('./sitelook.js');
+const read = require('./read.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -540,6 +541,18 @@ function suggest(q) {
   return out;
 }
 
+// The words of a page you opened go in the read index, so you can find the page later by what it said. Never
+// from a private window, a sign-in page, or a page with a password box on it. Stays on this PC.
+function keepWords(t) {
+  const wc = t.view.webContents;
+  if (SHOT && arg('do') !== 'read') return;
+  if (!t || t.w.private || t.app || wc.isDestroyed() || !isWeb(t.url) || signIn(t.url)) return;
+  const url = t.url;
+  wc.executeJavaScript("(() => (document.querySelector('input[type=password]') ? '' : (document.body ? document.body.innerText : '').slice(0, 60000)))()", true)
+    .then((text) => text && wc.getURL() === url && read.save(url, t.title, text))
+    .catch(() => {});
+}
+
 /* ---------- home ---------- */
 
 // The last look of each site you visit, kept on this machine only, for the home page.
@@ -1001,6 +1014,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     t.loading = false;
     push();
     setTimeout(() => (enter(t.w), capture(id)), 600);
+    setTimeout(() => keepWords(t), 1800);
   });
   // "Leave site? Changes you made may not be saved": the page asked to be kept; you choose.
   on('will-prevent-unload', (e) => {
@@ -1928,16 +1942,22 @@ function setupIpc() {
   // The history page: what you visited, newest first, narrowed by the words you type.
   handle('history', (q) => {
     const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
-    return [...history.values()]
+    const byName = [...history.values()]
       .filter((v) => words.every((w) => (v.title + ' ' + v.url).toLowerCase().includes(w)))
       .sort((a, b) => b.t - a.t)
       .slice(0, 300)
       .map((v) => ({ url: v.url, title: v.title || v.url, t: v.t, icon: icons[hostOf(v.url)] || '' }));
+    if (!words.length) return byName;
+    // And the pages that said it somewhere in their text, best match first, with the line it was found in.
+    const named = new Set(byName.map((v) => v.url));
+    const inside = read.search(q, 40).filter((r) => !named.has(r.url)).map((r) => ({ url: r.url, title: r.title || r.url, t: +r.t, icon: icons[hostOf(r.url)] || '', snip: r.snip }));
+    return byName.slice(0, 60).concat(inside);
   });
   // Take one address out of what the bar offers: its history entry, and its bookmark if it has one.
   handle('suggest:forget', (url) => {
     url = String(url || '');
     history.delete(url);
+    read.forget(url);
     if (markSet.has(url)) {
       const strip = (list) => list.filter((n) => (n.children ? ((n.children = strip(n.children)), true) : n.url !== url));
       marks = strip(marks);
@@ -1983,6 +2003,7 @@ function setupIpc() {
   handle('data:clear', async (kind) => {
     const ses = session.defaultSession;
     if (kind === 'history') {
+      read.clear();
       history.clear();
       saveHistory();
     } else if (kind === 'sites') await ses.clearStorageData();
@@ -2031,6 +2052,12 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=read: the first page's words are kept, then History is opened and searched for --find=words.
+    if (act === 'read') {
+      setTimeout(() => console.log('read: pages kept', read.count(), JSON.stringify(read.search(arg('find') || 'domain').map((r) => r.snip))), 5500);
+      setTimeout(() => cmd('history'), 5600);
+      setTimeout(() => win.webContents.executeJavaScript(`(() => { const f = document.querySelector('#filter'); f.value = ${JSON.stringify(arg('find') || 'domain')}; f.dispatchEvent(new Event('input')); })()`), 7000);
+    }
     // --do=private: a private window with one page; prints whether history stayed clean and pictures it.
     if (act === 'private') {
       setTimeout(() => {
@@ -2376,6 +2403,7 @@ app.whenReady().then(async () => {
     getWindow: () => win,
   });
   loadData();
+  read.open(app.getPath('userData'));
   setupIpc();
   const first = createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max });
   // The other windows from last time, each where it was.
