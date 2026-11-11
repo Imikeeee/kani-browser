@@ -1324,6 +1324,22 @@ function buildLook() {
     ['Bookmark this page', 'Ctrl+D'], ['Tile a tab beside this one', 'Shift+click it'], ['Find on page', 'Ctrl+F'], ['Close tab', 'Ctrl+W'],
     ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next tab', 'Ctrl+Tab'], ['Proton Pass', 'Ctrl+Shift+X'],
   ];
+  // Clearing takes two clicks: the first one says what you lose.
+  const clearBtn = (label, warn, kind) => {
+    const b = h('button', { class: 'opt' }, label);
+    let armed = false;
+    b.onclick = async () => {
+      if (!armed) {
+        armed = true;
+        b.textContent = warn + ' Click again';
+        return;
+      }
+      b.disabled = true;
+      await api.invoke('data:clear', kind);
+      b.textContent = 'Cleared';
+    };
+    return b;
+  };
   const pass = S.pass.state === 'ready' ? `Loaded, version ${S.pass.version}. Sign in once and it stays signed in.` : S.pass.state === 'error' ? 'Could not load: ' + S.pass.error : 'Not found. It is copied from Vivaldi when Vivaldi has it installed.';
   sheet.replaceChildren(
     h('header', null, h('h1', null, 'Look')),
@@ -1350,6 +1366,13 @@ function buildLook() {
       S.pass.state === 'ready' && h('button', { class: 'opt', onclick: () => closeUi().then(() => api.send('pass:open')) }, 'Open Proton Pass'),
       h('h2', null, 'Bookmarks'),
       h('button', { class: 'opt', onclick: () => api.send('marks:import') }, 'Import again from Vivaldi'),
+      h('h2', null, 'Clear'),
+      h('p', null, 'For one site only, use the shield button on that site and pick Forget.'),
+      h('div', { class: 'clear' },
+        clearBtn('History', 'Forgets every page you visited.', 'history'),
+        clearBtn('Cookies and site data', 'Signs you out of every site and Proton Pass.', 'sites'),
+        clearBtn('Cached files', 'Sites load a little slower once.', 'cache'),
+      ),
       h('h2', null, 'Keys'),
       h('div', { class: 'keys' }, keys.flatMap(([a, b]) => [h('span', null, a), h('span', null, b)])),
       ),

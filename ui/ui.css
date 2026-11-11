@@ -282,7 +282,8 @@ button:disabled { opacity: .5; }
 
 /* ---------- blocking ---------- */
 
-#b-shield.n { width: auto; padding: 0 9px 0 7px; gap: 5px; }
+.look .clear { display: flex; flex-wrap: wrap; gap: 8px; }
+#b-shield.n { display: flex; align-items: center; width: auto; padding: 0 9px 0 7px; gap: 5px; }
 #b-shield.n::after { content: attr(data-n); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #sheet.shield { top: 8px; right: 8px; left: auto; bottom: auto; margin: 0; width: 340px; height: auto; max-height: calc(100% - 16px); min-height: 0; resize: none; }
 #sheet.shield > header { cursor: default; }

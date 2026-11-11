@@ -66,6 +66,10 @@ function saveSoon(name, make) {
   clearTimeout(timers[name]);
   timers[name] = setTimeout(() => fs.writeFile(file(name), JSON.stringify(make()), () => {}), 400);
 }
+function saveSoonText(name, make) {
+  clearTimeout(timers[name]);
+  timers[name] = setTimeout(() => fs.writeFile(file(name), make(), () => {}), 400);
+}
 const saveState = () =>
   saveSoon('state.json', () => ({
     settings,
@@ -960,6 +964,17 @@ function createWindow() {
     const host = t ? hostOf(t.url) : '';
     return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
   });
+  // Clear everything of one kind. history: the pages you visited. sites: cookies and storage, which signs you
+  // out everywhere. cache: saved copies of files, which only makes the next visit a little slower.
+  handle('data:clear', async (kind) => {
+    const ses = session.defaultSession;
+    if (kind === 'history') {
+      history.clear();
+      saveHistory();
+    } else if (kind === 'sites') await ses.clearStorageData();
+    else if (kind === 'cache') await ses.clearCache();
+    return true;
+  });
   // Forget a site: its cookies, storage and cached files, on every subdomain. Signs you out of it, and clears
   // anything it saved that keeps going wrong (X kept failing sign-in after the blocker had broken it once).
   handle('site:forget', async (host) => {
@@ -1085,6 +1100,22 @@ app.whenReady().then(async () => {
   });
   createWindow();
   let soon = 0;
+  // Trouble log: requests that failed or were refused (status 400 and up), newest last, in net.log in the
+  // profile folder. Host, path and status only: no query strings, no bodies, no cookies. Kept to the last 300.
+  const trouble = [];
+  const note = (d, what) => {
+    try {
+      const u = new URL(d.url);
+      if (!/^https?:$/.test(u.protocol)) return;
+      const top = d.webContents && !d.webContents.isDestroyed() ? hostOf(d.webContents.getURL()) : '';
+      trouble.push(`${new Date().toISOString().slice(11, 19)} ${what} ${d.method} ${u.host}${u.pathname.slice(0, 90)} [${d.resourceType}] on ${top}`);
+      if (trouble.length > 300) trouble.shift();
+      saveSoonText('net.log', () => trouble.join('\n'));
+    } catch {}
+  };
+  ses.webRequest.onCompleted((d) => d.statusCode >= 400 && note(d, String(d.statusCode)));
+  ses.webRequest.onErrorOccurred((d) => note(d, d.error));
+
   shield.init(ses, {
     dir: app.getPath('userData'),
     skip: (wc) => !!win && wc === win.webContents,

@@ -6,7 +6,7 @@ const SEND = new Set([
   'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set',
   'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close', 'shield:site',
 ]);
-const INVOKE = new Set(['freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield', 'site:forget']);
+const INVOKE = new Set(['freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield', 'site:forget', 'data:clear']);
 const ON = new Set(['state', 'cmd', 'found', 'shot']);
 
 contextBridge.exposeInMainWorld('api', {
