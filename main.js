@@ -579,6 +579,44 @@ async function snapOne(x) {
   }
 }
 
+// Live cards: a home card you hover (and the big one on each shelf) plays the site inside it. Each is a hidden,
+// muted, sandboxed off-screen page whose frames are sent to the UI a few times a second. Two at most.
+const lives = new Map(); // key -> { w, last }
+const LIVE_MAX = 2;
+function liveStop(key) {
+  const l = lives.get(key);
+  if (!l) return;
+  lives.delete(key);
+  if (!l.w.isDestroyed()) l.w.destroy();
+}
+function liveStart({ key, url, width } = {}) {
+  key = String(key || '');
+  if (!key || !isWeb(url) || lives.has(key)) return;
+  while (lives.size >= LIVE_MAX) liveStop(lives.keys().next().value);
+  const w = new BrowserWindow({
+    show: false, width: 1280, height: 800, skipTaskbar: true, focusable: false,
+    webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true, backgroundThrottling: false },
+  });
+  const l = { w, last: 0 };
+  lives.set(key, l);
+  const wc = w.webContents;
+  wc.setAudioMuted(true);
+  wc.setFrameRate(10);
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const guard = (e, target) => isWeb(target) || e.preventDefault();
+  wc.on('will-navigate', guard);
+  wc.on('will-redirect', guard);
+  const px = Math.max(320, Math.min(1280, Math.round(+width || 640)));
+  wc.on('paint', (_e, _dirty, img) => {
+    const now = Date.now();
+    if (now - l.last < 90 || img.isEmpty() || !win || win.isDestroyed()) return;
+    l.last = now;
+    const jpg = img.resize({ width: px, quality: 'good' }).toJPEG(72);
+    win.webContents.send('live', key, 'data:image/jpeg;base64,' + jpg.toString('base64'));
+  });
+  wc.loadURL(url).catch(() => {});
+}
+
 /* ---------- state out ---------- */
 
 function shownIds() {
@@ -1226,6 +1264,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   applyLook();
+  win.on('close', () => [...lives.keys()].forEach(liveStop));
   win.once('ready-to-show', () => (SHOT ? win.showInactive() : win.show()));
   win.webContents.on('before-input-event', onKey);
   win.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -1507,6 +1546,8 @@ function createWindow() {
     return jar.length;
   });
   // Let one site through, or block it again, then reload it so the change shows.
+  on('live:start', (o) => liveStart(o));
+  on('live:stop', (key) => (key === '*' ? [...lives.keys()].forEach(liveStop) : liveStop(String(key))));
   on('shield:site', (host) => {
     host = String(host || '');
     if (!host) return;
@@ -1537,6 +1578,14 @@ function createWindow() {
       settings.pair = +arg('pair') || 0;
       setTimeout(() => cmd('look'), 4500);
       if (arg('scroll')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelector('#sheet .scroll').scrollTop = ${+arg('scroll')}`), 6000);
+    }
+    // --do=livehome: the home page over the tabs, so the big card plays live.
+    else if (act === 'livehome') {
+      setTimeout(() => win.webContents.executeJavaScript("openBar('new')"), 5000);
+      let n = 0;
+      const count = () => n++;
+      setTimeout(() => lives.forEach((l) => l.w.webContents.on('paint', count)), 8000);
+      setTimeout(() => console.log('live frames in 3s:', n, 'live pages:', lives.size), 11000);
     }
     else if (act === 'maildock') {
       settings.places = { mail: 'right' };

@@ -1091,6 +1091,7 @@ async function showHome(quiet) {
         h('div', { class: 'host' }, s.host),
       );
       card.addEventListener('click', (e) => openSite(card, s.url, e));
+      liveCard(card, s.url, i === 0);
       onMenu(card, () => [
         ['Open in a new tab', () => openBg(s.url)],
         S.tabs.length > 0 && ['Open beside this page', () => leaveTo(s.url, { shiftKey: true })],
@@ -1122,6 +1123,7 @@ async function showHome(quiet) {
       } else if (folders.length) canDrag(card, { add: { title: s.title, url: s.url } }, s.url);
       return card;
     });
+    api.send('live:stop', '*');
     grid.replaceChildren(...cards);
     if (!cards.length) grid.append(h('p', { class: 'none' }, here ? 'Nothing in this folder yet. Drag a site onto its name, or right-click a site and pick Move to.' : 'The sites you visit most will show here, as you last saw them.'));
     else if (!still) M.animate(cards, { opacity: [0, 1], y: [18, 0] }, { ...SP, delay: M.stagger(0.03) });
@@ -1193,6 +1195,39 @@ async function showHome(quiet) {
 }
 
 // A picture made in the background lands on its tile.
+// Live cards: the big card plays its site, and any card you rest the pointer on plays too, muted. The last
+// picture stays underneath until the first frame arrives, so nothing flashes.
+let liveN = 0;
+function liveCard(card, url, always) {
+  if (!/^https?:/.test(url)) return;
+  const key = 'c' + ++liveN;
+  card.dataset.live = key;
+  const start = () => api.send('live:start', { key, url, width: Math.round($('.shot', card).clientWidth * devicePixelRatio) });
+  if (always) return void setTimeout(() => card.isConnected && !homeEl.hidden && start(), 400);
+  let t = 0;
+  card.addEventListener('mouseenter', () => (t = setTimeout(start, 300)));
+  card.addEventListener('mouseleave', () => {
+    clearTimeout(t);
+    api.send('live:stop', key);
+    const v = $('.shot img.live', card);
+    if (v) M.animate(v, { opacity: 0 }, SOFT).then(() => v.remove());
+  });
+}
+api.on('live', (key, src) => {
+  const card = homeEl.querySelector(`.site[data-live="${key}"]`);
+  if (!card || homeEl.hidden) return api.send('live:stop', key);
+  const shot = $('.shot', card);
+  let v = $('img.live', shot);
+  if (!v) {
+    v = h('img', { class: 'live', alt: '', draggable: 'false' });
+    shot.append(v);
+    v.src = src;
+    M.animate(v, { opacity: [0, 1] }, SOFT);
+  } else v.src = src;
+});
+// Leaving home, or picking another shelf, stops every live card.
+new MutationObserver(() => homeEl.hidden && api.send('live:stop', '*')).observe(homeEl, { attributes: true, attributeFilter: ['hidden'] });
+
 api.on('shot', (host, src) => {
   for (const card of homeEl.querySelectorAll('.site')) {
     if (card.dataset.host !== host) continue;

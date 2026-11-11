@@ -153,7 +153,9 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 .site { cursor: pointer; }
 .site .shot { aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; background: var(--a2); display: grid; place-items: center; transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
 .site:hover .shot { transform: translateY(-4px); }
+.site .shot { position: relative; }
 .site .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.site .shot img.live { position: absolute; inset: 0; }
 .site .shot b { font-size: 56px; font-stretch: 75%; text-transform: uppercase; color: var(--b); }
 .site .name { margin-top: 10px; display: flex; align-items: center; gap: 8px; overflow: hidden; white-space: nowrap; }
 .site .name span:last-child { overflow: hidden; text-overflow: ellipsis; }

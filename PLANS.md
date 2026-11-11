@@ -1,0 +1,88 @@
+# Kani: what each feature needs
+
+Sean shouldn't have to explain a feature twice. Each section lists what "done" means for that feature, so any
+chat can pick one up and build the next missing piece. Tick items as they ship (`[x]`). Add a line when Sean
+asks for something new. Order inside a section = build order.
+
+## Rules every feature follows
+
+- [ ] Works wherever it can be placed: floating (drag the top, resize from any edge), docked left/right, full
+      page, and as a tab where that makes sense. Remembers where it was put and how big.
+- [ ] Right-click on any item gives what you'd expect (open, copy, rename, remove, colour).
+- [ ] Keyboard: arrows move, Enter opens, Esc closes, Delete removes, and a Ctrl+key to open the feature.
+- [ ] Empty state says what to do in one plain line. Loading state shows the last known content, never a blank.
+- [ ] Takes the look's colours (all five tones) and never hard-codes a colour.
+- [ ] Motion only where it explains something (where it came from, where it went). Springs from Motion.
+- [ ] Undo for anything destructive, or a two-click confirm that says what you lose.
+- [ ] Shows up in the bar's `>` commands.
+
+## Home and bookmarks
+
+- [ ] **Live cards**: hovering a bookmark card plays the site muted inside the card (an off-screen view, painted
+      a few times a second). Sites already open in a tab show live all the time. Video sites (YouTube, Twitch)
+      play the video itself. Click goes full size with the card growing into the page.
+- [ ] The big first card on a shelf is live by default (it's the one you look at).
+- [ ] Shelves: reorder by drag, rename, hide (done), colour per shelf.
+- [ ] Drag a card onto a shelf name to move it there. Drag to reorder inside a shelf.
+- [ ] Choose per shelf: big-first mosaic, even grid, or plain list.
+- [ ] Your own feeds on home (RSS, subreddits, YouTube channels) next to Hacker News.
+
+## Look
+
+- [x] Two, three, four and five tone looks; hue and strength sliders.
+- [ ] Mockups A (colour wheel), B (palette from a picture), C (saved looks): waiting on Sean's pick.
+- [ ] Save the current tuned look under a name; saved looks first in the list.
+- [ ] Per-site look (Tint, Reader) also offers "use this site's own colours for Kani".
+- [ ] Font choice (Bahnschrift stays default) and UI size.
+
+## Tiling
+
+- [x] Lanes like T3: drop on an edge to split, middle to replace. Layout picks itself (no setting).
+- [ ] Drag the gap between tiles to resize them; double-click the gap to make them equal again.
+- [ ] Save a tiled set under a name and reopen it later (a workspace).
+- [ ] Maximise one tile for a moment (and back) without untiling.
+
+## Mail
+
+- [x] Accounts with nicknames, colour per account, compose with formatting/Cc/Bcc/attachments.
+- [ ] Settings page per account: nickname, colour, signature, display name on sent mail, which account sends by
+      default, notifications on/off, how far back to fetch.
+- [ ] Folders: Inbox, Sent, Archive, Trash, Starred, Gmail labels. Archive and Delete on each message (with undo).
+- [ ] Search across all accounts.
+- [ ] Threads (replies grouped), read images on request (blocked by default, privacy), attachments open in a tab.
+- [ ] Unread count on the toolbar icon; a quiet Windows notification for new mail (optional).
+- [ ] Keyboard like Gmail: j/k move, e archive, r reply, c compose, / search.
+- [ ] Outlook and iCloud accounts.
+
+## Tabs
+
+- [x] Reorder by drag, open behind, Ctrl+Tab switcher, titles kept.
+- [ ] Sleep tabs not used for a while (keep their picture), wake on click. Setting for how long.
+- [ ] Tab groups with a name and colour (reuses the account colour picker).
+- [ ] Vertical tab list as a panel (placeable like the others).
+- [ ] Minimise a busy set of tabs into one block, restore with a click.
+
+## Panels: Bookmarks, History, Downloads
+
+- [x] Placeable, dockable, resizable.
+- [ ] History: group by day and by site, search, delete a site's history.
+- [ ] Downloads: open, show in folder, retry, clear; progress on the toolbar icon.
+
+## Motion across the app (the Motion library, already in)
+
+- [ ] Opening a panel grows it from the toolbar button that opened it; closing shrinks it back there.
+- [ ] A tab dropped into a tile flies from the strip to its spot; tiles slide to make room.
+- [ ] Look changes: colours already fade. Picking a swatch, the swatch's colours sweep across from it.
+- [ ] Home cards: hovering lifts a card a little and starts it playing (with Live cards).
+- [ ] Nothing fades in on scroll, nothing pulses, nothing loops.
+
+## Media and the web
+
+- [ ] Spotify, Netflix (DRM): needs castlabs Electron (Widevine). Swap the Electron build, test sign-in.
+- [ ] Picture in picture for any video, as a floating tile.
+- [ ] Ad blocking on YouTube checked again on the real screen after the scriptlet change.
+
+## Waiting on Sean
+
+- Look mockup pick (A/B/C), icon pick (ring with smile or strip face).
+- Check on the real screen: drag-to-tile feel, themed menus, permission prompts, YouTube ads.
