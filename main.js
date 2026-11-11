@@ -592,6 +592,8 @@ function snapshot() {
         favicon: t.favicon || icons[hostOf(t.url)] || '',
         loading: t.loading,
         group: t.group,
+        audible: !!t.audible,
+        muted: t.view.webContents.isAudioMuted(),
         marked: markSet.has(t.url),
         blocked: shield.count(t.view.webContents.id),
         canBack: nav.canGoBack(),
@@ -715,6 +717,10 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
       pass.selectTab(wc);
       push();
     }
+  });
+  wc.on('audio-state-changed', (e) => {
+    t.audible = !!(e && e.audible);
+    push();
   });
   wc.on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
   wc.on('before-input-event', onKey);
@@ -863,19 +869,58 @@ function onKey(e, input) {
 function tabMenu(id) {
   const t = tabs.get(id);
   if (!t) return;
+  const wc = t.view.webContents;
   const shown = shownIds();
-  const items = [];
-  if (id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) items.push({ label: 'Tile beside this page', click: () => cmd('tile', id) });
-  if (t.group) items.push({ label: 'Stop tiling', click: () => cmd('untile', id) });
+  const at = order.indexOf(id);
+  const right = order.slice(at + 1);
+  const items = [
+    { label: 'Reload', hint: 'Ctrl+R', enabled: !!t.url && !t.app, click: () => wc.reload() },
+    { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
+    { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
+    { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
+    { type: 'separator' },
+  ];
+  if (id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) items.push({ label: 'Tile beside the page you\'re on', hint: 'Shift+click', click: () => cmd('tile', id) });
+  if (t.group) items.push({ label: 'Stop tiling this tab', click: () => cmd('untile', id) });
+  if (t.group) items.push({ label: 'Stop tiling all of these', click: () => {
+    const g = t.group;
+    for (const x of tabs.values()) if (x.group === g) x.group = 0;
+    push();
+  } });
   items.push(
+    { type: 'separator' },
     ...markItems(t),
     { type: 'separator' },
-    { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: order.indexOf(id) + 1 }) },
-    { type: 'separator' },
-    { label: 'Close', click: () => closeTab(id) },
+    { label: 'Close', hint: 'Ctrl+W', click: () => closeTab(id) },
     { label: 'Close other tabs', enabled: order.length > 1, click: () => order.filter((x) => x !== id).forEach(closeTab) },
+    { label: 'Close tabs to the right', enabled: right.length > 0, click: () => right.forEach(closeTab) },
+    { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
   );
   menu.popup(win, items);
+}
+function muteTab(id) {
+  const t = tabs.get(id);
+  if (!t) return;
+  const wc = t.view.webContents;
+  wc.setAudioMuted(!wc.isAudioMuted());
+  push();
+}
+// A right click on the empty part of the strip. Windows would show its Restore / Minimise menu there.
+function stripMenu() {
+  menu.popup(win, [
+    { label: 'New tab', hint: 'Ctrl+T', click: () => cmd('bar', 'new') },
+    { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
+    { type: 'separator' },
+    { label: 'See every tab', hint: 'Ctrl+Space', enabled: order.length > 0, click: () => cmd('overview') },
+    { label: 'Bookmarks', hint: 'Ctrl+B', click: () => cmd('marks') },
+    { label: 'History', hint: 'Ctrl+H', click: () => cmd('history') },
+    { label: 'Downloads', click: () => cmd('downloads') },
+    { type: 'separator' },
+    { label: 'Look and settings', hint: 'Ctrl+,', click: () => cmd('look') },
+    { type: 'separator' },
+    { label: win.isMaximized() ? 'Restore window' : 'Maximise window', click: () => (win.isMaximized() ? win.unmaximize() : win.maximize()) },
+    { label: 'Minimise window', click: () => win.minimize() },
+  ]);
 }
 
 function pageMenu(id, p) {
@@ -967,6 +1012,10 @@ function createWindow() {
   win.once('ready-to-show', () => (SHOT ? win.showInactive() : win.show()));
   win.webContents.on('before-input-event', onKey);
   win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.on('system-context-menu', (e) => {
+    e.preventDefault();
+    stripMenu();
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   // Every message must come from the UI itself.
@@ -1002,6 +1051,7 @@ function createWindow() {
   on('tab:close', (id) => closeTab(id));
   on('tab:activate', (id) => activate_(id));
   on('tab:menu', (id) => tabMenu(id));
+  on('tab:mute', (id) => muteTab(id));
   on('tab:tile', (id) => tile(id));
   on('tab:untile', (id) => untile(id));
   on('tab:reopen', () => closed.length && createTab(closed.pop()));
@@ -1153,6 +1203,10 @@ function createWindow() {
     const act = arg('do');
     menu.setTest(true);
     if (act === 'tile') setTimeout(() => cmd('tile', order[1]), 4000);
+    else if (act === 'tileover') {
+      setTimeout(() => cmd('tile', order[1]), 4000);
+      setTimeout(() => cmd('overview'), 6500);
+    }
     // --do=tabmenu / pagemenu: opens that menu (off screen) and pictures it into <shot>-menu.png. --sub=Label opens a row.
     else if (act === 'tabmenu' || act === 'pagemenu') setTimeout(() => {
       if (act === 'tabmenu') tabMenu(order[0]);

@@ -36,6 +36,9 @@ const ICONS = {
   marks: '<path d="M4 2.5h8v11l-4-3-4 3z"/>',
   mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 5l5.5 4 5.5-4"/>',
   down: '<path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13.2h10"/>',
+  sound: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="M10.4 5.8a3 3 0 0 1 0 4.4"/>',
+  muted: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="m10.6 6.4 2.8 3.2M13.4 6.4l-2.8 3.2"/>',
+  tile: '<rect x="2.5" y="3" width="4.6" height="10" rx="1.2"/><rect x="8.9" y="3" width="4.6" height="10" rx="1.2"/>',
   shield: '<path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.2 5.2 6.4 3-1.2 5.2-3.4 5.2-6.4v-4z"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
@@ -213,11 +216,15 @@ function makePane(id) {
     'div',
     { class: 'pane' },
     h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span'))),
-    h('div', { class: 'cap' }, h('span', { class: 'fav' }), h('span', { class: 'name' }), h('span', { class: 'host' }), h('button', { class: 'x', title: 'Close tab' }, ico('close'))),
+    h('div', { class: 'cap' }, h('span', { class: 'fav' }), h('span', { class: 'name' }), h('span', { class: 'host' }), h('button', { class: 'tl' }, ico('tile')), h('button', { class: 'x', title: 'Close tab' }, ico('close'))),
   );
   el.addEventListener('click', (e) => {
     if (mode !== 'over') return;
-    if (e.target.closest('.x')) api.send('tab:close', id);
+    if (e.target.closest('.tl')) {
+      // Tile this tab with the page you're on, or take it back out, without leaving the grid.
+      const me = S.tabs.find((x) => x.id === id);
+      api.send(me && me.group && S.shown.includes(id) ? 'tab:untile' : 'tab:tile', id);
+    } else if (e.target.closest('.x')) api.send('tab:close', id);
     else pick(id);
   });
   return el;
@@ -272,6 +279,11 @@ function layoutPanes(anim) {
       $('.cap .fav', el).replaceWith(fav(tab.favicon, host || tab.title));
     }
     el.classList.toggle('card', mode === 'over');
+    const tiled = S.shown.length > 1 && S.shown.includes(id);
+    el.classList.toggle('tiled', mode === 'over' && tiled);
+    const tl = $('.tl', el);
+    tl.hidden = tiled ? false : id === S.activeId || S.shown.length >= 4;
+    tl.title = tiled ? 'Stop tiling this tab' : 'Tile beside the page you\'re on';
     const app = appEl(id, tab.url);
     el.classList.toggle('app', !!app);
     if (app && app.parentNode !== el.firstChild) el.firstChild.append(app);
@@ -290,10 +302,17 @@ function makeTab(t) {
     h('span', { class: 'fav' }),
     h('span', { class: 'name' }),
     h('span', { class: 'host' }),
+    h('button', { class: 'snd', hidden: '' }),
     h('button', { class: 'x', title: 'Close tab (Ctrl+W)' }, ico('close')),
   );
+  el.addEventListener('pointerdown', (e) => tabDragStart(el, t, e));
+  el.addEventListener('pointermove', tabDragMove);
+  el.addEventListener('pointerup', (e) => tabDragEnd(e));
+  el.addEventListener('pointercancel', (e) => tabDragEnd(e, true));
   el.addEventListener('click', async (e) => {
     const id = t.id;
+    if (el.dataset.dragged) return;
+    if (e.target.closest('.snd')) return api.send('tab:mute', id);
     if (e.target.closest('.x')) return api.send('tab:close', id);
     const me = S.tabs.find((x) => x.id === id);
     if (e.shiftKey) {
@@ -342,7 +361,8 @@ function renderTabs(anim) {
   const used = ['#nav', '#plus', '#tools', '#win'].reduce((a, s) => a + $(s).offsetWidth, 0) + (findEl.hidden ? 0 : 240);
   const avail = $('#strip').clientWidth - used - 130 - n * 4;
   let wide = k ? Math.min(k === 1 ? 340 : 240, Math.max(120, (avail - (n - k) * 36) / k)) : 0;
-  let small = 36;
+  // Tabs that are not on screen share what is left, so each keeps some of its title while there is room.
+  let small = n > k ? Math.max(36, Math.min(150, (avail - k * wide) / (n - k))) : 36;
   if (k * wide + (n - k) * small > avail) {
     wide = 120;
     small = Math.max(18, (avail - k * wide) / Math.max(1, n - k));
@@ -379,8 +399,23 @@ function renderTabs(anim) {
     el.classList.toggle('on', t.id === S.activeId);
     el.classList.toggle('shown', shown);
     el.classList.toggle('loading', t.loading);
+    // Tabs tiled together sit joined, with one line under them.
+    const ix = S.tabs.indexOf(t);
+    const same = (o) => !!t.group && !!o && o.group === t.group;
+    el.classList.toggle('grp', !!t.group);
+    el.classList.toggle('gl', same(S.tabs[ix - 1]));
+    el.classList.toggle('gr', same(S.tabs[ix + 1]));
+    const snd = t.muted ? 'muted' : t.audible ? 'sound' : '';
+    if (el.dataset.snd !== snd) {
+      el.dataset.snd = snd;
+      const b = $('.snd', el);
+      b.hidden = !snd;
+      b.title = t.muted ? 'Unmute tab' : 'Mute tab';
+      b.replaceChildren(...(snd ? [ico(snd)] : []));
+    }
     el.style.paddingLeft = Math.max(1, Math.min(10, (small - 16) / 2)) + 'px';
     const w = shown ? wide : small;
+    el.classList.toggle('tiny', w < 64);
     if (+el.dataset.w !== Math.round(w)) {
       el.dataset.w = Math.round(w);
       M.animate(el, { width: w }, anim === false ? NOW : SP);
@@ -396,6 +431,56 @@ function renderTabs(anim) {
   $('#b-look').classList.toggle('live', ui === 'look');
   $('#b-mail').classList.toggle('live', !!a && a.url === 'kani://mail');
 }
+
+/* ---------- drag a tab down onto the page to tile it ---------- */
+
+// Pull a tab down out of the strip: an outline shows where it will land beside what is on screen, and
+// letting go there tiles it. Letting go back up in the strip, or pressing Esc, changes nothing.
+let tabDrag = null;
+const dropEl = h('div', { id: 'drop', hidden: '' }, h('span'));
+stage.append(dropEl);
+
+function tabDragStart(el, t, e) {
+  if (e.button !== 0 || e.target.closest('button') || ui) return;
+  tabDrag = { id: t.id, el, y: e.clientY, on: false, ok: false, ptr: e.pointerId };
+  el.setPointerCapture(e.pointerId);
+}
+async function tabDragMove(e) {
+  const d = tabDrag;
+  if (!d || e.pointerId !== d.ptr) return;
+  const below = e.clientY > stage.getBoundingClientRect().top + 6;
+  if (!d.on) {
+    if (!below || Math.abs(e.clientY - d.y) < 12) return;
+    d.on = true;
+    const full = S.shown.length >= 4;
+    const here = S.shown.includes(d.id);
+    d.ok = !full && !here && !!active();
+    $('span', dropEl).textContent = here ? 'This tab is already on screen' : full ? 'Four pages side by side is the most' : !active() ? '' : 'Let go to tile it here';
+    await coverOn('drag');
+    if (tabDrag !== d) return;
+    const r = d.ok ? tileRects([...S.shown, d.id]).get(d.id) : { x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight };
+    Object.assign(dropEl.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+    dropEl.classList.toggle('no', !d.ok);
+    dropEl.hidden = false;
+    d.el.classList.add('lift');
+  }
+  dropEl.classList.toggle('in', below);
+  d.below = below;
+}
+function tabDragEnd(e, cancel) {
+  const d = tabDrag;
+  if (!d || (e && e.pointerId !== d.ptr)) return;
+  tabDrag = null;
+  if (!d.on) return;
+  d.el.classList.remove('lift');
+  dropEl.hidden = true;
+  // The click that follows a drag must not also switch tabs.
+  d.el.dataset.dragged = '1';
+  setTimeout(() => delete d.el.dataset.dragged, 0);
+  if (!cancel && d.ok && d.below) retile('tile', d.id).then(() => coverOff('drag'));
+  else coverOff('drag');
+}
+window.addEventListener('keydown', (e) => e.key === 'Escape' && tabDrag && tabDragEnd(null, true), true);
 
 /* ---------- tiling ---------- */
 
