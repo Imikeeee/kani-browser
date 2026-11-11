@@ -769,7 +769,7 @@ async function mailOp(op) {
     if (op.do === 'read') return { subject: 'Your quote, drawing and a walk-through', from: 'Ruffin Road Metalworks <quotes@example.com>', replyTo: 'quotes@example.com', to: 'sean@example.com', others: ['dana@example.com'], date: Date.now(), text: 'Hi Sean', remote: true, page: mailPage('<h2 style="font-family:Georgia">Quote 4127</h2><p>Hi Sean, the price for <b>50 brackets</b> is below. The drawing and a short video of the first piece are attached.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><td>Each</td><td>$7.24</td></tr><tr><td>Total</td><td>$362</td></tr></table><p><a href="https://example.com/">See it online</a></p><img src="https://example.com/track.png" width="1" height="1">'), files: [{ i: 0, name: 'first-piece.png', type: 'image/png', size: 482000, kind: 'image', src: 'data:image/png;base64,' + px }, { i: 1, name: 'bracket-drawing.pdf', type: 'application/pdf', size: 1240000, kind: 'pdf' }, { i: 2, name: 'walk-through.mp4', type: 'video/mp4', size: 18400000, kind: 'video' }, { i: 3, name: 'voice-note.m4a', type: 'audio/mp4', size: 640000, kind: 'audio' }, { i: 4, name: 'parts.step', type: 'application/octet-stream', size: 90000, kind: 'other' }], id: '<x@y>' };
     return null;
   }
-  if (op && op.do === 'reveal') return void (mailSaved.has(op.path) && shell.showItemInFolder(op.path));
+  if (op && op.do === 'reveal') return void (mailSaved.has(op.path) && revealFile(op.path));
   const r = await mail(op);
   if (!r || !op) return r;
   if (op.do === 'read' && !r.error) {
@@ -834,6 +834,17 @@ function askBox(o) {
 // picker window and writes what you chose to a file. Without Atrium, Windows' own windows open as before.
 const ATRIUM = 'E:\\vibecoding\\atrium\\src\\Atrium\\bin\\Debug\\net10.0-windows10.0.19041.0\\Atrium.exe';
 const hasAtrium = () => { try { return fs.existsSync(ATRIUM); } catch { return false; } };
+// Show in folder: Atrium opens the folder with the file picked (a tab in the running one); Explorer without it
+function revealFile(p) {
+  if (!hasAtrium()) return shell.showItemInFolder(p);
+  const env = { ...process.env };
+  delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+  try {
+    const c = require('child_process').spawn(ATRIUM, ['--here', p], { env, detached: true, stdio: 'ignore' });
+    c.on('error', () => shell.showItemInFolder(p));
+    c.unref();
+  } catch { shell.showItemInFolder(p); }
+}
 let pickDir = null; // the folder you last picked from opens next time
 function atriumPick(mode, o = {}) {
   return new Promise((resolve) => {
@@ -2143,7 +2154,7 @@ function setupIpc() {
     if (act === 'clear') dls = dls.filter((x) => x.state === 'going');
     else if (!d) return;
     else if (act === 'open') shell.openPath(d.path);
-    else if (act === 'show') shell.showItemInFolder(d.path);
+    else if (act === 'show') revealFile(d.path);
     else if (act === 'cancel' && dlLive.has(id)) dlLive.get(id).cancel();
     saveDls();
     push();
