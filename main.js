@@ -1854,7 +1854,7 @@ function shotRun() {
       win.setSize(2000, 1080);
       if (arg('withlook')) setTimeout(() => win.webContents.executeJavaScript("openSheet('look')"), 7500);
       if (arg('padhelp')) setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#pad .q').click()"), 7000);
-      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#pad .pbtns .opt:nth-child(2)').click(); document.querySelector('#pad .pbtns .opt:nth-child(4)').click()"), 6500);
+      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#pad .pbtns .opt:nth-child(2)').click(); document.querySelector('#pad .pbtns .opt:nth-child(5)').click(); for (let i = 0; i < 200; i++) surprise(i % 2 ? 8 : 16); console.log('surprise ok')"), 6500);
       setTimeout(() => win.webContents.executeJavaScript("openBar('new')"), 5000);
       let n = 0;
       const count = () => n++;

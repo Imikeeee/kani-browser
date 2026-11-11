@@ -535,3 +535,7 @@ html.tabout #tabs .tab.lift { opacity: .45; }
 .pane .phonesay { display: none; }
 .pane.phone .shot > img, .pane.phone .shot > .blank { visibility: hidden; }
 .pane.phone .phonesay { display: block; position: absolute; left: 16px; bottom: 14px; font-size: 12px; color: var(--b); opacity: .55; }
+
+/* a note moved up or down the scale: a short line inside its square, higher for higher */
+#pad .pgrid i { position: relative; }
+#pad .pgrid i.on.bent::after { content: ''; position: absolute; left: 22%; right: 22%; height: 2px; border-radius: 1px; background: color-mix(in oklch, var(--ic) 30%, black); top: calc(50% - 1px - var(--o) * 4.4%); }

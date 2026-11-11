@@ -2721,8 +2721,14 @@ document.addEventListener('input', (e) => {
 // A little step sequencer in home's left margin. Each row is one instrument note, each column one step; the
 // playhead runs left to right and loops. What you make is kept as you go; Keep puts it on the shelf under the
 // pad, and a kept loop can play when Kani starts.
-const PENTA = [0, 2, 4, 7, 9];
-const hz = (base, i) => base * 2 ** ((PENTA[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5)) / 12);
+// Every note comes from one five-note scale (the mood) in one key, so whatever meets sounds right together.
+const MOODS = [
+  { name: 'Sunny', s: [0, 2, 4, 7, 9] },
+  { name: 'Night', s: [0, 3, 5, 7, 10] },
+  { name: 'Dream', s: [0, 4, 6, 7, 11] },
+  { name: 'Far', s: [0, 2, 3, 7, 8] },
+  { name: 'Lofi', s: [0, 2, 3, 7, 10] },
+];
 const INSTS = {
   bell: { name: 'Bell', say: 'high and ringing', col: '#ffd166', icon: 'M4 11h8l-1.2-2V6.5a2.8 2.8 0 0 0-5.6 0V9L4 11zM6.8 13.2h2.4' },
   keys: { name: 'Keys', say: 'soft piano', col: '#f49ac1', icon: 'M2.5 3.5h11v9h-11zM6 3.5v5.5M10 3.5v5.5' },
@@ -2732,16 +2738,28 @@ const INSTS = {
   hat: { name: 'Hat', say: 'a quick tick', col: '#c3ec6e', icon: 'M2 7.5h12M8 7.5V14M4 5.5q4-3 8 0' },
   kick: { name: 'Kick', say: 'the thump', col: '#ff5d7a', icon: 'M8 2.8a5.2 5.2 0 1 0 0 10.4A5.2 5.2 0 0 0 8 2.8zM8 6.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z' },
 };
-// Top to bottom: high notes first, drums at the bottom.
+// Top to bottom: high notes first, drums at the bottom. [instrument, octave, step of the scale]
 const PAD_ROWS = [
-  ['bell', hz(392, 7)], ['bell', hz(392, 5)],
-  ['keys', hz(392, 4)], ['keys', hz(392, 2)], ['keys', hz(392, 0)],
-  ['pluck', hz(196, 4)], ['pluck', hz(196, 2)],
-  ['bass', hz(65.4, 2)], ['bass', hz(65.4, 0)],
-  ['clap', 0], ['hat', 0], ['kick', 0],
+  ['bell', 1, 7], ['bell', 1, 5],
+  ['keys', 1, 4], ['keys', 1, 2], ['keys', 1, 0],
+  ['pluck', 0, 4], ['pluck', 0, 2],
+  ['bass', -2, 2], ['bass', -2, 0],
+  ['clap'], ['hat'], ['kick'],
 ];
 const NR = PAD_ROWS.length;
-const playRow = (r) => Sound.play(PAD_ROWS[r][0], PAD_ROWS[r][1]);
+const DRUM = (r) => PAD_ROWS[r].length === 1;
+// A square holds 0 (empty), 1 (the row's own note) or 20 + n: moved n steps up or down the scale.
+const offOf = (v) => (v && v !== 1 ? v - 20 : 0);
+const cellOf = (off) => (off ? 20 + off : 1);
+const padKey = { mood: 0, root: 0 };
+function rowHz(r, off = 0, key = padKey) {
+  const [, oct, deg] = PAD_ROWS[r];
+  const sc = (MOODS[key.mood] || MOODS[0]).s;
+  const d = deg + off;
+  const i = ((d % 5) + 5) % 5;
+  return 196 * 2 ** ((key.root || 0) / 12 + oct + (sc[i] + 12 * Math.floor(d / 5)) / 12);
+}
+const playRow = (r, off = 0, key = padKey) => Sound.play(PAD_ROWS[r][0], DRUM(r) ? 0 : rowHz(r, off, key));
 const instSvg = (k) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 16 16');
@@ -2758,31 +2776,98 @@ const padState = () => {
     steps,
     cells: Array.isArray(p.cells) && p.cells.length === NR * steps ? p.cells.slice() : new Array(NR * steps).fill(0),
     bpm: p.bpm || 108,
+    mood: MOODS[p.mood] ? p.mood : 0,
+    root: Number.isInteger(p.root) ? p.root : 0,
+    swing: +p.swing || 0,
     kept: Array.isArray(p.kept) ? p.kept.filter(ok) : [],
     start: p.start ?? -1,
   };
 };
+// Plays one bar of a loop: the start-up loop, and a kept loop when it is clicked.
 function padPlayOnce(k) {
   const n = k.steps || 8;
-  let step = 0;
-  const t = setInterval(() => {
-    for (let r = 0; r < NR; r++) if (k.cells[r * n + step]) playRow(r);
-    if (++step >= n) clearInterval(t);
-  }, 30000 / k.bpm);
-}
-// A loop that sounds like something: four on the floor, hats between, a bass line and a few notes on top.
-function surprise(steps) {
-  const c = new Array(NR * steps).fill(0);
-  const at = (r, i) => (c[r * steps + i] = 1);
-  const row = (k) => PAD_ROWS.findIndex((x) => x[0] === k);
-  for (let i = 0; i < steps; i++) {
-    if (i % 4 === 0) at(row('kick'), i);
-    if (i % 4 === 2 || Math.random() < 0.15) at(row('hat'), i);
-    if (i % 8 === 4) at(row('clap'), i);
-    if (i % 4 === 0 && Math.random() < 0.7) at(row('bass') + (Math.random() < 0.5 ? 1 : 0), i);
-    if (Math.random() < 0.3) at(Math.floor(Math.random() * 7), i);
+  const key = { mood: k.mood || 0, root: k.root || 0 };
+  const ms = 30000 / k.bpm;
+  for (let step = 0; step < n; step++) {
+    const at = step * ms + (step % 2 ? (k.swing || 0) * ms : 0);
+    setTimeout(() => {
+      for (let r = 0; r < NR; r++) if (k.cells[r * n + step]) playRow(r, offOf(k.cells[r * n + step]), key);
+    }, at);
   }
-  return c;
+}
+
+// Surprise: a beat from a real style, chords that move, a bass that follows them, a tune that answers itself.
+const GROOVES = [
+  { k: 'x...x...x...x...', c: '....x.......x...', h: '..x...x...x...x.', swing: 0, bpm: [118, 126] },
+  { k: 'x......xx.x.....', c: '....x.......x...', h: 'x.x.x.x.x.x.x.x.', swing: 0.16, bpm: [86, 96] },
+  { k: 'x.........x.....', c: '........x.......', h: 'x.x.x.x.x.x.x.xx', swing: 0.06, bpm: [140, 156] },
+  { k: 'x...x...x...x...', c: '...x..x....x..x.', h: '..x...x...x...x.', swing: 0, bpm: [92, 100] },
+  { k: 'x.....x...x.....', c: '....x.......x..x', h: 'x.xxx.x.x.xxx.x.', swing: 0.05, bpm: [102, 122] },
+  { k: 'x.......x.x.....', c: '....x.......x...', h: 'x.x.x.x.x.x.x.x.', swing: 0.22, bpm: [74, 86] },
+];
+const CHANGES = [[0, 3, 4, 2], [0, 2, 3, 1], [0, 4, 3, 3], [0, 1, 3, 2], [0, 3, 1, 4], [2, 0, 3, 4]];
+function surprise(steps) {
+  const R = (n) => Math.floor(Math.random() * n);
+  const chance = (p) => Math.random() < p;
+  const c = new Array(NR * steps).fill(0);
+  const put = (r, i, off = 0) => (c[r * steps + i] = cellOf(off));
+  const rows = (k) => PAD_ROWS.map((x, r) => (x[0] === k ? r : -1)).filter((r) => r >= 0);
+  const g = GROOVES[R(GROOVES.length)];
+  const [kick] = rows('kick');
+  const [clap] = rows('clap');
+  const [hat] = rows('hat');
+  for (let i = 0; i < steps; i++) {
+    if (g.k[i] === 'x') put(kick, i);
+    if (g.c[i] === 'x') put(clap, i);
+    if ((g.h[i] === 'x') !== chance(0.08)) put(hat, i);
+  }
+  // the chords: two or four changes across the loop, each a stack of every other note of the scale
+  const prog = CHANGES[R(CHANGES.length)].slice(0, steps === 8 ? 2 : 4);
+  const len = steps / prog.length;
+  const chordAt = (i) => prog[Math.floor(i / len)];
+  const [bassHi, bassLo] = rows('bass');
+  if (chance(0.92)) {
+    for (let i = 0; i < steps; i++) {
+      const d = chordAt(i);
+      if (g.k[i] === 'x' || (i % len === 0) || (i % 4 === 3 && chance(0.25))) {
+        // mostly the root down low, now and then the same note an octave up
+        const up = chance(0.18);
+        put(up ? bassHi : bassLo, i, up ? d + 3 : d);
+      }
+    }
+  }
+  const keys = rows('keys');
+  if (chance(0.75)) {
+    const stab = chance(0.5);
+    for (let i = 0; i < steps; i++) {
+      const hit = stab ? (i % 4 === 2 && chance(0.7)) || i % len === 0 : i % len === 0;
+      if (hit) keys.forEach((r) => put(r, i, chordAt(i)));
+    }
+  }
+  const plucks = rows('pluck');
+  if (chance(0.5)) {
+    for (let i = 0; i < steps; i += 2) {
+      const tone = chordAt(i) + [0, 2, 4, 5][(i / 2) % 4];
+      put(plucks[1], i, tone - 2);
+    }
+  }
+  // the tune: a short phrase on the bell, said once and answered with a different ending
+  const [bellHi, bellLo] = rows('bell');
+  if (chance(0.9)) {
+    const half = steps / 2;
+    let at = 5 + chordAt(0);
+    const phrase = [];
+    for (let i = 0; i < half; i++) {
+      if (!chance(i % 2 ? 0.28 : 0.55)) continue;
+      at += [-2, -1, -1, 0, 1, 1, 2][R(7)];
+      at = Math.max(2, Math.min(12, at));
+      phrase.push([i, at]);
+    }
+    const place = (i, n) => (n >= 7 ? put(bellHi, i, n - 7) : put(bellLo, i, n - 5));
+    phrase.forEach(([i, n]) => place(i, n));
+    phrase.forEach(([i, n], j) => place(i + half, j === phrase.length - 1 ? 5 + chordAt(i + half) : n + (j === phrase.length - 2 ? R(3) - 1 : 0)));
+  }
+  return { cells: c, bpm: g.bpm[0] + R(g.bpm[1] - g.bpm[0] + 1), swing: g.swing };
 }
 let padEl = null;
 let padTimer = 0;
@@ -2792,8 +2877,10 @@ function padBox() {
   let saveT = 0;
   const save = () => {
     clearTimeout(saveT);
-    saveT = setTimeout(() => api.send('settings:set', { pad: { steps: st.steps, cells: st.cells, bpm: st.bpm, kept: st.kept, start: st.start } }), 700);
+    saveT = setTimeout(() => api.send('settings:set', { pad: { steps: st.steps, cells: st.cells, bpm: st.bpm, mood: st.mood, root: st.root, swing: st.swing, kept: st.kept, start: st.start } }), 700);
   };
+  padKey.mood = st.mood;
+  padKey.root = st.root;
   const grid = h('div', { class: 'pgrid' });
   let cells = [];
   const build = () => {
@@ -2818,14 +2905,21 @@ function padBox() {
   };
   build();
   const idx = (cell) => +cell.dataset.r * st.steps + +cell.dataset.c;
-  const paintCells = () => cells.forEach((c) => c.classList.toggle('on', !!st.cells[idx(c)]));
+  // a moved note shows as a small line inside its square: higher up for higher
+  const bend = (c) => {
+    const o = offOf(st.cells[idx(c)]);
+    c.classList.toggle('bent', !!o);
+    c.style.setProperty('--o', o);
+  };
+  const paintCells = () => cells.forEach((c) => (c.classList.toggle('on', !!st.cells[idx(c)]), bend(c)));
   // Press a square to switch it; keep the button down and move to paint more of the same.
   let painting = -1;
   const touch = (cell) => {
     const i = idx(cell);
-    if (st.cells[i] === painting) return;
+    if (!!st.cells[i] === !!painting) return;
     st.cells[i] = painting;
     cell.classList.toggle('on', !!painting);
+    bend(cell);
     if (painting) {
       playRow(+cell.dataset.r);
       M.animate(cell, { scale: [0.6, 1] }, { type: 'spring', bounce: 0.5, visualDuration: 0.25 });
@@ -2844,15 +2938,31 @@ function padBox() {
     if (c && painting >= 0 && e.buttons === 1) touch(c);
   });
   window.addEventListener('pointerup', () => (painting = -1));
+  // Scroll on a lit square to move its note up or down the scale (about three octaves for every row).
+  grid.addEventListener('wheel', (e) => {
+    const c = e.target.closest('i');
+    if (!c || !st.cells[idx(c)] || DRUM(+c.dataset.r)) return;
+    e.preventDefault();
+    const o = Math.max(-9, Math.min(9, offOf(st.cells[idx(c)]) + (e.deltaY < 0 ? 1 : -1)));
+    st.cells[idx(c)] = cellOf(o);
+    bend(c);
+    playRow(+c.dataset.r, o);
+    M.animate(c, { y: [e.deltaY < 0 ? -3 : 3, 0] }, { type: 'spring', bounce: 0.5, visualDuration: 0.2 });
+    save();
+  }, { passive: false });
 
   let step = -1;
   const tick = () => {
     step = (step + 1) % st.steps;
+    // swing: every other step comes a little late, which is what makes a beat roll
+    const late = step % 2 ? st.swing * (30000 / st.bpm) : 0;
     for (const c of cells) {
       const now = +c.dataset.c === step;
       c.classList.toggle('now', now);
       if (now && st.cells[idx(c)]) {
-        playRow(+c.dataset.r);
+        const r = +c.dataset.r;
+        const o = offOf(st.cells[idx(c)]);
+        late ? setTimeout(() => playRow(r, o), late) : playRow(r, o);
         M.animate(c, { scale: [1.35, 1] }, { type: 'spring', bounce: 0.45, visualDuration: 0.22 });
       }
     }
@@ -2886,10 +2996,28 @@ function padBox() {
   playBtn.onclick = () => (padTimer ? stop() : play());
   const dice = h('button', { class: 'opt', title: 'A surprise loop' }, icon('M3 3h10v10H3zM6 6h.01M10 10h.01M10 6h.01M6 10h.01'), 'Surprise');
   dice.onclick = () => {
-    st.cells = surprise(st.steps);
+    const made = surprise(st.steps);
+    st.cells = made.cells;
+    st.bpm = made.bpm;
+    st.swing = made.swing;
+    // a new key every time, and a new mood more often than not
+    if (Math.random() < 0.65) st.mood = Math.floor(Math.random() * MOODS.length);
+    st.root = Math.floor(Math.random() * 7) - 2;
+    padKey.mood = st.mood;
+    padKey.root = st.root;
+    moodBtn.textContent = MOODS[st.mood].name;
+    speed.value = st.bpm;
     paintCells();
     cells.forEach((c, i) => st.cells[idx(c)] && M.animate(c, { scale: [0.4, 1] }, { type: 'spring', bounce: 0.4, visualDuration: 0.3, delay: (+c.dataset.c) * 0.015 }));
     play();
+    save();
+  };
+  const moodBtn = h('button', { class: 'opt', title: 'Mood: the scale every note uses. Click for the next one' }, MOODS[st.mood].name);
+  moodBtn.onclick = () => {
+    st.mood = (st.mood + 1) % MOODS.length;
+    padKey.mood = st.mood;
+    moodBtn.textContent = MOODS[st.mood].name;
+    [0, 2, 4, 7].forEach((r, n) => setTimeout(() => playRow(r), n * 90));
     save();
   };
   const stepsBtn = h('button', { class: 'opt', title: 'How long the loop is' }, st.steps + ' steps');
@@ -2930,6 +3058,12 @@ function padBox() {
           st.steps = k.steps || 8;
           st.cells = k.cells.slice();
           st.bpm = k.bpm;
+          st.mood = k.mood || 0;
+          st.root = k.root || 0;
+          st.swing = k.swing || 0;
+          padKey.mood = st.mood;
+          padKey.root = st.root;
+          moodBtn.textContent = MOODS[st.mood].name;
           speed.value = st.bpm;
           stepsBtn.textContent = st.steps + ' steps';
           build();
@@ -2948,7 +3082,7 @@ function padBox() {
   const keep = h('button', { class: 'opt', title: 'Put this loop on the shelf below' }, icon('M4 2.5h8v11l-4-3-4 3z'), 'Keep');
   keep.onclick = () => {
     if (!st.cells.some(Boolean)) return;
-    st.kept.push({ steps: st.steps, cells: st.cells.slice(), bpm: st.bpm });
+    st.kept.push({ steps: st.steps, cells: st.cells.slice(), bpm: st.bpm, mood: st.mood, root: st.root, swing: st.swing });
     if (st.kept.length > 12) {
       st.kept.shift();
       if (st.start >= 0) st.start--;
@@ -2975,7 +3109,9 @@ function padBox() {
       h('li', null, 'Click a square to put a note there. Hold and drag to paint a row.'),
       h('li', null, 'The light line runs left to right and plays what it meets, over and over.'),
       h('li', null, 'Rest on an instrument at the left of a row to hear it.'),
-      h('li', null, 'Surprise makes a loop for you. The slider sets the speed.'),
+      h('li', null, 'Scroll on a lit square to move its note up or down. A small line shows where it went.'),
+      h('li', null, 'Mood changes the scale every note uses: Sunny, Night, Dream, Far, Lofi.'),
+      h('li', null, 'Surprise makes a whole loop: a beat in some style, chords, a bass line and a tune, in a new key. The slider sets the speed.'),
       h('li', null, 'Keep puts your loop on the shelf below. Click one to bring it back; right-click to have it play when Kani starts.'),
     ),
   );
@@ -2989,7 +3125,7 @@ function padBox() {
     h('div', { class: 'phead' }, h('h2', null, 'Loop'), helpBtn),
     help,
     grid,
-    h('div', { class: 'pbtns' }, playBtn, dice, stepsBtn, keep, clear),
+    h('div', { class: 'pbtns' }, playBtn, dice, moodBtn, stepsBtn, keep, clear),
     h('label', { class: 'pspeed' }, h('span', null, 'Speed'), speed),
     kept,
   );

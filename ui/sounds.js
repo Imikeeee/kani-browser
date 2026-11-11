@@ -3,20 +3,52 @@
 const Sound = (() => {
   let ctx = null;
   let out = null;
+  let room = null; // a soft reverb the instruments can send to
   let level = 0.6;
   const ready = () => {
     if (!level) return false;
     if (!ctx) {
       ctx = new AudioContext();
       out = ctx.createGain();
-      out.connect(ctx.destination);
+      // a gentle limiter, so a full loop never clips
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -10;
+      lim.ratio.value = 6;
+      out.connect(lim).connect(ctx.destination);
+      // the room: two seconds of fading stereo noise as an impulse
+      const len = Math.floor(ctx.sampleRate * 2.2);
+      const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = ir.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+      }
+      room = ctx.createConvolver();
+      room.buffer = ir;
+      const back = ctx.createGain();
+      back.gain.value = 0.55;
+      room.connect(back).connect(out);
     }
     if (ctx.state === 'suspended') ctx.resume();
     out.gain.value = level * 0.5;
     return true;
   };
   // One note: starts at f, may glide to `to`, fades out over dur seconds.
-  const note = (f, dur, { to, type = 'triangle', gain = 0.5, at = 0, lp, lpTo } = {}) => {
+  // Where a sound goes: left or right (pan -1..1) and how much of it into the room (wet 0..1).
+  const route = (node, pan, wet) => {
+    let end = node;
+    if (pan) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = pan;
+      end = node.connect(p);
+    }
+    end.connect(out);
+    if (wet) {
+      const w = ctx.createGain();
+      w.gain.value = wet;
+      end.connect(w).connect(room);
+    }
+  };
+  const note = (f, dur, { to, type = 'triangle', gain = 0.5, at = 0, lp, lpTo, pan = 0, wet = 0, attack = 0.006 } = {}) => {
     const t = ctx.currentTime + at;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -24,7 +56,7 @@ const Sound = (() => {
     o.frequency.setValueAtTime(f, t);
     if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(gain, t + 0.006);
+    g.gain.linearRampToValueAtTime(gain, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     if (lp) {
       // a filter that closes as the note dies: plucked strings and soft bass
@@ -32,13 +64,36 @@ const Sound = (() => {
       fl.type = 'lowpass';
       fl.frequency.setValueAtTime(lp, t);
       if (lpTo) fl.frequency.exponentialRampToValueAtTime(lpTo, t + dur);
-      o.connect(fl).connect(g).connect(out);
-    } else o.connect(g).connect(out);
+      o.connect(fl).connect(g);
+    } else o.connect(g);
+    route(g, pan, wet);
     o.start(t);
     o.stop(t + dur + 0.02);
   };
+  // A bell: one sine wobbled by another at a non-whole ratio; the wobble dies faster than the note.
+  const fm = (f, dur, { ratio = 3.5, depth = 2, gain = 0.3, pan = 0, wet = 0 } = {}) => {
+    const t = ctx.currentTime;
+    const c = ctx.createOscillator();
+    const m = ctx.createOscillator();
+    const mg = ctx.createGain();
+    const g = ctx.createGain();
+    c.frequency.value = f;
+    m.frequency.value = f * ratio;
+    mg.gain.setValueAtTime(f * depth, t);
+    mg.gain.exponentialRampToValueAtTime(f * 0.01, t + dur * 0.6);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    m.connect(mg).connect(c.frequency);
+    c.connect(g);
+    route(g, pan, wet);
+    c.start(t);
+    m.start(t);
+    c.stop(t + dur + 0.05);
+    m.stop(t + dur + 0.05);
+  };
   // A burst of noise through a filter: knocks, ticks and the whoosh of sent mail.
-  const noise = (dur, { f = 800, to, q = 2, gain = 0.5, at = 0, kind = 'bandpass' } = {}) => {
+  const noise = (dur, { f = 800, to, q = 2, gain = 0.5, at = 0, kind = 'bandpass', pan = 0, wet = 0 } = {}) => {
     const t = ctx.currentTime + at;
     const n = Math.ceil(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, n, ctx.sampleRate);
@@ -54,7 +109,8 @@ const Sound = (() => {
     const g = ctx.createGain();
     g.gain.setValueAtTime(gain, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(fl).connect(g).connect(out);
+    src.connect(fl).connect(g);
+    route(g, pan, wet);
     src.start(t);
   };
   // A pentatonic scale, so any two notes that meet sound fine together.
@@ -97,13 +153,13 @@ const Sound = (() => {
     // The loop pad on home: five notes of the scale (row 0 is the highest) and a knock on the bottom row.
     pad: (row) => (row >= 5 ? (noise(0.05, { f: 420, q: 4, gain: 0.7 }), note(120, 0.1, { type: 'sine', to: 70, gain: 0.6 })) : (note(pitch(4 - row) , 0.3, { gain: 0.32 }), note(pitch(4 - row) * 2, 0.18, { type: 'sine', gain: 0.08 }))),
     // Loop pad instruments. f is the note's pitch; the drums ignore it.
-    bell: (f) => (note(f, 1.1, { type: 'sine', gain: 0.3 }), note(f * 2.76, 0.45, { type: 'sine', gain: 0.07 }), note(f * 5.4, 0.2, { type: 'sine', gain: 0.03 })),
-    keys: (f) => (note(f, 0.5, { gain: 0.24 }), note(f * 1.004, 0.5, { gain: 0.16 }), note(f * 2, 0.18, { type: 'sine', gain: 0.05 })),
-    pluck: (f) => note(f, 0.4, { type: 'sawtooth', gain: 0.22, lp: 5000, lpTo: f * 1.2 }),
-    bass: (f) => (note(f, 0.42, { type: 'sine', gain: 0.55 }), note(f, 0.28, { type: 'square', gain: 0.07, lp: 700, lpTo: 150 })),
-    clap: () => [0, 0.011, 0.022].forEach((at) => noise(0.02, { f: 1400, q: 1.4, gain: 0.5, at })) || noise(0.16, { f: 1300, q: 1.2, gain: 0.35, at: 0.033 }),
-    hat: () => noise(0.05, { f: 7500, q: 0.7, gain: 0.32, kind: 'highpass' }),
-    kick: () => (note(150, 0.3, { type: 'sine', to: 42, gain: 0.95 }), noise(0.012, { f: 2000, q: 1, gain: 0.3 })),
+    bell: (f) => (fm(f, 1.4, { ratio: 3.51, depth: 1.6, gain: 0.22, pan: 0.3, wet: 0.45 }), note(f * 2, 0.5, { type: 'sine', gain: 0.04, pan: 0.3, wet: 0.3 })),
+    keys: (f) => (note(f, 0.7, { gain: 0.2, lp: 3200, lpTo: f * 2, wet: 0.25, pan: -0.1 }), note(f * 1.005, 0.7, { gain: 0.13, lp: 2600, lpTo: f * 2, wet: 0.25, pan: 0.1 }), note(f * 2, 0.2, { type: 'sine', gain: 0.04, wet: 0.2 })),
+    pluck: (f) => (note(f, 0.45, { type: 'sawtooth', gain: 0.17, lp: 4200, lpTo: f * 1.1, pan: -0.35, wet: 0.3 }), note(f * 0.998, 0.45, { type: 'square', gain: 0.05, lp: 2400, lpTo: f, pan: -0.35, wet: 0.2 })),
+    bass: (f) => (note(f, 0.45, { type: 'sine', gain: 0.55 }), note(f * 2, 0.3, { type: 'sine', gain: 0.16 }), note(f, 0.3, { type: 'square', gain: 0.06, lp: 900, lpTo: 140 })),
+    clap: () => [0, 0.011, 0.022].forEach((at) => noise(0.02, { f: 1400, q: 1.4, gain: 0.45, at, wet: 0.35 })) || noise(0.16, { f: 1300, q: 1.2, gain: 0.32, at: 0.033, wet: 0.4 }),
+    hat: () => noise(0.05, { f: 7500, q: 0.7, gain: 0.26, kind: 'highpass', pan: 0.25 }),
+    kick: () => (note(150, 0.32, { type: 'sine', to: 42, gain: 0.95 }), noise(0.012, { f: 2000, q: 1, gain: 0.28 })),
     nope: () => (note(196, 0.09, { type: 'square', gain: 0.15 }), note(165, 0.14, { type: 'square', gain: 0.15, at: 0.1 })),
   };
   return {
