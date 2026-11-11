@@ -254,7 +254,7 @@ function popupRules(wc) {
   wc.setWindowOpenHandler(popupHandler(() => order.length));
 }
 function popupHandler(at) {
-  return ({ url: target, disposition }) => {
+  return ({ url: target, disposition, referrer, postBody }) => {
     if (!isWeb(target) && target !== 'about:blank') return { action: 'deny' };
     if (disposition === 'new-window' || target === 'about:blank') {
       return {
@@ -265,7 +265,15 @@ function popupHandler(at) {
         },
       };
     }
-    createTab(target, { at: at() });
+    // The new tab asks for the page the way the link did: from the page it was on, and with what a form sent
+    // along (a site that hands over a file after a form post gets its form, not a bare address).
+    const load = {};
+    if (referrer && isWeb(referrer.url)) load.httpReferrer = referrer;
+    if (postBody && postBody.data) {
+      load.postData = postBody.data;
+      load.extraHeaders = 'content-type: ' + postBody.contentType + (postBody.boundary ? '; boundary=' + postBody.boundary : '');
+    }
+    createTab(target, { at: at(), load });
     return { action: 'deny' };
   };
 }
@@ -1057,7 +1065,7 @@ function tidyGroups() {
   for (const t of tabs.values()) if (t.group && count[t.group] < 2) t.group = 0;
 }
 
-function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0 } = {}) {
+function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load } = {}) {
   const id = nextId++;
   const view = new WebContentsView({
     webPreferences: { ...(here.private ? { session: here.ses } : {}), preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
@@ -1172,7 +1180,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (d.level === 'error' || d.level === 3) troubleNote(`console ${String(d.message).slice(0, 300).replace(/s+/g, ' ')} on ${hostOf(wc.getURL())}`);
   });
 
-  if (url && !t.lazy && !app) wc.loadURL(url).catch(() => {});
+  if (url && !t.lazy && !app) wc.loadURL(url, load || {}).catch(() => {});
   if (activate) activate_(id);
   else push();
   return id;
@@ -2265,6 +2273,12 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=formfile: sends the first form of the page given by --open (one that posts into a new tab) and prints
+    // what was downloaded and how many tabs are left.
+    if (act === 'formfile') {
+      setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript('document.forms[0].submit()', true), 4000);
+      setTimeout(() => console.log('formfile:', JSON.stringify(dls.map((d) => [d.name, d.state, d.got])), 'tabs', order.length), 7500);
+    }
     // --do=newtab: a new tab, then it is closed; prints the tabs and which one you are on at each step.
     if (act === 'newtab') {
       const say = (what) => console.log('newtab:', what, JSON.stringify(order.map((id) => hostOf(tabs.get(id).url) || 'NEW')), 'on', hostOf((tabs.get(activeId) || {}).url || '') || 'NEW');
