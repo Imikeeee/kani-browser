@@ -100,11 +100,11 @@ asks for something new. Order inside a section = build order.
 
 ## Windows (asked 11-11, not started: main.js assumes one window)
 
-- [ ] More than one Kani window (Ctrl+N), each with its own tabs, tiles and panels.
-- [ ] Drag a tab off the strip and out of the window: it becomes its own window where you let go (second monitor).
+- [x] More than one Kani window (Ctrl+N), each with its own tabs, tiles and panels.
+- [x] Drag a tab off the strip and out of the window: it becomes its own window where you let go (second monitor).
       Drag it back onto another window's strip to join it.
 - [ ] Pop a panel (Mail, Bookmarks, History, Downloads) out into its own small window, and drop it back to dock.
-- [ ] Windows and their tabs restore on restart, each on the monitor it was on.
+- [x] Windows and their tabs restore on restart, each on the monitor it was on.
 
 ## Panels that attach like lanes
 
