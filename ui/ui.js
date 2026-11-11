@@ -1800,6 +1800,7 @@ function buildMail(root) {
   const field = (label, props) => h('label', { class: 'field' }, h('span', null, label), h(props.rows ? 'textarea' : 'input', { spellcheck: 'false', autocomplete: 'off', ...props }));
 
   const drawFlip = () => {
+    drawCats();
     const tab = (id, label, n) => h('button', { class: 'opt' + (cur === id ? ' sel' : ''), onclick: () => ((cur = id), drawFlip(), drawList()) }, label, n > 0 && h('i', null, String(n)));
     const unread = (id) => msgs.filter((m) => !m.seen && (id === 'all' || m.acct === id)).length;
     flip.replaceChildren(
@@ -1850,10 +1851,100 @@ function buildMail(root) {
     flip.querySelector('.swatches')?.remove();
     b.after(row);
   };
-  // What the list shows: the inbox, or what a search found.
+  // What the list shows: the inbox, another folder or label, or what a search found.
   let found = null;
-  const shownList = () => (found || msgs).filter((m) => cur === 'all' || m.acct === cur);
+  let boxes = {}; // each account's folders and labels, as its provider has them
+  let place = null; // null is the inbox; else { name, use } (that kind of folder in every account) or { name, acct, path }
+  let cat = 'primary';
+  const CAT = { primary: 'Primary', promotions: 'Promotions', social: 'Social', updates: 'Updates', forums: 'Forums' };
+  const USES = [['\\Inbox', 'Inbox'], ['\\Flagged', 'Starred'], ['\\Sent', 'Sent'], ['\\Drafts', 'Drafts'], ['\\All', 'All mail'], ['\\Archive', 'Archive'], ['\\Junk', 'Spam'], ['\\Trash', 'Trash']];
+  const ofAcct = () => (found || msgs).filter((m) => cur === 'all' || m.acct === cur);
+  // Gmail sorts its inbox into Primary, Promotions and so on; the list follows it when any of this mail is sorted.
+  const sorted = () => !place && !found && ofAcct().some((m) => m.cat);
+  const shownList = () => (sorted() ? ofAcct().filter((m) => (m.cat || 'primary') === cat) : ofAcct());
+  const cats = h('div', { class: 'mcats' });
+  const go = (p) => {
+    place = p;
+    found = null;
+    open = null;
+    if (p && p.acct) cur = p.acct;
+    msgs = [];
+    drawList();
+    load();
+  };
+  const pickPlace = () => {
+    const mine = cur === 'all' ? accts : accts.filter((a) => a.id === cur);
+    const labels = (a) => (boxes[a.id] || []).filter((b) => !b.use).map((b) => [b.path, () => go({ name: b.path, acct: a.id, path: b.path })]);
+    const withLabels = mine.filter((a) => labels(a).length);
+    menu([
+      ...USES.filter(([u]) => u === '\\Inbox' || mine.some((a) => (boxes[a.id] || []).some((b) => b.use === u))).map(([u, n]) => [n, () => go(u === '\\Inbox' ? null : { name: n, use: u })]),
+      withLabels.length > 0 && '-',
+      ...(withLabels.length === 1 ? labels(withLabels[0]) : withLabels.map((a) => [show(a), labels(a)])),
+    ]);
+  };
+  const drawCats = () => {
+    const on = sorted();
+    const all = ofAcct();
+    const list = on ? Object.keys(CAT).filter((k) => k === 'primary' || all.some((m) => m.cat === k)) : [];
+    if (!list.includes(cat)) cat = 'primary';
+    cats.replaceChildren(
+      h('button', { class: 'where', title: 'Another folder or label', onclick: pickPlace }, found ? 'Found' : place ? place.name : 'Inbox'),
+      ...list.map((k) => {
+        const n = all.filter((m) => !m.seen && (m.cat || 'primary') === k).length;
+        return h('button', { class: k === cat ? 'sel' : '', onclick: () => ((cat = k), drawCats(), drawList()) }, CAT[k], n > 0 && h('i', null, String(n)));
+      }),
+    );
+  };
+  const starIcon = () => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 16 16');
+    s.setAttribute('class', 'star');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', 'M8 1.6l1.9 4.1 4.5.5-3.3 3.1.9 4.4L8 11.5l-4 2.2.9-4.4-3.3-3.1 4.5-.5z');
+    s.append(p);
+    return s;
+  };
+  // Read or unread, starred or not: shown at once, then told to the provider.
+  const flag = async (m, what, on) => {
+    const key = what === 'star' ? 'star' : 'seen';
+    m[key] = on;
+    drawFlip();
+    drawList();
+    const r = (await mail({ do: 'flag', acct: m.acct, uid: m.uid, box: m.box, what, on })) || { error: 'Could not mark it.' };
+    if (!r.error) return;
+    m[key] = !on;
+    drawFlip();
+    drawList();
+    status.textContent = r.error;
+  };
+  // Gmail: a label goes on or comes off, with a moment to take it back.
+  const relabel = async (m, name, on, quiet) => {
+    const had = m.labels || [];
+    m.labels = on ? [...had, name] : had.filter((l) => l !== name);
+    drawList();
+    const r = (await mail({ do: 'label', acct: m.acct, uid: m.uid, box: m.box, label: name, remove: !on })) || { error: 'Could not label it.' };
+    if (r.error) {
+      m.labels = had;
+      drawList();
+      return (status.textContent = r.error);
+    }
+    if (quiet) return (status.textContent = '');
+    status.replaceChildren((on ? 'Labelled ' : 'Took off ') + name + '. ', h('a', { onclick: () => relabel(m, name, !on, true) }, 'Undo'));
+  };
+  // "Move to" and "Label" for a message: the folders and labels of its own account.
+  const placesFor = (m) => {
+    const a = accts.find((x) => x.id === m.acct);
+    const all = boxes[m.acct] || [];
+    const named = (b) => (USES.find(([u]) => u === b.use) || [0, b.path])[1];
+    const to = all.filter((b) => b.path !== m.box && !['\\All', '\\Drafts', '\\Sent', '\\Flagged'].includes(b.use));
+    const labels = a && a.kind === 'gmail' ? all.filter((b) => !b.use) : [];
+    return [
+      ['Move to', to.map((b) => [named(b), () => move(m, '', b.path, named(b))])],
+      labels.length > 0 && ['Label', labels.map((b) => [((m.labels || []).includes(b.path) ? '\u2713 ' : '') + b.path, () => relabel(m, b.path, !(m.labels || []).includes(b.path))])],
+    ];
+  };
   const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+  const tags = (m) => [m.to || (cur === 'all' && accts.length > 1 ? nameOf(m.acct) : ''), ...(m.labels || []).filter((l) => !place || l !== place.path)].filter(Boolean).join(', ');
   const drawList = () => {
     const shown = shownList();
     list.replaceChildren(
@@ -1861,17 +1952,21 @@ function buildMail(root) {
         const row = h(
           'div',
           { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), style: accts.find((a) => a.id === m.acct)?.color ? `--acct:${accts.find((a) => a.id === m.acct).color}` : null, onclick: () => read(m) },
-          h('div', { class: 'top' }, h('b', null, m.from), m.clip && clipIcon(), h('time', { title: new Date(m.date).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, when(m.date))),
-          // who it came to: always when it is one of your other addresses, and the account when All mixes several
-          h('div', { class: 'sub' }, h('span', null, m.subject), (m.to || (cur === 'all' && accts.length > 1)) && h('i', { title: 'Came to ' + (m.to || nameOf(m.acct)) }, m.to || nameOf(m.acct))),
+          h('div', { class: 'top' }, h('b', null, m.from), m.star && starIcon(), m.clip && clipIcon(), h('time', { title: new Date(m.date).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, when(m.date))),
+          // who it came to (always when it is one of your other addresses, the account when All mixes several), then its labels
+          h('div', { class: 'sub' }, h('span', null, m.subject), tags(m) && h('i', { title: tags(m) }, tags(m))),
           m.preview && h('div', { class: 'pre' }, m.preview),
         );
         onMenu(row, () => [
           ['Open', () => read(m)],
           ['Reply', () => write({ from: m.acct, to: m.addr, subject: /^re:/i.test(m.subject) ? m.subject : 'Re: ' + m.subject })],
           '-',
+          ['Mark as ' + (m.seen ? 'unread' : 'read'), () => flag(m, 'seen', !m.seen)],
+          [m.star ? 'Take the star off' : 'Star', () => flag(m, 'star', !m.star)],
+          '-',
           ['Archive', () => move(m, 'archive')],
           ['Delete', () => move(m, 'trash')],
+          ...placesFor(m),
           '-',
           ['Copy sender address', () => api.invoke('marks:edit', { do: 'copy', url: m.addr })],
         ]);
@@ -1892,8 +1987,11 @@ function buildMail(root) {
       return addForm();
     }
     status.textContent = 'Checking mail.';
-    const r = (await mail({ do: 'inbox' })) || { messages: [], errors: ['Could not check mail.'] };
+    const at = place;
+    const r = (await mail({ do: 'inbox', ...(place ? { use: place.use, acct: place.acct, path: place.path } : {}) })) || { messages: [], errors: ['Could not check mail.'] };
+    if (at !== place) return;
     msgs = r.messages;
+    if (r.folders) boxes = { ...boxes, ...r.folders };
     loadPeople();
     status.textContent = r.errors.length ? r.errors.join(' ') : `${msgs.length} messages across ${accts.length} ${accts.length === 1 ? 'account' : 'accounts'}.`;
     drawFlip();
@@ -1903,7 +2001,7 @@ function buildMail(root) {
 
   // Archive or delete: gone from the list at once, with a moment to take it back.
   let undoT = 0;
-  const move = async (m, where) => {
+  const move = async (m, where, to, name) => {
     const all = found || msgs;
     const at = all.indexOf(m);
     if (at < 0) return;
@@ -1912,12 +2010,12 @@ function buildMail(root) {
       open = null;
       openDo = {};
       pane.classList.remove('reading');
-      pane.replaceChildren(h('p', { class: 'none' }, where === 'trash' ? 'Deleted.' : 'Archived.'));
+      pane.replaceChildren(h('p', { class: 'none' }, to ? 'Moved to ' + name + '.' : where === 'trash' ? 'Deleted.' : 'Archived.'));
     }
     drawFlip();
     drawList();
     Sound.play('drop');
-    const r = (await mail({ do: 'move', acct: m.acct, uid: m.uid, box: m.box, where })) || { error: 'Could not move it.' };
+    const r = (await mail({ do: 'move', acct: m.acct, uid: m.uid, box: m.box, where, to })) || { error: 'Could not move it.' };
     if (r.error) {
       all.splice(Math.min(at, all.length), 0, m);
       drawFlip();
@@ -1935,7 +2033,7 @@ function buildMail(root) {
       drawList();
       status.textContent = 'Back where it was.';
     } }, 'Undo');
-    status.replaceChildren(where === 'trash' ? 'Deleted. ' : 'Archived. ', undo);
+    status.replaceChildren(to ? 'Moved to ' + name + '. ' : where === 'trash' ? 'Deleted. ' : 'Archived. ', undo);
     clearTimeout(undoT);
     undoT = setTimeout(() => status.contains(undo) && (status.textContent = ''), 9000);
   };
@@ -2023,6 +2121,9 @@ function buildMail(root) {
       h('button', { class: 'opt', title: 'Forward, with its files (F)', onclick: openDo.f }, 'Forward'),
       h('button', { class: 'opt', title: 'Archive: out of the inbox, kept (E)', onclick: () => move(m, 'archive') }, 'Archive'),
       h('button', { class: 'opt', title: 'Delete (Delete)', onclick: () => move(m, 'trash') }, 'Delete'),
+      h('button', { class: 'opt', title: 'Move it to a folder, or put a label on it', onclick: () => menu(placesFor(m)) }, placesFor(m)[1] ? 'Move or label' : 'Move'),
+      h('button', { class: 'opt', title: 'Star it, or take the star off (S)', onclick: (e) => (flag(m, 'star', !m.star), (e.currentTarget.textContent = m.star ? 'Starred' : 'Star')) }, m.star ? 'Starred' : 'Star'),
+      h('button', { class: 'opt', title: 'Mark as unread (U)', onclick: () => flag(m, 'seen', false) }, 'Unread'),
     );
     let body;
     if (r.page) {
@@ -2062,6 +2163,7 @@ function buildMail(root) {
     status.textContent = 'Searching.';
     const r = (await mail({ do: 'search', q: find.value })) || { messages: [], errors: ['Could not search.'] };
     found = r.messages;
+    for (const a of accts) for (const m of found) if (m.acct === a.id && !boxes[a.id]) boxes[a.id] = [];
     status.textContent = r.errors.length ? r.errors.join(' ') : found.length + (found.length === 1 ? ' message found.' : ' messages found.') + ' Esc for the inbox.';
     drawFlip();
     drawList();
@@ -2079,6 +2181,8 @@ function buildMail(root) {
       if (n) read(n);
     } else if (k === 'e' && open) move(open, 'archive');
     else if ((k === '#' || k === 'Delete') && open) move(open, 'trash');
+    else if (k === 'u' && open) flag(open, 'seen', false);
+    else if (k === 's' && open) flag(open, 'star', !open.star);
     else if (k === 'c') write();
     else if (k === '/') find.focus();
     else if (open && openDo[k]) openDo[k]();
@@ -2169,6 +2273,12 @@ function buildMail(root) {
       b.onclick = () => {
         if (c === 'link') {
           const sel = window.getSelection();
+          const a = inLink();
+          if (a) {
+            sel.selectAllChildren(a);
+            cmd('unlink');
+            return sel.collapseToEnd();
+          }
           saved = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
           linkBox.hidden = false;
           linkBox.value = '';
@@ -2184,9 +2294,22 @@ function buildMail(root) {
       bar.append(b);
     }
     bar.append(linkBox);
+    // the link the caret is in, if any
+    const inLink = () => {
+      const n = window.getSelection().anchorNode;
+      const a = n && (n.nodeType === 1 ? n : n.parentElement).closest('a');
+      return a && ed.contains(a) ? a : null;
+    };
     const paintBar = () => {
       for (const [c, b] of btns) {
         let on = false;
+        if (c === 'link') {
+          const a = inLink();
+          b.textContent = a ? 'Unlink' : 'Link';
+          b.title = a ? 'Take the link off: ' + a.href : 'Link (Ctrl+K)';
+          b.classList.toggle('on', !!a);
+          continue;
+        }
         try {
           on = c.startsWith('formatBlock:') ? document.queryCommandValue('formatBlock') === c.split(':')[1] : c !== 'link' && c !== 'removeFormat' && document.queryCommandState(c);
         } catch {}
@@ -2344,7 +2467,7 @@ function buildMail(root) {
 
   root.replaceChildren(
     h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', title: 'Fetch new mail', onclick: () => load() }, 'Refresh'), h('button', { class: 'opt sel', title: 'New message', onclick: () => write() }, 'Compose')),
-    h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, find, list), pane),
+    h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, cats, find, list), pane),
   );
   load();
 }

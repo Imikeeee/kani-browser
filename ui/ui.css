@@ -285,6 +285,15 @@ button.feat:hover { background: var(--a2); }
 .mrow.new time { color: var(--b); }
 .mrow.sel { background: var(--c); color: var(--a); }
 .mrow.sel .top b, .mrow.sel .sub span, .mrow.sel time { color: var(--a); }
+.mrow .star { flex: none; align-self: center; width: 13px; height: 13px; fill: currentColor; }
+/* Where you are (Inbox, Sent, a label) and, on Gmail, the tabs its inbox is sorted into. Words, not buttons. */
+.mcats { flex: none; display: flex; align-items: baseline; gap: 18px; padding: 0 16px 12px 28px; white-space: nowrap; overflow: hidden; }
+.mcats button { padding: 2px 0 3px; color: var(--b2); border-bottom: 2px solid transparent; }
+.mcats button:hover { color: var(--b); }
+.mcats button.sel { color: var(--b); border-bottom-color: var(--c); }
+.mcats button i { margin-left: 6px; font-style: normal; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mcats .where { margin-right: 8px; font-weight: 700; color: var(--b); }
+.mcats .where::after { content: ''; display: inline-block; margin-left: 7px; border: 4px solid transparent; border-top-color: var(--b2); border-bottom: 0; vertical-align: middle; }
 /* To, Cc, Bcc: the people picked sit in the field, the ones offered hang under it. */
 .field.ppl { position: relative; }
 .rcpt { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 41px; padding: 6px 8px; border-radius: 8px; background: var(--a2); cursor: text; }

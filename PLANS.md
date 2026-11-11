@@ -49,6 +49,10 @@ asks for something new. Order inside a section = build order.
       arrows, Enter or Tab takes one; each person is a piece you can take off). Kept in `mail-contacts.json`.
 - [x] List rows: sender and time, subject and the address it came to, a line of first words, paperclip; unread
       set heavier. Times today, weekday this week, date before that.
+- [x] Star and unread (row menu, buttons, S and U), kept at the provider. Compose: Link turns into Unlink in a link.
+- [x] First version, unseen on real Gmail: categories as tabs, Inbox menu (Starred, Sent, Drafts, All mail, Spam, Trash,
+      his labels), labels on rows, Move to and Label with Undo. Categories can only be read: Gmail gives IMAP no way
+      to move a message between tabs (that needs the Gmail API and a Google sign-in).
 - [ ] Gmail categories (Primary, Promotions, Social, Updates, Forums) as tabs above the list, and labels both
       ways: "Move to / Label" on a message changes Gmail, a refresh brings Gmail's changes back. Other providers:
       plain folders.

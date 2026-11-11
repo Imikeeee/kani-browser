@@ -42,27 +42,40 @@ function imap(a, pass) {
   return c;
 }
 
-// The folders a provider marks as special (\\Trash, \\Archive, \\All, \\Sent), found once per account.
-const special = new Map();
-async function folderOf(c, a, use) {
-  let m = special.get(a.id);
-  if (!m) {
-    m = {};
-    for (const b of await c.list()) if (b.specialUse) m[b.specialUse] = b.path;
-    special.set(a.id, m);
+// An account's folders, as the provider has them. On Gmail every label of yours is a folder here too.
+// `use` is what the provider says a folder is for (\\Sent, \\Trash, \\All, \\Drafts, \\Junk, \\Archive).
+const folders = new Map();
+async function foldersOf(c, a) {
+  let f = folders.get(a.id);
+  if (!f) {
+    f = (await c.list())
+      .filter((b) => b.path && !(b.flags && b.flags.has('\\Noselect')))
+      .map((b) => ({ path: text(b.path, 200), use: b.path.toUpperCase() === 'INBOX' ? '\\Inbox' : text(b.specialUse, 20) }))
+      .slice(0, 300);
+    folders.set(a.id, f);
   }
-  if (use === 'trash') return m['\\Trash'] || null;
-  if (use === 'all') return m['\\All'] || null;
+  return f;
+}
+async function folderOf(c, a, use) {
+  const f = await foldersOf(c, a);
+  const by = (u) => (f.find((b) => b.use.toLowerCase() === '\\' + u) || {}).path || null;
   // Gmail has no Archive folder: taking a message out of the inbox leaves it in All Mail.
-  return m['\\Archive'] || m['\\All'] || null;
+  if (use === 'archive') return by('archive') || by('all');
+  return by(use);
 }
 
 const withInbox = (a, fn, pass) => withBox(a, 'INBOX', fn, pass);
-async function withBox(a, box, fn, pass) {
+// box: a folder's path, or a use ("\\Sent"). `or` is what to answer when the account has no folder for that use;
+// without it the inbox is opened instead.
+async function withBox(a, box, fn, pass, or) {
   const c = imap(a, pass);
   await within(c.connect(), 20000, 'Connecting');
   try {
-    if (box && box[0] === '\\') box = (await folderOf(c, a, box.slice(1).toLowerCase())) || 'INBOX';
+    if (box && box[0] === '\\') {
+      const found = await folderOf(c, a, box.slice(1).toLowerCase());
+      if (!found && or !== undefined) return or;
+      box = found || 'INBOX';
+    }
     const lock = await c.getMailboxLock(box || 'INBOX');
     try {
       return await fn(c);
@@ -228,20 +241,31 @@ async function addPreviews(c, a, rows) {
   while (previews.size > 3000) previews.delete(previews.keys().next().value);
 }
 
-const rowOf = (a, m, box) => {
+const utf7 = (s) => {
+  try {
+    return /&[^-]/.test(s) ? require('iconv-lite').decode(Buffer.from(s, 'latin1'), 'utf-7-imap') : s;
+  } catch {
+    return s;
+  }
+};
+// out: the folder holds mail you wrote (Sent, Drafts), so the row names who it went to
+const rowOf = (a, m, box, out) => {
   const env = m.envelope || {};
-  const f = (env.from || [])[0] || {};
-  meet([f], false, env.date);
+  const f = (out && (env.to || [])[0]) || (env.from || [])[0] || {};
+  if (!out) meet([f], false, env.date);
   const got = [...(env.to || []), ...(env.cc || [])].map((x) => String((x && x.address) || '').toLowerCase());
   return {
     acct: a.id,
     uid: m.uid,
     box,
-    from: text(f.name || f.address, 120),
+    from: (out ? 'To ' : '') + text(f.name || f.address, 120),
+    // Gmail: your own labels on it (its system ones, \\Inbox and the like, are left out)
+    labels: m.labels ? [...m.labels].filter((l) => l && l[0] !== '\\').map((l) => text(utf7(String(l)), 200)).slice(0, 20) : [],
     addr: text(f.address, 200),
     subject: text(env.subject, 300) || '(no subject)',
     date: +new Date(env.date || 0) || 0,
     seen: m.flags ? m.flags.has('\\Seen') : true,
+    star: !!(m.flags && m.flags.has('\\Flagged')),
     clip: !!(m.bodyStructure && hasFile(m.bodyStructure)),
     // which of your own addresses it came to, when that is not the account's main one
     to: ((a.aliases || []).find((y) => got.includes(y.email)) || {}).email || '',
@@ -251,38 +275,103 @@ const rowOf = (a, m, box) => {
 // true when a message carries a file (so the list can show a paperclip without opening it)
 const hasFile = (n) => !!n && ((n.disposition === 'attachment' && true) || (Array.isArray(n.childNodes) && n.childNodes.some(hasFile)));
 
-async function inboxOf(a, limit) {
+// Gmail sorts the inbox into these; a message in none of them is Primary.
+const CATS = ['social', 'promotions', 'updates', 'forums'];
+async function inboxOf(a, limit, box) {
+  folders.delete(a.id); // a refresh also picks up labels and folders made elsewhere
   return within(
-    withInbox(a, async (c) => {
+    withBox(a, box || 'INBOX', async (c) => {
       const total = c.mailbox.exists;
+      const path = c.mailbox.path;
+      const gmail = c.capabilities.has('X-GM-EXT-1');
+      const use = ((await foldersOf(c, a)).find((b) => b.path === path) || {}).use || '';
       const out = [];
       const rows = [];
       if (!total) return out;
-      for await (const m of c.fetch(`${Math.max(1, total - limit + 1)}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true })) {
-        const row = rowOf(a, m, 'INBOX');
+      for await (const m of c.fetch(`${Math.max(1, total - limit + 1)}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true, ...(gmail ? { labels: true } : {}) })) {
+        const row = rowOf(a, m, path, use === '\\Sent' || use === '\\Drafts');
         out.push(row);
         rows.push({ row, node: m.bodyStructure });
       }
+      if (gmail && use === '\\Inbox' && out.length) {
+        const low = Math.min(...out.map((r) => r.uid));
+        for (const r of out) r.cat = 'primary';
+        for (const k of CATS) {
+          try {
+            const hit = new Set((await c.search({ gmraw: 'category:' + k, uid: low + ':*' }, { uid: true })) || []);
+            for (const r of out) if (hit.has(r.uid)) r.cat = k;
+          } catch {}
+        }
+      }
       await addPreviews(c, a, rows);
       return out;
-    }),
+    }, undefined, []),
     45000,
     'Reading ' + a.email,
   );
 }
 
-async function inbox() {
-  const list = load();
+// The inbox of every account; or, with op.use, that kind of folder in every account ("\\Sent"); or, with
+// op.acct and op.path, one folder or label of one account.
+async function inbox(op) {
+  const one = op.acct && op.path ? load().find((a) => a.id === op.acct) : null;
+  const list = one ? [one] : load();
+  const box = one ? text(op.path, 200) : /^\\[A-Za-z]{2,12}$/.test(op.use || '') ? op.use : 'INBOX';
   const errors = [];
   const sets = await Promise.all(
     list.map((a) =>
-      inboxOf(a, 40).catch((e) => {
+      inboxOf(a, 40, box).catch((e) => {
         errors.push(a.email + ': ' + why(e));
         return [];
       }),
     ),
   );
-  return { messages: sets.flat().sort((x, y) => y.date - x.date), errors };
+  const f = {};
+  for (const a of load()) if (folders.has(a.id)) f[a.id] = folders.get(a.id);
+  return { messages: sets.flat().sort((x, y) => y.date - x.date), errors, folders: f };
+}
+
+// Read or unread, starred or not. The provider keeps it, so the phone shows the same.
+async function flag(op) {
+  const a = load().find((x) => x.id === op.acct);
+  const uid = String(parseInt(op.uid, 10));
+  if (!a || uid === 'NaN') return { error: 'That message is gone.' };
+  const f = op.what === 'star' ? '\\Flagged' : '\\Seen';
+  try {
+    await within(withBox(a, text(op.box, 200) || 'INBOX', (c) => (op.on ? c.messageFlagsAdd(uid, [f], { uid: true }) : c.messageFlagsRemove(uid, [f], { uid: true }))), 30000, 'Marking the message');
+    return { ok: true };
+  } catch (e) {
+    return { error: why(e) };
+  }
+}
+
+// Gmail: put one of your labels on a message, or take it off. Gmail itself changes, so the phone shows it too.
+async function label(op) {
+  const a = load().find((x) => x.id === op.acct);
+  const uid = String(parseInt(op.uid, 10));
+  const name = text(op.label, 200);
+  if (!a || uid === 'NaN' || !name) return { error: 'That message is gone.' };
+  try {
+    return await within(
+      withBox(a, text(op.box, 200) || 'INBOX', async (c) => {
+        if (!c.capabilities.has('X-GM-EXT-1')) return { error: 'Only Gmail has labels. Move it to a folder instead.' };
+        if (!(await foldersOf(c, a)).some((b) => b.path === name && !b.use)) return { error: 'There is no label called ' + name + '.' };
+        if (!op.remove) {
+          // on Gmail, copying a message into a label's folder is how it gets that label
+          await c.messageCopy(uid, name, { uid: true });
+          return { ok: true };
+        }
+        const enc = /[&\u0080-\uffff]/.test(name) ? require('iconv-lite').encode(name, 'utf-7-imap').toString() : name;
+        const r = await c.exec('UID STORE', [{ type: 'SEQUENCE', value: uid }, { type: 'ATOM', value: '-X-GM-LABELS' }, [{ type: 'STRING', value: enc }]]);
+        r.next();
+        return { ok: true };
+      }),
+      30000,
+      'Labelling the message',
+    );
+  } catch (e) {
+    return { error: why(e) };
+  }
 }
 
 // The last few messages opened, kept in memory so their files can be shown, played, saved or forwarded
@@ -537,7 +626,9 @@ module.exports = function mail(op) {
   if (!op || typeof op !== 'object') return null;
   if (op.do === 'accounts') return load().map(pub);
   if (op.do === 'add') return add(op);
-  if (op.do === 'inbox') return inbox();
+  if (op.do === 'inbox') return inbox(op);
+  if (op.do === 'label') return label(op);
+  if (op.do === 'flag') return flag(op);
   if (op.do === 'read') return read(op);
   if (op.do === 'send') return send(op);
   if (op.do === 'file') return fileOp(op);
