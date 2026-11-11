@@ -58,6 +58,7 @@ const closed = [];
 let dls = [];
 const dlLive = new Map();
 let saved = {}; // state.json as it was at start-up
+let setupSes = null; // gives a session Kani's rules (permissions, downloads); set once the app is ready
 
 /* ---------- windows ---------- */
 
@@ -148,7 +149,7 @@ const winState = () => ({
 });
 // The first window keeps the old shape of the file; any others go in `more`.
 const stateNow = () => {
-  const all = each(winState);
+  const all = each((w) => (w.private ? null : winState())).filter(Boolean);
   return { settings, ...(all[0] || {}), more: all.slice(1) };
 };
 const saveState = () => !quitting && saveSoon('state.json', stateNow);
@@ -507,6 +508,7 @@ function uiMenu(items) {
 /* ---------- history and suggestions ---------- */
 
 function visit(url, title) {
+  if (here && here.private) return;
   if (!isWeb(url)) return;
   const v = history.get(url) || { url, title: '', n: 0, t: 0 };
   if (title) v.title = title;
@@ -843,6 +845,7 @@ function snapshot() {
     activeId,
     mru: mru.filter((id) => tabs.has(id)),
     shown: shownIds(),
+    private: !!(here && here.private),
     settings,
     tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
     pass: pass.status(),
@@ -921,7 +924,7 @@ async function capture(id) {
     if (!img || img.isEmpty()) return null;
     const small = img.resize({ width: Math.min(1280, img.getSize().width), quality: 'best' }).toJPEG(82);
     t.snap = 'data:image/jpeg;base64,' + small.toString('base64');
-    saveShot(t.url, small);
+    if (!t.w.private) saveShot(t.url, small);
     return 'data:image/jpeg;base64,' + img.toJPEG(90).toString('base64');
   } catch {
     return null;
@@ -937,7 +940,7 @@ function tidyGroups() {
 function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0 } = {}) {
   const id = nextId++;
   const view = new WebContentsView({
-    webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
+    webPreferences: { ...(here.private ? { session: here.ses } : {}), preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
@@ -949,7 +952,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
 
   const wc = view.webContents;
   fitUA(wc);
-  pass.addTab(wc, win);
+  if (!here.private) pass.addTab(wc, win);
   // whatever the page does is about the window it is in (a tab can move to another one)
   const on = (ev, fn) => wc.on(ev, (...a) => (enter(t.w), fn(...a)));
   const sync = () => {
@@ -974,7 +977,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   on('page-favicon-updated', (_e, list) => {
     t.favicon = list[0] || '';
-    if (t.favicon && hostOf(t.url)) icons[hostOf(t.url)] = t.favicon;
+    if (t.favicon && hostOf(t.url) && !t.w.private) icons[hostOf(t.url)] = t.favicon;
     push();
   });
   on('did-start-loading', () => {
@@ -1074,7 +1077,7 @@ function activate_(id) {
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
-  if (t.url) closed.push(t.url);
+  if (t.url && !t.w.private) closed.push(t.url);
   const i = order.indexOf(id);
   order.splice(i, 1);
   tabs.delete(id);
@@ -1279,7 +1282,7 @@ function onKey(e, input) {
   let hit = true;
   if (c && !s && k === 't') cmd('bar', 'new');
   else if (c && s && k === 't') closed.length && createTab(closed.pop());
-  else if (c && !s && k === 'n') newWindow();
+  else if (c && k === 'n') newWindow(s);
   else if (c && s && k === 'm') activeId && phoneView(activeId);
   else if (c && !s && k === 'w') activeId && closeTab(activeId);
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
@@ -1413,6 +1416,7 @@ function stripMenu() {
   menu.popup(win, [
     { label: 'New tab', hint: 'Ctrl+T', click: () => cmd('bar', 'new') },
     { label: 'New window', hint: 'Ctrl+N', click: () => newWindow() },
+    { label: 'New private window', hint: 'Ctrl+Shift+N', click: () => newWindow(true) },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
     { type: 'separator' },
     { label: 'See every tab', hint: 'Ctrl+Space', enabled: order.length > 0, click: () => cmd('overview') },
@@ -1582,6 +1586,15 @@ function createWindow(init = {}) {
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
+  if (init.private) {
+    // Its own cookies and storage, held in memory only and gone when the last private window closes.
+    w.private = true;
+    w.ses = init.ses || session.fromPartition('private-' + Date.now());
+    if (!init.ses && setupSes) {
+      setupSes(w.ses);
+      shield.also(w.ses);
+    }
+  }
   wins.add(w);
   enter(w);
   const W = w.win;
@@ -1591,7 +1604,7 @@ function createWindow(init = {}) {
     [...lives.keys()].forEach(liveStop);
     // Closing one of several windows closes its tabs (Ctrl+Shift+T brings them back). The last one keeps them
     // for next time.
-    w.discard = wins.size > 1;
+    w.discard = wins.size > 1 || !!w.private;
     if (!w.discard) saveNow();
   });
   W.on('closed', () => dropWindow(w));
@@ -1625,7 +1638,7 @@ function dropWindow(w) {
     for (const id of order) {
       const t = tabs.get(id);
       if (!t) continue;
-      if (t.url) closed.push(t.url);
+      if (t.url && !w.private) closed.push(t.url);
       tabs.delete(id);
       try {
         t.view.webContents.close();
@@ -1633,6 +1646,7 @@ function dropWindow(w) {
     }
   }
   wins.delete(w);
+  if (w.private && ![...wins].some((x) => x.ses === w.ses)) w.ses.clearStorageData().catch(() => {});
   here = null;
   const next = [...wins].find((x) => !x.win.isDestroyed());
   if (next) {
@@ -1643,10 +1657,11 @@ function dropWindow(w) {
 }
 
 // Ctrl+N: a new window a little below and right of this one, opening on home.
-function newWindow() {
+function newWindow(priv) {
   const b = win.getNormalBounds();
-  const w = createWindow({ bounds: { x: b.x + 36, y: b.y + 36, width: b.width, height: b.height } });
-  return w;
+  // Ctrl+Shift+N: a private window. Private windows share one set of cookies among themselves, none with the rest.
+  const mate = priv && [...wins].find((x) => x.private);
+  return createWindow({ bounds: { x: b.x + 36, y: b.y + 36, width: b.width, height: b.height }, private: !!priv, ses: mate ? mate.ses : undefined });
 }
 
 // A tab dragged out of its window: let go over another Kani window and it joins that one; anywhere else it
@@ -1658,7 +1673,7 @@ function tabOut(id, pt) {
   const from = t.w;
   enter(from);
   const inside = (b) => pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height;
-  const to = pt ? [...wins].find((w) => w !== from && !w.win.isDestroyed() && !w.win.isMinimized() && inside(w.win.getBounds())) : null;
+  const to = pt ? [...wins].find((w) => w !== from && !!w.private === !!from.private && !w.win.isDestroyed() && !w.win.isMinimized() && inside(w.win.getBounds())) : null;
   const max = win.isMaximized();
   const nb = win.getNormalBounds();
   const area = pt ? screen.getDisplayNearestPoint(pt).workArea : null;
@@ -1693,7 +1708,7 @@ function tabOut(id, pt) {
   }
   layoutViews();
   const fromWin = win;
-  const dest = to || createWindow({ bounds: place, max });
+  const dest = to || createWindow({ bounds: place, max, private: !!from.private, ses: from.ses });
   enter(dest);
   t.w = dest;
   order.push(id);
@@ -2016,6 +2031,18 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=private: a private window with one page; prints whether history stayed clean and pictures it.
+    if (act === 'private') {
+      setTimeout(() => {
+        const main = here;
+        const w = newWindow(true);
+        setTimeout(() => (enter(w), createTab('https://example.org/'), enter(main)), 1500);
+        setTimeout(async () => {
+          console.log('private: history has example.org:', [...history.keys()].some((u) => u.includes('example.org')), 'sessions differ:', tabs.get(w.order[0] || order[0]).view.webContents.session !== session.defaultSession);
+          fs.writeFileSync(SHOT.replace(/\.png$/, '-priv.png'), (await w.win.webContents.capturePage()).toPNG());
+        }, 5000);
+      }, 3000);
+    }
     if (act === 'zoom') setTimeout(() => (zoomBy(0.5), viewSource()), 5000);
     if (act === 'prompt') {
       setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript("window.__said = prompt('What is wrong here? (can be left empty)', '')"), 4000);
@@ -2197,7 +2224,7 @@ app.on('web-contents-created', (_e, wc) => {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
-  const ses = session.defaultSession;
+  setupSes = (ses) => {
   // Google's sign-in page turns away Chromium shells it does not know. Sean asked (11-10) for Kani to
   // introduce itself as Firefox on that one host, as the Min browser does. Every other site sees Chrome.
   ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
@@ -2332,6 +2359,9 @@ app.whenReady().then(async () => {
     push();
     cmd('downloads:show');
   });
+  };
+  const ses = session.defaultSession;
+  setupSes(ses);
   await pass.init(ses, {
     createTab: (url, active) => {
       const id = createTab(isWeb(url) || /^chrome-extension:/.test(url || '') ? url : '', { activate: active !== false });

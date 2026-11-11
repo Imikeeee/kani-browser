@@ -42,6 +42,7 @@ const ownSite = (d) => {
 const SCRIPTED = /^(youtube.com|youtube-nocookie.com|twitch.tv)$/;
 
 // paused(wc): true when that page's site is let through. skip(wc): never touch it (Kani's own UI).
+let engineNow = null; // kept so a private window's own session can be covered too
 async function init(ses, { dir, paused, skip, changed, allow = () => false }) {
   const file = path.join(dir, 'blocklists.bin');
   try {
@@ -78,6 +79,7 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false }) {
       changed();
     });
     engine.enableBlockingInSession(ses);
+    engineNow = engine;
     state = 'ready';
   } catch (err) {
     state = 'error';
@@ -95,4 +97,11 @@ function stats(id) {
   return { state, error, total, n: p ? p.n : 0, top };
 }
 
-module.exports = { init, reset, count, stats };
+// A second session (a private window) gets the request blocking only: the library's page-side part can be
+// switched on for one session.
+const also = (ses) => {
+  if (!engineNow) return;
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (d, cb) => engineNow.onBeforeRequest(d, cb));
+  ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (d, cb) => engineNow.onHeadersReceived(d, cb));
+};
+module.exports = { init, also, reset, count, stats };

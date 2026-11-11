@@ -2639,6 +2639,7 @@ api.on('cmd', (name, a) => {
 });
 
 api.on('state', (s) => {
+  $('#priv').hidden = !s.private;
   const first = !S;
   const was = S;
   S = s;

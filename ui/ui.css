@@ -542,3 +542,6 @@ html.tabout #tabs .tab.lift { opacity: .45; }
 
 /* a word from Kani, in the strip */
 #say { position: fixed; z-index: 30; top: 6px; left: 50%; translate: -50% 0; padding: 6px 14px; border-radius: 8px; background: var(--b); color: var(--a); font-size: 13px; pointer-events: none; }
+
+/* a private window says so, once, in the strip */
+#priv { align-self: center; margin: 0 8px; padding: 3px 9px; border-radius: 6px; font-size: 12px; background: var(--b); color: var(--a); white-space: nowrap; }
