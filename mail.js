@@ -67,23 +67,81 @@ async function folderOf(c, a, use) {
 const withInbox = (a, fn, pass) => withBox(a, 'INBOX', fn, pass);
 // box: a folder's path, or a use ("\\Sent"). `or` is what to answer when the account has no folder for that use;
 // without it the inbox is opened instead.
-async function withBox(a, box, fn, pass, or) {
-  const c = imap(a, pass);
-  await within(c.connect(), 20000, 'Connecting');
+// Connecting and signing in is the slow part of every mail job, so a connection is kept for a minute and a
+// half after its last use and the next job rides on it. Two lanes per account: one for lists and changes, one
+// for opening messages, so opening never waits behind a refresh.
+const live = new Map();
+const drop = (key, k) => {
+  if (live.get(key) === k) live.delete(key);
+  clearTimeout(k.t);
   try {
-    if (box && box[0] === '\\') {
-      const found = await folderOf(c, a, box.slice(1).toLowerCase());
-      if (!found && or !== undefined) return or;
-      box = found || 'INBOX';
-    }
-    const lock = await c.getMailboxLock(box || 'INBOX');
+    if (k.c) k.c.close();
+  } catch {}
+};
+function client(a, lane) {
+  const key = a.id + '|' + lane;
+  let k = live.get(key);
+  if (k && k.ready && !k.c.usable) (drop(key, k), (k = null));
+  if (!k) {
+    k = { key, c: imap(a), n: 0, t: 0, ready: false };
+    k.p = within(k.c.connect(), 20000, 'Connecting').then(() => ((k.ready = true), k.c.on('close', () => drop(key, k)), k.c));
+    k.p.catch(() => drop(key, k));
+    live.set(key, k);
+  }
+  return k;
+}
+async function withBox(a, box, fn, pass, or, lane) {
+  if (pass) {
+    // signing in for the first time: a connection of its own with the password just typed
+    const c = imap(a, pass);
+    await within(c.connect(), 20000, 'Connecting');
     try {
-      return await fn(c);
+      const lock = await c.getMailboxLock('INBOX');
+      try {
+        return await fn(c);
+      } finally {
+        lock.release();
+      }
     } finally {
-      lock.release();
+      c.logout().catch(() => {});
     }
-  } finally {
-    c.logout().catch(() => {});
+  }
+  for (let again = 0; ; again++) {
+    const k = client(a, lane || 'main');
+    const c = await k.p;
+    k.n++;
+    clearTimeout(k.t);
+    let ran = false;
+    let late = false;
+    // a job that hangs must not hold up the ones behind it: the connection is cut, and the next job makes a new one
+    const dog = setTimeout(() => ((late = true), drop(k.key, k)), lane === 'open' ? 75000 : 40000);
+    try {
+      let path = box || 'INBOX';
+      if (path[0] === '\\') {
+        const found = await folderOf(c, a, path.slice(1).toLowerCase());
+        if (!found && or !== undefined) return or;
+        path = found || 'INBOX';
+      }
+      const lock = await c.getMailboxLock(path);
+      try {
+        ran = true;
+        return await fn(c);
+      } finally {
+        lock.release();
+      }
+    } catch (e) {
+      if (late) throw new Error('The mail server took too long');
+      // a kept connection that had gone quiet on the server's side: once more on a new one
+      if (!ran && !again && !c.usable) {
+        drop(k.key, k);
+        continue;
+      }
+      throw e;
+    } finally {
+      clearTimeout(dog);
+      k.n--;
+      if (!k.n && live.get(k.key) === k) k.t = setTimeout(() => !k.n && live.get(k.key) === k && (live.delete(k.key), c.logout().catch(() => {})), 90000);
+    }
   }
 }
 
@@ -266,6 +324,7 @@ const rowOf = (a, m, box, out) => {
     date: +new Date(env.date || 0) || 0,
     seen: m.flags ? m.flags.has('\\Seen') : true,
     star: !!(m.flags && m.flags.has('\\Flagged')),
+    size: m.size || 0,
     clip: !!(m.bodyStructure && hasFile(m.bodyStructure)),
     // which of your own addresses it came to, when that is not the account's main one
     to: ((a.aliases || []).find((y) => got.includes(y.email)) || {}).email || '',
@@ -288,7 +347,7 @@ async function inboxOf(a, limit, box) {
       const out = [];
       const rows = [];
       if (!total) return out;
-      for await (const m of c.fetch(`${Math.max(1, total - limit + 1)}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true, ...(gmail ? { labels: true } : {}) })) {
+      for await (const m of c.fetch(`${Math.max(1, total - limit + 1)}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true, size: true, ...(gmail ? { labels: true } : {}) })) {
         const row = rowOf(a, m, path, use === '\\Sent' || use === '\\Drafts');
         out.push(row);
         rows.push({ row, node: m.bodyStructure });
@@ -386,25 +445,47 @@ const KIND = (type, name) => {
   if (/^text\/(plain|csv|markdown)$/.test(type)) return 'text';
   return 'other';
 };
-async function fetchParsed(a, box, uid, seen) {
+const opening = new Map(); // being fetched right now, so a second ask for the same message waits on the first
+let openedBytes = 0;
+function fetchParsed(a, box, uid) {
   const key = a.id + '|' + box + '|' + uid;
-  if (opened.has(key)) return opened.get(key);
-  const p = await within(
+  if (opened.has(key)) return Promise.resolve(opened.get(key));
+  if (opening.has(key)) return opening.get(key);
+  const job = within(
     withBox(a, box, async (c) => {
       const m = await c.fetchOne(uid, { source: true }, { uid: true });
       if (!m || !m.source) return null;
       const { simpleParser } = require('mailparser');
       const parsed = await simpleParser(m.source);
-      if (seen) c.messageFlagsAdd(uid, ['\\Seen'], { uid: true }).catch(() => {});
+      parsed.bytes = m.source.length;
       return parsed;
-    }),
-    45000,
+    }, undefined, undefined, 'open'),
+    70000,
     'Opening the message',
-  );
-  if (!p) return null;
-  opened.set(key, p);
-  if (opened.size > 6) opened.delete(opened.keys().next().value);
-  return p;
+  )
+    .then((p) => {
+      if (!p) return null;
+      opened.set(key, p);
+      openedBytes += p.bytes;
+      // the last 30 opened stay ready, or fewer when they are heavy
+      while (opened.size > 30 || (openedBytes > 150e6 && opened.size > 2)) {
+        const old = opened.keys().next().value;
+        openedBytes -= opened.get(old).bytes;
+        opened.delete(old);
+      }
+      return p;
+    })
+    .finally(() => opening.delete(key));
+  opening.set(key, job);
+  return job;
+}
+// Fetch a message before it is asked for (the one under the pointer, the next one down), so opening it is instant.
+async function warm(op) {
+  const a = load().find((x) => x.id === op.acct);
+  const uid = String(parseInt(op.uid, 10));
+  if (!a || uid === 'NaN') return null;
+  await fetchParsed(a, text(op.box, 200) || 'INBOX', uid).catch(() => {});
+  return { ok: true };
 }
 // Files a person attached. Pictures that sit inside the message itself are already part of its page.
 const filesOf = (p) => (p.attachments || []).filter((x) => x && x.content && !(x.related && x.contentDisposition !== 'attachment'));
@@ -415,8 +496,9 @@ async function read(op) {
   const box = text(op.box, 200) || 'INBOX';
   if (!a || uid === 'NaN') return { error: 'That message is gone.' };
   try {
-    const p = await fetchParsed(a, box, uid, true);
+    const p = await fetchParsed(a, box, uid);
     if (!p) return { error: 'That message is gone.' };
+    withBox(a, box, (c) => c.messageFlagsAdd(uid, ['\\Seen'], { uid: true })).catch(() => {});
     const first = (p.from && p.from.value && p.from.value[0]) || {};
     const people = (v) => ((v && v.value) || []).map((x) => text(x.address, 200)).filter(Boolean);
     meet([...((p.from && p.from.value) || []), ...((p.to && p.to.value) || []), ...((p.cc && p.cc.value) || [])], false, p.date);
@@ -520,7 +602,7 @@ async function search(op) {
           const rows = [];
           const pick = uids.slice(-40);
           if (!pick.length) return out;
-          for await (const m of c.fetch(pick, { envelope: true, flags: true, uid: true, bodyStructure: true }, { uid: true })) {
+          for await (const m of c.fetch(pick, { envelope: true, flags: true, uid: true, bodyStructure: true, size: true }, { uid: true })) {
             const row = rowOf(a, m, c.mailbox.path);
             out.push(row);
             rows.push({ row, node: m.bodyStructure });
@@ -617,6 +699,7 @@ function recolor(op) {
 
 function remove(op) {
   load();
+  for (const k of [...live.values()]) if (k.key.startsWith(op.id + '|')) drop(k.key, k);
   accounts = accounts.filter((a) => a.id !== op.id);
   save();
   return { ok: true };
@@ -630,6 +713,7 @@ module.exports = function mail(op) {
   if (op.do === 'label') return label(op);
   if (op.do === 'flag') return flag(op);
   if (op.do === 'read') return read(op);
+  if (op.do === 'warm') return warm(op);
   if (op.do === 'send') return send(op);
   if (op.do === 'file') return fileOp(op);
   if (op.do === 'move') return move(op);

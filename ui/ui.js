@@ -1957,6 +1957,9 @@ function buildMail(root) {
           h('div', { class: 'sub' }, h('span', null, m.subject), tags(m) && h('i', { title: tags(m) }, tags(m))),
           m.preview && h('div', { class: 'pre' }, m.preview),
         );
+        let rest = 0;
+        row.addEventListener('mouseenter', () => (rest = setTimeout(() => warm(m), 140)));
+        row.addEventListener('mouseleave', () => clearTimeout(rest));
         onMenu(row, () => [
           ['Open', () => read(m)],
           ['Reply', () => write({ from: m.acct, to: m.addr, subject: /^re:/i.test(m.subject) ? m.subject : 'Re: ' + m.subject })],
@@ -2096,18 +2099,43 @@ function buildMail(root) {
     return h('div', { class: 'mfiles' }, ...tiles);
   };
 
+  // A message is fetched a moment before it is asked for: the one the pointer rests on, and the one after the
+  // one being read. Small ones only, so nothing heavy is pulled down unasked.
+  const warmed = new Set();
+  const warm = (m) => {
+    if (!m || !m.size || m.size > 1.5e6 || warmed.has(m)) return;
+    warmed.add(m);
+    mail({ do: 'warm', acct: m.acct, uid: m.uid, box: m.box });
+  };
   let openDo = {}; // what R, A and F do for the message that is open
+  let reading = 0;
   const read = async (m) => {
+    const mine = ++reading;
     open = m;
     openDo = {};
     m.seen = true;
     drawFlip();
     drawList();
     pane.classList.remove('reading');
-    pane.replaceChildren(h('h2', null, m.subject), h('p', { class: 'meta' }, 'Opening.'));
+    // What the list already knows is shown at once, with everything that does not need the message itself.
+    const wait = h('p', { class: 'meta' }, 'Opening.');
+    const head = () => [
+      h('h2', null, m.subject),
+      h('p', { class: 'meta' }, `${m.from}, ${new Date(m.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
+      h('div', { class: 'acts' },
+        h('button', { class: 'opt', title: 'Archive: out of the inbox, kept (E)', onclick: () => move(m, 'archive') }, 'Archive'),
+        h('button', { class: 'opt', title: 'Delete (Delete)', onclick: () => move(m, 'trash') }, 'Delete'),
+        h('button', { class: 'opt', title: 'Mark as unread (U)', onclick: () => flag(m, 'seen', false) }, 'Unread'),
+      ),
+    ];
+    const again = () => h('a', { onclick: () => read(m) }, 'Try again');
+    pane.replaceChildren(...head(), m.preview ? h('div', { class: 'body' }, m.preview) : '', wait);
+    setTimeout(() => mine === reading && wait.isConnected && wait.replaceChildren('Still opening. The mail server is slow to answer. ', again()), 6000);
     const r = (await mail({ do: 'read', acct: m.acct, uid: m.uid, box: m.box })) || { error: 'Could not open it.' };
-    if (open !== m) return;
-    if (r.error) return pane.replaceChildren(h('h2', null, m.subject), h('p', { class: 'meta' }, r.error));
+    if (open !== m || mine !== reading) return;
+    if (r.error) return pane.replaceChildren(...head(), h('p', { class: 'meta' }, r.error + ' ', again()));
+    const L = shownList();
+    warm(L[L.indexOf(m) + 1]);
     const re = /^re:/i.test(r.subject) ? r.subject : 'Re: ' + r.subject;
     openDo = {
       r: () => write({ from: m.acct, as: r.sentTo, to: r.replyTo, subject: re, inReplyTo: r.id, quote: r }),
@@ -2140,7 +2168,7 @@ function buildMail(root) {
     pane.replaceChildren(
       ...[
         h('h2', null, r.subject),
-        h('p', { class: 'meta' }, `${r.from}, ${new Date(r.date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. To ${nameOf(m.acct)}.`),
+        h('p', { class: 'meta' }, `${r.from}, ${new Date(r.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. To ${m.to || nameOf(m.acct)}.`),
         acts,
         r.files.length > 0 && fileStrip(m, r, note),
         body,

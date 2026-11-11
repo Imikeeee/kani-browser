@@ -56,8 +56,9 @@ asks for something new. Order inside a section = build order.
 - [ ] Gmail categories (Primary, Promotions, Social, Updates, Forums) as tabs above the list, and labels both
       ways: "Move to / Label" on a message changes Gmail, a refresh brings Gmail's changes back. Other providers:
       plain folders.
-- [ ] Opening feels instant: envelope at once, opened messages cached, never stuck on "Opening." (a Carnival
-      message sat there on real mail; find out why).
+- [x] Opening: header and first words at once, Try again after 6 s, the last 30 opened kept, the message under
+      the pointer and the next one fetched ahead, one kept connection per account instead of a new sign-in per
+      click (that sign-in was the wait; parsing big marketing mail takes 0.1 s). Unseen on real mail.
 - [ ] Drafts save themselves into the IMAP Drafts folder; a Sent view.
 - [ ] Conversations grouped: two mock-ups first (all open like a chat / older collapsed), Sean picks.
 - [ ] Drag a file out of a message (like Downloads).
