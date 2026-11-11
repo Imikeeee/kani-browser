@@ -1375,10 +1375,10 @@ function createWindow() {
         const r = await session.defaultSession.fetch(`https://mail.google.com/mail/u/${u}/feed/atom`, { redirect: 'manual', cache: 'no-store' });
         if (r.status !== 200) break;
         const x = await r.text();
-        const email = ((/<title>[^<]*?fors+([^<s]+@[^<s]+)</title>/i.exec(x) || [])[1] || '').trim();
+        const email = ((/<title>[^<]*?for\s+([^<\s]+@[^<\s]+)<\/title>/i.exec(x) || [])[1] || '').trim();
         if (!email || seen.has(email)) break;
         seen.add(email);
-        out.push({ email, unread: +((/<fullcount>(d+)</fullcount>/i.exec(x) || [])[1] || 0) });
+        out.push({ email, unread: +((/<fullcount>(\d+)<\/fullcount>/i.exec(x) || [])[1] || 0) });
       } catch {
         break;
       }
@@ -1427,7 +1427,7 @@ function createWindow() {
   handle('suggest', (q) => suggest(q));
   // The history page: what you visited, newest first, narrowed by the words you type.
   handle('history', (q) => {
-    const words = String(q || '').toLowerCase().split(/s+/).filter(Boolean);
+    const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
     return [...history.values()]
       .filter((v) => words.every((w) => (v.title + ' ' + v.url).toLowerCase().includes(w)))
       .sort((a, b) => b.t - a.t)
