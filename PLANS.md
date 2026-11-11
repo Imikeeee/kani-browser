@@ -18,10 +18,10 @@ asks for something new. Order inside a section = build order.
 
 ## Home and bookmarks
 
-- [ ] **Live cards**: hovering a bookmark card plays the site muted inside the card (an off-screen view, painted
+- [x] **Live cards** (first version, hover + big card; video-only and open-tab cards still to do): hovering a bookmark card plays the site muted inside the card (an off-screen view, painted
       a few times a second). Sites already open in a tab show live all the time. Video sites (YouTube, Twitch)
       play the video itself. Click goes full size with the card growing into the page.
-- [ ] The big first card on a shelf is live by default (it's the one you look at).
+- [x] The big first card on a shelf is live by default (it's the one you look at).
 - [ ] Shelves: reorder by drag, rename, hide (done), colour per shelf.
 - [ ] Drag a card onto a shelf name to move it there. Drag to reorder inside a shelf.
 - [ ] Choose per shelf: big-first mosaic, even grid, or plain list.
@@ -64,13 +64,13 @@ asks for something new. Order inside a section = build order.
 
 ## Panels: Bookmarks, History, Downloads
 
-- [x] Placeable, dockable, resizable.
+- [x] Placeable, dockable, resizable from any edge when floating.
 - [ ] History: group by day and by site, search, delete a site's history.
 - [ ] Downloads: open, show in folder, retry, clear; progress on the toolbar icon.
 
 ## Motion across the app (the Motion library, already in)
 
-- [ ] Opening a panel grows it from the toolbar button that opened it; closing shrinks it back there.
+- [x] Opening a panel grows it from the toolbar button that opened it; closing shrinks it back there.
 - [ ] A tab dropped into a tile flies from the strip to its spot; tiles slide to make room.
 - [ ] Look changes: colours already fade. Picking a swatch, the swatch's colours sweep across from it.
 - [ ] Home cards: hovering lifts a card a little and starts it playing (with Live cards).

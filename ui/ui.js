@@ -1358,6 +1358,18 @@ dockGrip.addEventListener('pointerdown', (e) => {
 
 /* ---------- sheets ---------- */
 
+const SHEET_BTN = { about: 'b-about', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', shield: 'b-shield', look: 'b-look' };
+// Points the sheet's transform origin at its toolbar button; false when that button isn't on screen.
+function fromButton(kind) {
+  const b = document.getElementById(SHEET_BTN[kind] || '');
+  sheet.style.transformOrigin = '';
+  if (!b || b.hidden || !b.offsetWidth) return false;
+  const r = b.getBoundingClientRect();
+  const sr = sheet.getBoundingClientRect();
+  sheet.style.transformOrigin = `${r.left + r.width / 2 - sr.left}px ${r.top + r.height / 2 - sr.top}px`;
+  return true;
+}
+
 async function openSheet(kind, arg) {
   if (dock === kind) return closeDock();
   if (PLACEABLE[kind] && (placeOf(kind) === 'left' || placeOf(kind) === 'right')) {
@@ -1379,7 +1391,9 @@ async function openSheet(kind, arg) {
   if (kind === 'shield' || (kind === 'downloads' && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
   else placeSheet();
   sheet.hidden = false;
-  M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
+  // The panel grows out of the toolbar button that stands for it, and goes back into it when it closes.
+  if (fromButton(kind)) M.animate(sheet, { scale: [0.35, 1], opacity: [0, 1] }, { scale: SP, opacity: { type: 'tween', duration: 0.14 } });
+  else M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
   M.animate(scrim, { opacity: [0, 1] }, SOFT);
   renderTabs();
 }
@@ -2357,7 +2371,9 @@ async function closeUi(keep) {
     if (!keep) await wait(380);
   } else {
     if (sheetBox) readSheet(); // keeps a size set with the corner grip
-    await M.animate(sheet, { y: 24, opacity: 0 }, { type: 'tween', duration: 0.12 });
+    if (fromButton(was)) await M.animate(sheet, { scale: 0.35, opacity: 0 }, { type: 'tween', duration: 0.16, ease: [0.4, 0, 1, 1] });
+    else await M.animate(sheet, { y: 24, opacity: 0 }, { type: 'tween', duration: 0.12 });
+    M.animate(sheet, { scale: 1 }, NOW);
     sheet.hidden = true;
     scrim.hidden = true;
     scrim.classList.remove('top');
