@@ -93,6 +93,66 @@ const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100
 // local files. A web page can never send you to one.
 const isFile = (u) => /^file:\/\//i.test(String(u || ''));
 const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u);
+// Signing in. Pages on these hosts, or with a sign-in path, are never blocked: blockers break logins
+// (X said "Something went wrong" with two of its own requests stopped). Requests to the anti-bot and
+// captcha services sign-in pages lean on are never blocked on any page.
+const AUTH_HOSTS = /(^|\.)(accounts\.google\.com|appleid\.apple\.com|idmsa\.apple\.com|login\.live\.com|login\.microsoftonline\.com|account\.proton\.me|auth0\.com|okta\.com)$/i;
+const AUTH_PATH = /\/(login|log-in|signin|sign-in|sign_in|logon|auth|oauth2?|authorize|sso|session|onboarding|flow\/login|account\/begin|challenge|verify)(\/|\?|$|\.)/i;
+const signIn = (u) => {
+  try {
+    const x = new URL(u);
+    return AUTH_HOSTS.test(x.hostname) || AUTH_PATH.test(x.pathname);
+  } catch {
+    return false;
+  }
+};
+const ANTIBOT = /(^|\.)(arkoselabs\.com|arkoselabs\.cn|funcaptcha\.com|castle\.io|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com|perimeterx\.net|px-cdn\.net|px-cloud\.net|datadome\.co|captcha-delivery\.com|kasada\.io|fingerprint\.com|fpjs\.io|appleid\.cdn-apple\.com|gstatic\.com|apis\.google\.com)$/i;
+const antiBot = (u) => {
+  try {
+    const x = new URL(u);
+    return ANTIBOT.test(x.hostname) || (x.hostname === 'www.google.com' && /^\/recaptcha\//.test(x.pathname));
+  } catch {
+    return false;
+  }
+};
+
+// Google's sign-in refuses embedded browsers, so there Kani says it is Firefox, to the server and to the page.
+const CHROME_UA = () => app.userAgentFallback || '';
+function fitUA(wc) {
+  wc.on('did-start-navigation', (d) => {
+    if (!d || !d.isMainFrame) return;
+    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : CHROME_UA();
+    if (ua && wc.getUserAgent() !== ua) wc.setUserAgent(ua);
+  });
+}
+
+// "Continue with Google / Apple" opens a small window that reports back to the page that opened it.
+// Those stay real pop-up windows (a tab would cut that link); everything else opens as a tab.
+function popupRules(wc) {
+  fitUA(wc);
+  const guard = (e, target) => mayNavigate(target) || e.preventDefault();
+  wc.on('will-navigate', guard);
+  wc.on('will-redirect', guard);
+  wc.on('did-create-window', (w) => popupRules(w.webContents));
+  wc.setWindowOpenHandler(popupHandler(() => order.length));
+}
+function popupHandler(at) {
+  return ({ url: target, disposition }) => {
+    if (!isWeb(target) && target !== 'about:blank') return { action: 'deny' };
+    if (disposition === 'new-window' || target === 'about:blank') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520, height: 680, parent: win, autoHideMenuBar: true, backgroundColor: '#ffffff',
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+        },
+      };
+    }
+    createTab(target, { at: at() });
+    return { action: 'deny' };
+  };
+}
+
 // Kani's own tabs (Mail). The UI draws them, so their page view never loads anything and no site can reach them.
 const APPS = { 'kani://mail': 'Mail' };
 const isApp = (u) => Object.hasOwn(APPS, String(u || ''));
@@ -519,13 +579,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   view.setVisible(false);
 
   const wc = view.webContents;
-  // The sign-in page also reads the name from script, so the page itself says Firefox there too.
-  const chrome = wc.getUserAgent() || app.userAgentFallback || '';
-  wc.on('did-start-navigation', (d) => {
-    if (!d || !d.isMainFrame) return;
-    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : chrome;
-    if (ua && wc.getUserAgent() !== ua) wc.setUserAgent(ua);
-  });
+  fitUA(wc);
   pass.addTab(wc, win);
   const sync = () => {
     t.url = wc.getURL();
@@ -580,10 +634,15 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
   wc.on('will-frame-navigate', (e) => mayNavigate(e.url) || local(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
-  wc.setWindowOpenHandler(({ url: target }) => {
-    if (isWeb(target) || local(target)) createTab(target, { at: order.indexOf(id) + 1 });
-    return { action: 'deny' };
+  const web = popupHandler(() => order.indexOf(id) + 1);
+  wc.setWindowOpenHandler((d) => {
+    if (local(d.url)) {
+      createTab(d.url, { at: order.indexOf(id) + 1 });
+      return { action: 'deny' };
+    }
+    return web(d);
   });
+  wc.on('did-create-window', (w) => popupRules(w.webContents));
   wc.on('context-menu', (_e, p) => pageMenu(id, p));
 
   if (url && !t.lazy && !app) wc.loadURL(url).catch(() => {});
@@ -810,7 +869,7 @@ function createWindow() {
   on('ui:ready', () => {
     if (!order.length) {
       const list = SHOT
-        ? ['https://en.wikipedia.org/wiki/Web_browser', 'https://news.ycombinator.com', 'https://proton.me/pass', 'https://motion.dev'].map((url) => ({ url }))
+        ? arg('open') ? [{ url: arg('open') }] : ['https://en.wikipedia.org/wiki/Web_browser', 'https://news.ycombinator.com', 'https://proton.me/pass', 'https://motion.dev'].map((url) => ({ url }))
         : saved.tabs || [];
       const groups = {};
       list.forEach((s, i) => {
@@ -936,7 +995,7 @@ function createWindow() {
           console.log('pass popup url:', pop.getURL(), 'title:', pop.getTitle());
           console.log('pass popup text:', JSON.stringify(await pop.executeJavaScript('document.body.innerText.slice(0, 600)').catch((err) => String(err))));
         }
-        for (const t of tabs.values()) console.log('tab:', t.url);
+        for (const t of tabs.values()) console.log('tab:', t.url, 'blocked:', JSON.stringify(shield.stats(t.view.webContents.id).top));
         console.log(src ? 'shot: window' : 'shot: ui only', JSON.stringify(pass.status()));
       } catch (err) {
         console.error('shot failed', err);
@@ -997,7 +1056,8 @@ app.whenReady().then(async () => {
   shield.init(ses, {
     dir: app.getPath('userData'),
     skip: (wc) => !!win && wc === win.webContents,
-    paused: (wc) => settings.paused.includes(hostOf(wc.getURL())),
+    paused: (wc) => settings.paused.includes(hostOf(wc.getURL())) || signIn(wc.getURL()),
+    allow: antiBot,
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
   });
 });

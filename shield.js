@@ -17,7 +17,7 @@ const page = (id) => {
 };
 
 // paused(wc): true when that page's site is let through. skip(wc): never touch it (Kani's own UI).
-async function init(ses, { dir, paused, skip, changed }) {
+async function init(ses, { dir, paused, skip, changed, allow = () => false }) {
   const file = path.join(dir, 'blocklists.bin');
   try {
     const age = Date.now() - fs.statSync(file).mtimeMs;
@@ -30,7 +30,7 @@ async function init(ses, { dir, paused, skip, changed }) {
       write: fs.promises.writeFile,
     });
     const before = engine.onBeforeRequest;
-    engine.onBeforeRequest = (d, cb) => (d.webContents && (skip(d.webContents) || paused(d.webContents)) ? cb({}) : before(d, cb));
+    engine.onBeforeRequest = (d, cb) => (allow(d.url) || (d.webContents && (skip(d.webContents) || paused(d.webContents))) ? cb({}) : before(d, cb));
     const cosmetic = engine.onInjectCosmeticFilters;
     engine.onInjectCosmeticFilters = (e, url, msg) => {
       if (!/^https?:/.test(url) || skip(e.sender) || paused(e.sender)) return;
