@@ -464,6 +464,7 @@ function actions() {
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
   add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
+  add('History', 'Ctrl+H', () => openSheet('history'), { stay: true });
   add('Home', 'Ctrl+T', () => openBar('new'), { stay: true });
   add('What Kani can do', '', () => openSheet('about'), { stay: true });
   add('Look and settings', 'Ctrl+,', () => openSheet('look'), { stay: true });
@@ -874,6 +875,7 @@ async function openSheet(kind, arg) {
   else if (kind === 'about') buildAbout();
   else if (kind === 'shield') await buildShield();
   else if (kind === 'downloads') await buildDownloads();
+  else if (kind === 'history') await buildHistory();
   else buildLook();
   if (kind === 'shield' || kind === 'downloads') sheet.removeAttribute('style');
   else placeSheet();
@@ -1289,6 +1291,57 @@ function buildMail(root) {
   load();
 }
 
+/* ---------- history ---------- */
+
+async function buildHistory() {
+  const filter = h('input', { id: 'filter', placeholder: 'Type to find a page you visited, Enter opens the first', spellcheck: 'false' });
+  const list = h('div', { class: 'hist' });
+  let rows = [];
+  let seq = 0;
+  const day = (t) => {
+    const d = new Date(t);
+    const today = new Date();
+    const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    return d.toDateString() === today.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  };
+  const draw = async () => {
+    const mine = ++seq;
+    const got = (await api.invoke('history', filter.value)) || [];
+    if (mine !== seq) return;
+    rows = got;
+    const out = [];
+    let last = '';
+    for (const v of rows) {
+      const d = day(v.t);
+      if (d !== last) out.push(h('h2', null, (last = d)));
+      const row = h(
+        'div',
+        { class: 'row', title: v.url },
+        fav(v.icon, hostOf(v.url)),
+        h('b', null, v.title),
+        h('span', null, hostOf(v.url)),
+        h('i', null, new Date(v.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })),
+      );
+      row.addEventListener('click', (e) => leaveTo(v.url, e));
+      onMenu(row, () => [
+        ['Open in a new tab', () => leaveTo(v.url)],
+        '-',
+        ['Remove from history', async () => {
+          await api.invoke('suggest:forget', v.url);
+          draw();
+        }],
+      ]);
+      out.push(row);
+    }
+    list.replaceChildren(...(out.length ? out : [h('p', null, filter.value ? 'Nothing you visited matches that.' : 'Nothing visited yet.')]));
+  };
+  filter.addEventListener('input', draw);
+  filter.addEventListener('keydown', (e) => e.key === 'Enter' && rows[0] && leaveTo(rows[0].url, e));
+  sheet.replaceChildren(h('header', null, h('h1', null, 'History')), h('div', { class: 'bm' }, filter, list));
+  await draw();
+  setTimeout(() => filter.focus(), 60);
+}
+
 /* ---------- downloads ---------- */
 
 let downDraw = null;
@@ -1390,7 +1443,7 @@ function buildLook() {
   strength.addEventListener('input', () => set({ strength: +strength.value }));
   const keys = [
     ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Step back', 'Ctrl+Space'], ['Bookmarks', 'Ctrl+B'],
-    ['Bookmark this page', 'Ctrl+D'], ['Tile a tab beside this one', 'Shift+click it'], ['Find on page', 'Ctrl+F'], ['Close tab', 'Ctrl+W'],
+    ['Bookmark this page', 'Ctrl+D'], ['History', 'Ctrl+H'], ['Tile a tab beside this one', 'Shift+click it'], ['Find on page', 'Ctrl+F'], ['Close tab', 'Ctrl+W'],
     ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next tab', 'Ctrl+Tab'], ['Proton Pass', 'Ctrl+Shift+X'],
   ];
   // Clearing takes two clicks: the first one says what you lose.
@@ -1669,6 +1722,7 @@ api.on('cmd', (name, a) => {
       api.send('marks:menu', r ? { x: r.left, y: r.bottom + 6 } : null);
     },
     downloads: () => openSheet('downloads'),
+    history: () => openSheet('history'),
     'downloads:show': () => ui !== 'downloads' && openSheet('downloads'),
     find: async () => {
       if (ui) await closeUi();

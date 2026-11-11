@@ -842,6 +842,7 @@ function onKey(e, input) {
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
   else if (c && k === ' ') cmd('overview');
   else if (c && !s && k === 'b') cmd('marks');
+  else if (c && !s && k === 'h') cmd('history');
   else if (c && !s && k === 'd') markKey();
   else if (c && k === ',') cmd('look');
   else if (c && !s && k === 'f') cmd('find');
@@ -1053,6 +1054,15 @@ function createWindow() {
   });
   handle('thumbs', () => Object.fromEntries(order.map((id) => [id, tabs.get(id).snap || null])));
   handle('suggest', (q) => suggest(q));
+  // The history page: what you visited, newest first, narrowed by the words you type.
+  handle('history', (q) => {
+    const words = String(q || '').toLowerCase().split(/s+/).filter(Boolean);
+    return [...history.values()]
+      .filter((v) => words.every((w) => (v.title + ' ' + v.url).toLowerCase().includes(w)))
+      .sort((a, b) => b.t - a.t)
+      .slice(0, 300)
+      .map((v) => ({ url: v.url, title: v.title || v.url, t: v.t, icon: icons[hostOf(v.url)] || '' }));
+  });
   // Take one address out of what the bar offers: its history entry, and its bookmark if it has one.
   handle('suggest:forget', (url) => {
     url = String(url || '');
