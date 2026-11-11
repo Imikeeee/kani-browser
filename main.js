@@ -923,6 +923,14 @@ ipcMain.on('page:prompt', (e, msg, value) => {
   askBox({ who: hostOf(e.sender.getURL()) || 'This page', msg: String(msg).slice(0, 2000), fields: [{ value: String(value).slice(0, 2000) }] })
     .then((v) => (e.returnValue = v === null ? null : String(v)));
 });
+// Ctrl and the mouse wheel over a page: that page gets bigger or smaller, a small step per click of the wheel.
+// The page says so itself (tab-preload.js), and only when it did not use the wheel for something of its own.
+ipcMain.on('page:zoom', (e, dir) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (!t) return;
+  enter(t.w);
+  zoomBy(dir > 0 ? 0.25 : -0.25, e.sender);
+});
 // A site's own password box (routers, NAS boxes, some dev servers).
 app.on('login', (event, wc, _details, authInfo, callback) => {
   event.preventDefault();
@@ -1496,8 +1504,7 @@ const phoneItems = (id) => {
   ];
 };
 // Ctrl + and Ctrl -: bigger and smaller, remembered for the site. Ctrl+0 (by 0) puts it back.
-function zoomBy(by) {
-  const wc = activeWc();
+function zoomBy(by, wc = activeWc()) {
   if (!wc) return;
   const z = by ? Math.max(-3, Math.min(5, wc.getZoomLevel() + by)) : 0;
   wc.setZoomLevel(z);
@@ -2227,6 +2234,14 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=wheel: Ctrl and three wheel clicks up on the first page; prints the zoom it ends at
+    if (act === 'wheel') {
+      const wc0 = () => tabs.get(order[0]).view.webContents;
+      setTimeout(() => wc0().executeJavaScript("window.__w = []; addEventListener('wheel', (e) => __w.push([e.ctrlKey, e.deltaY, e.defaultPrevented]), true)"), 4000);
+      setTimeout(() => { wc0().sendInputEvent({ type: 'mouseMove', x: 200, y: 200 }); for (let i = 0; i < 3; i++) wc0().sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: 120, wheelTicksX: 0, wheelTicksY: 1, canScroll: true, modifiers: ['control'] }); }, 4500);
+      setTimeout(async () => console.log('wheel: page saw', JSON.stringify(await wc0().executeJavaScript('__w'))), 5600);
+      setTimeout(() => console.log('wheel: zoom level', wc0().getZoomLevel()), 5800);
+    }
     // --do=downloads: two made-up finished downloads, the first lit as if the pointer were on it
     if (act === 'downloads') {
       dls = [{ id: 1, name: 'Menu Ay Jalisco 2026.pdf', path: 'C:/Users/x/Downloads/Menu Ay Jalisco 2026.pdf', state: 'done', got: 1300000, total: 1300000, t: Date.now() }, { id: 2, name: 'a-very-long-file-name-that-goes-on-and-on-2026-final-v3.zip', path: 'C:/x.zip', state: 'done', got: 88000000, total: 88000000, t: Date.now() }];

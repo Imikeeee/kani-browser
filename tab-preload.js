@@ -28,3 +28,15 @@ if (ipcRenderer.sendSync('page:hasAtrium')) {
     }).catch(() => {});
   }, true);
 }
+
+// Ctrl and the mouse wheel zooms the page, unless the page used the wheel itself (a map, a drawing tool).
+// A touchpad sends many small moves, so they are added up into steps.
+let wheelSum = 0;
+window.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey || e.defaultPrevented) return;
+  e.preventDefault();
+  wheelSum += e.deltaY;
+  if (Math.abs(wheelSum) < 60) return;
+  ipcRenderer.send('page:zoom', wheelSum < 0 ? 1 : -1);
+  wheelSum = 0;
+}, { passive: false });
