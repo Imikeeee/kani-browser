@@ -891,14 +891,13 @@ function putLeaf(n, target, id, side) {
   return { dir: n.dir, kids: n.kids.map((k) => putLeaf(k, target, id, side)) };
 }
 const swapLeaf = (n, a, b) => (n.id != null ? { id: n.id === a ? b : n.id === b ? a : n.id } : { dir: n.dir, kids: n.kids.map((k) => swapLeaf(k, a, b)) });
-// The tree a set of tabs starts with, from how many there are.
+// The tree a set of tabs starts with, decided by how many there are, like T3's lanes: side by side up to
+// three, then two rows of lanes.
 function startTree(ids) {
   const L = ids.map((id) => ({ id }));
-  if (L.length === 2) return { dir: 'row', kids: L };
-  const even = settings.tile === 'grid';
-  if (L.length === 3) return even ? { dir: 'col', kids: [{ dir: 'row', kids: [L[0], L[1]] }, L[2]] } : { dir: 'row', kids: [L[0], { dir: 'col', kids: [L[1], L[2]] }] };
-  if (!even && L.length === 4) return { dir: 'row', kids: [L[0], { dir: 'col', kids: L.slice(1) }] };
-  return { dir: 'col', kids: [{ dir: 'row', kids: [L[0], L[1]] }, { dir: 'row', kids: L.slice(2) }] };
+  if (L.length <= 3) return { dir: 'row', kids: L };
+  const top = Math.ceil(L.length / 2);
+  return { dir: 'col', kids: [{ dir: 'row', kids: L.slice(0, top) }, { dir: 'row', kids: L.slice(top) }] };
 }
 // Keeps a group's tree in step with which tabs are in it (one tiled with Shift+click, one closed, ...).
 function treeOf(g) {
@@ -1532,6 +1531,12 @@ function createWindow() {
     }
     else if (act === 'tint' || act === 'reader') {
       settings.looks = { [hostOf(arg('open') || '')]: act };
+    }
+    // --do=lookpair --pair=N: that look applied and the Look sheet open.
+    else if (act === 'lookpair') {
+      settings.pair = +arg('pair') || 0;
+      setTimeout(() => cmd('look'), 4500);
+      if (arg('scroll')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelector('#sheet .scroll').scrollTop = ${+arg('scroll')}`), 6000);
     }
     else if (act === 'maildock') {
       settings.places = { mail: 'right' };

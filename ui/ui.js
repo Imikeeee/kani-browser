@@ -107,6 +107,13 @@ function applyLook() {
   root.setProperty('--a', ground(swap ? p.b : p.a));
   root.setProperty('--b', shift(swap ? p.a : p.b));
   root.setProperty('--c', shift(p.c && !swap ? p.c : swap ? p.a : p.b));
+  // Five-tone looks also name the surface (strip, cards, sheets) and the quiet ink; the rest mix them.
+  if (p.d && !swap) {
+    root.setProperty('--a2', ground(p.d));
+    root.setProperty('--a3', `color-mix(in oklch, ${ground(p.d)} 80%, var(--b))`);
+  } else ['--a2', '--a3'].forEach((v) => root.removeProperty(v));
+  if (p.e && !swap) root.setProperty('--b2', shift(p.e));
+  else root.removeProperty('--b2');
   // Kani's menus are their own small window, so they are told the colours.
   api.send('ui:look', { a: root.getPropertyValue('--a'), b: root.getPropertyValue('--b'), c: root.getPropertyValue('--c') });
 }
@@ -174,7 +181,7 @@ function tileRects(ids) {
     const across = L === 'cols';
     const one = ((across ? W : H) - GAP * (n - 1)) / n;
     ids.forEach((id, i) => out.set(id, across ? { x: i * (one + GAP), y: 0, w: one, h: H } : { x: 0, y: i * (one + GAP), w: W, h: one }));
-  } else if (!(L === 'main' && n > 2) && (L === 'grid' || n === 2 || S.settings.tile === 'grid')) {
+  } else if (!(L === 'main' && n > 2) && (L === 'grid' || n === 2)) {
     const c = n === 2 ? 2 : Math.ceil(Math.sqrt(n));
     const r = Math.ceil(n / c);
     const w = (W - GAP * (c - 1)) / c;
@@ -1608,6 +1615,7 @@ function buildMail(root) {
       ...accts.map((a) => {
         const b = tab(a.id, show(a), unread(a.id));
         b.title = a.email;
+        if (a.color) b.style.setProperty('--acct', a.color);
         const rename = async () => {
           const v = await editText(b, a.label || '');
           if (v == null) return;
@@ -1619,6 +1627,7 @@ function buildMail(root) {
           ['Compose from this account', () => write({ from: a.id })],
           ['Rename (shown instead of the address)', rename],
           a.label && ['Show the address again', async () => (await mail({ do: 'rename', id: a.id, label: '' }), load())],
+          ['Colour', () => pickColor(b, a)],
           '-',
           ['Remove this account from Kani', async () => {
             await mail({ do: 'remove', id: a.id });
@@ -1631,13 +1640,23 @@ function buildMail(root) {
       h('button', { class: 'opt', onclick: () => addForm() }, 'Add account'),
     );
   };
+  // A row of colours under the account's button; picking one marks that account's mail everywhere.
+  const ACCT_COLORS = ['#e8553f', '#f2a93b', '#e6d34a', '#5cc77a', '#3fb8c9', '#4f7dff', '#9b6bff', '#e86fb2'];
+  const pickColor = (b, a) => {
+    const row = h('div', { class: 'swatches' },
+      ...ACCT_COLORS.map((c) => h('button', { class: c === a.color ? 'sel' : '', title: c, style: `background:${c}`, onclick: async () => (await mail({ do: 'color', id: a.id, color: c }), load()) })),
+      h('button', { class: 'none' + (a.color ? '' : ' sel'), title: 'No colour', onclick: async () => (await mail({ do: 'color', id: a.id, color: '' }), load()) }),
+    );
+    flip.querySelector('.swatches')?.remove();
+    b.after(row);
+  };
   const drawList = () => {
     const shown = msgs.filter((m) => cur === 'all' || m.acct === cur);
     list.replaceChildren(
       ...shown.map((m) => {
         const row = h(
           'div',
-          { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), onclick: () => read(m) },
+          { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), style: accts.find((a) => a.id === m.acct)?.color ? `--acct:${accts.find((a) => a.id === m.acct).color}` : null, onclick: () => read(m) },
           h('div', { class: 'top' }, h('b', null, m.from), h('i', null, when(m.date))),
           h('div', { class: 'sub' }, m.subject),
           cur === 'all' && accts.length > 1 && h('div', { class: 'to' }, nameOf(m.acct)),
@@ -2048,27 +2067,6 @@ function buildLook() {
     }
     return box;
   };
-  const tileChoice = () => {
-    const box = h('div', { class: 'tilepick' });
-    const pic = (value, label, cells) => {
-      const p = h('div', { class: 'tp' }, ...cells.map((c) => {
-        const d = h('span');
-        Object.assign(d.style, c);
-        return d;
-      }));
-      const b = h('button', { class: 'tc' + (s.tile === value ? ' sel' : '') }, p, h('span', null, label));
-      b.onclick = () => {
-        [...box.children].forEach((x) => x.classList.toggle('sel', x === b));
-        set({ tile: value });
-      };
-      return b;
-    };
-    box.append(
-      pic('main', 'One big, the rest stacked', [{ gridRow: '1 / 3' }, {}, {}]),
-      pic('grid', 'Even grid', [{}, {}, {}, {}]),
-    );
-    return box;
-  };
   const hue = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(s.hue) });
   // The slider is a strip of what you would get: ground on top, accent under it, at every position.
   const paintHue = () => {
@@ -2092,7 +2090,7 @@ function buildLook() {
       box = h('div', { class: 'pairs' });
       presets.append(h('h3', null, group), box);
     }
-    const btn = h('button', { class: 'pair' + (i === s.pair ? ' sel' : ''), title: p.name, style: `background:${p.a};color:${p.b}` }, h('u', { style: `background:${p.c || p.b}` }), h('span', null, p.name));
+    const btn = h('button', { class: 'pair' + (i === s.pair ? ' sel' : ''), title: p.name, style: `background:${p.a};color:${p.b}` }, h('i', null, ...[p.c || p.b, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name));
     btn.addEventListener('click', () => {
       presets.querySelectorAll('.pair').forEach((b) => b.classList.toggle('sel', b === btn));
       hue.value = 0;
@@ -2152,9 +2150,6 @@ function buildLook() {
       h(
         'div',
         null,
-      h('h2', null, 'Tiles'),
-      h('p', null, 'How three or four tiled pages start out. You can still drag tabs to any edge afterwards.'),
-      tileChoice(),
       h('h2', null, 'Search with'),
       seg('search', Object.entries(ENGINES)),
       h('h2', null, 'Proton Pass'),
@@ -2179,7 +2174,7 @@ function buildLook() {
   );
 }
 
-// A sheet can be dragged by its top and resized from its corner, so what is behind it stays in view.
+// A sheet can be dragged by its top and resized from any edge, so what is behind it stays in view.
 // Double-click the top to put it back in the middle.
 let sheetBox = null;
 function placeSheet() {
@@ -2202,18 +2197,52 @@ function placeSheet() {
   scrim.classList.add('clear');
 }
 const readSheet = () => (sheetBox = { x: sheet.offsetLeft, y: sheet.offsetTop, w: sheet.offsetWidth, h: sheet.offsetHeight });
+// Any edge or corner of a floating sheet resizes it: the pointer says which way when it is close enough.
+const EDGE = 8;
+const canResize = () => !sheet.classList.contains('full') && !sheet.classList.contains('shield') && !sheet.classList.contains('downloads');
+function edgeAt(e) {
+  if (!canResize()) return '';
+  const r = sheet.getBoundingClientRect();
+  const y = e.clientY - r.top < EDGE ? 'n' : r.bottom - e.clientY < EDGE ? 's' : '';
+  const x = e.clientX - r.left < EDGE ? 'w' : r.right - e.clientX < EDGE ? 'e' : '';
+  return y + x;
+}
+sheet.addEventListener('pointermove', (e) => {
+  if (e.buttons) return;
+  const d = edgeAt(e);
+  sheet.style.cursor = d ? d + '-resize' : '';
+});
+sheet.addEventListener('pointerleave', () => (sheet.style.cursor = ''));
 sheet.addEventListener('pointerdown', (e) => {
-  const grip = e.offsetX > sheet.clientWidth - 22 && e.offsetY > sheet.clientHeight - 22 && e.target === sheet;
-  const top = e.target.closest('#sheet > header') && !e.target.closest('button, input, a');
-  if (!grip && !top) return;
+  const edge = e.button === 0 ? edgeAt(e) : '';
+  const top = !edge && e.target.closest('#sheet > header') && !e.target.closest('button, input, a');
+  if (!edge && !top) return;
+  e.preventDefault();
   readSheet();
   placeSheet();
-  if (!top) return;
+  const start = { ...sheetBox, px: e.clientX, py: e.clientY };
   const from = { x: e.clientX - sheetBox.x, y: e.clientY - sheetBox.y };
   sheet.setPointerCapture(e.pointerId);
   const move = (m) => {
-    sheetBox.x = m.clientX - from.x;
-    sheetBox.y = m.clientY - from.y;
+    if (!edge) {
+      sheetBox.x = m.clientX - from.x;
+      sheetBox.y = m.clientY - from.y;
+    } else {
+      const dx = m.clientX - start.px;
+      const dy = m.clientY - start.py;
+      const minW = 380;
+      const minH = 260;
+      if (edge.includes('e')) sheetBox.w = Math.max(minW, start.w + dx);
+      if (edge.includes('s')) sheetBox.h = Math.max(minH, start.h + dy);
+      if (edge.includes('w')) {
+        sheetBox.w = Math.max(minW, start.w - dx);
+        sheetBox.x = start.x + start.w - sheetBox.w;
+      }
+      if (edge.includes('n')) {
+        sheetBox.h = Math.max(minH, start.h - dy);
+        sheetBox.y = start.y + start.h - sheetBox.h;
+      }
+    }
     placeSheet();
   };
   const up = () => {

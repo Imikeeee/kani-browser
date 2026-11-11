@@ -57,7 +57,7 @@ async function withInbox(a, fn, pass) {
   }
 }
 
-const pub = (a) => ({ id: a.id, email: a.email, name: a.name, kind: a.kind, label: a.label || '' });
+const pub = (a) => ({ id: a.id, email: a.email, name: a.name, kind: a.kind, label: a.label || '', color: a.color || '' });
 
 async function add(op) {
   const email = text(op.email, 200).trim().toLowerCase();
@@ -192,6 +192,15 @@ function rename(op) {
   save();
   return { ok: true };
 }
+// A colour of your own for an account, so its mail is easy to tell apart in the shared inbox.
+function recolor(op) {
+  load();
+  const a = accounts.find((x) => x.id === op.id);
+  if (!a) return { error: 'No such account.' };
+  a.color = /^#[0-9a-f]{6}$/i.test(op.color || '') ? op.color : '';
+  save();
+  return { ok: true };
+}
 
 function remove(op) {
   load();
@@ -209,5 +218,6 @@ module.exports = function mail(op) {
   if (op.do === 'send') return send(op);
   if (op.do === 'remove') return remove(op);
   if (op.do === 'rename') return rename(op);
+  if (op.do === 'color') return recolor(op);
   return null;
 };

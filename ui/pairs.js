@@ -56,5 +56,23 @@ const PAIRS = [
   { g: 'Soft', name: 'Oat', a: '#e4dccb', b: '#2f2a20', c: '#6b5a2e', dark: false },
   { g: 'Soft', name: 'Rosewood', a: '#3a2428', b: '#f0dcd8', c: '#d99a8f', dark: true },
   { g: 'Soft', name: 'Olive grove', a: '#33382a', b: '#e7e6d4', c: '#c9b56a', dark: true },
+  // Four and five tones: d is the surface (strip, cards, sheets), e the quiet ink under the main one.
+  { g: 'Four tones', name: 'Tobacco', a: '#1a1410', d: '#2c2119', b: '#f1e4cf', c: '#e8a33d', dark: true },
+  { g: 'Four tones', name: 'Night pool', a: '#071722', d: '#0f2b3a', b: '#e2f1f4', c: '#41d6c3', dark: true },
+  { g: 'Four tones', name: 'Velvet', a: '#1d0c1f', d: '#33163a', b: '#f7e4ef', c: '#ff7ab6', dark: true },
+  { g: 'Four tones', name: 'Gallery', a: '#f3f1ec', d: '#e3ded3', b: '#1b1a17', c: '#2346d8', dark: false },
+  { g: 'Four tones', name: 'Pistachio', a: '#e6efd9', d: '#cfdfbd', b: '#1d2a14', c: '#b23a5b', dark: false },
+  { g: 'Four tones', name: 'Concrete', a: '#d9d7d2', d: '#c3c0b9', b: '#161616', c: '#ff5a1f', dark: false },
+
+  { g: 'Five tones', name: 'Sunset strip', a: '#1b1024', d: '#2e1838', b: '#ffe6d1', e: '#ff9f80', c: '#ffcf4a', dark: true },
+  { g: 'Five tones', name: 'Kyoto', a: '#141210', d: '#24201b', b: '#efe6d6', e: '#b8a88a', c: '#d6452c', dark: true },
+  { g: 'Five tones', name: 'Reef', a: '#04222b', d: '#0b3640', b: '#e8fbf6', e: '#79c9c0', c: '#ff7b5c', dark: true },
+  { g: 'Five tones', name: 'Arcade', a: '#120c2b', d: '#221a4d', b: '#f2eeff', e: '#9d8cff', c: '#3dffb0', dark: true },
+  { g: 'Five tones', name: 'Forest floor', a: '#121a12', d: '#1f2b1d', b: '#e9eedb', e: '#a3b88a', c: '#e88b3a', dark: true },
+  { g: 'Five tones', name: 'Bordeaux', a: '#1e0b10', d: '#33141c', b: '#f6e1dc', e: '#c98a8f', c: '#e9c46a', dark: true },
+  { g: 'Five tones', name: 'Riviera', a: '#f4efe4', d: '#e4ecef', b: '#13293d', e: '#5a7489', c: '#e2572b', dark: false },
+  { g: 'Five tones', name: 'Orchard', a: '#f6efd9', d: '#eadfbd', b: '#2a2414', e: '#7a6a3a', c: '#c4372f', dark: false },
+  { g: 'Five tones', name: 'Blueprint', a: '#e7eef6', d: '#d2dff0', b: '#0d2342', e: '#4b6a94', c: '#f2542d', dark: false },
+  { g: 'Five tones', name: 'Lido', a: '#fde7dd', d: '#f6d3c4', b: '#1d2b4f', e: '#6b5a7a', c: '#0b8f84', dark: false },
 ];
 if (typeof module !== 'undefined') module.exports = PAIRS;
