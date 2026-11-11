@@ -510,6 +510,12 @@ async function fill() {
   drawList();
 }
 
+async function forgetItem(it) {
+  if (!it || !it.url || (it.kind !== 'History' && it.kind !== 'Bookmark')) return;
+  await api.invoke('suggest:forget', it.url);
+  fill();
+}
+
 function drawList() {
   list.replaceChildren(
     ...bar.items.map((it, i) => {
@@ -519,6 +525,14 @@ function drawList() {
       const li = h('li', { class: i === bar.sel ? 'sel' : '' }, lead, h('span', { class: 'name' }, it.title), h('span', { class: 'sub' }, it.sub || ''), h('span', { class: 'kind' }, it.kind));
       li.addEventListener('mousemove', () => i !== bar.sel && ((bar.sel = i), markSel()));
       li.addEventListener('click', (e) => runItem(it, { ctrl: e.ctrlKey, shift: e.shiftKey }));
+      // A wrong or stale address can be taken out of the suggestions for good.
+      if (it.url && (it.kind === 'History' || it.kind === 'Bookmark')) {
+        onMenu(li, () => [
+          ['Open in a new tab', () => runItem(it, { ctrl: true })],
+          '-',
+          [it.kind === 'Bookmark' ? 'Remove this bookmark' : 'Remove from suggestions', () => forgetItem(it)],
+        ]);
+      }
       return li;
     }),
   );
@@ -577,6 +591,10 @@ q.addEventListener('keydown', (e) => {
       q.value = it.url;
       bar.touched = true;
     }
+  } else if (e.key === 'Delete' && e.shiftKey) {
+    // Shift+Delete, as in Chrome: drop the highlighted suggestion.
+    e.preventDefault();
+    forgetItem(bar.items[bar.sel]);
   } else if (e.key === 'Enter') {
     e.preventDefault();
     runItem(bar.items[bar.sel], { ctrl: e.ctrlKey || e.altKey, shift: e.shiftKey });

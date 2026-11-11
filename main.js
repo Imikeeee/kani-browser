@@ -1053,6 +1053,20 @@ function createWindow() {
   });
   handle('thumbs', () => Object.fromEntries(order.map((id) => [id, tabs.get(id).snap || null])));
   handle('suggest', (q) => suggest(q));
+  // Take one address out of what the bar offers: its history entry, and its bookmark if it has one.
+  handle('suggest:forget', (url) => {
+    url = String(url || '');
+    history.delete(url);
+    if (markSet.has(url)) {
+      const strip = (list) => list.filter((n) => (n.children ? ((n.children = strip(n.children)), true) : n.url !== url));
+      marks = strip(marks);
+      indexMarks();
+      saveMarks();
+    }
+    saveHistory();
+    push();
+    return true;
+  });
   handle('marks:get', () => ({ tree: marks, icons }));
   handle('home', () => {
     const d = home();
