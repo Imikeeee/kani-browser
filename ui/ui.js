@@ -163,9 +163,20 @@ function tileRects(ids) {
   return out;
 }
 
+// The grid's own bar: how many tabs, and the one-click way out of tiling.
+const overBar = h(
+  'div',
+  { id: 'overbar', hidden: '' },
+  h('b'),
+  h('span', null, 'Click a card to go to it. The two-panes button on a card tiles it with the page you\'re on.'),
+  h('button', { class: 'opt', onclick: () => api.send('tab:untile-all') }, 'Untile all'),
+);
+stage.append(overBar);
+const OVER_TOP = 40;
+
 function overRects() {
   const W = stage.clientWidth;
-  const H = stage.clientHeight;
+  const H = stage.clientHeight - OVER_TOP;
   const ids = S.tabs.map((t) => t.id);
   const n = ids.length;
   // The cards fill the whole stage. Pick the column count that keeps them closest to the shape of a page.
@@ -191,7 +202,7 @@ function overRects() {
     const row = Math.floor(i / c);
     const inRow = row === r - 1 ? n - row * c : c; // a short last row stretches to fill
     const w = (W - pad * 2 - gap * (inRow - 1)) / inRow;
-    out.set(id, { x: pad + (i - row * c) * (w + gap), y: pad + row * (hh + gap), w, h: hh });
+    out.set(id, { x: pad + (i - row * c) * (w + gap), y: OVER_TOP + pad + row * (hh + gap), w, h: hh });
   });
   out.cols = c;
   return out;
@@ -251,6 +262,9 @@ function layoutPanes(anim) {
   for (const id of appEls.keys()) if (!S.tabs.some((t) => t.id === id)) appEls.delete(id);
   const T = mode === 'over' ? overRects() : tileRects(S.shown);
   panes.classList.toggle('over', mode === 'over');
+  overBar.hidden = mode !== 'over';
+  $('b', overBar).textContent = S.tabs.length + (S.tabs.length === 1 ? ' tab' : ' tabs');
+  $('button', overBar).hidden = !S.tabs.some((t) => t.group);
   for (const [id, el] of paneEls) {
     if (T.has(id)) continue;
     paneEls.delete(id);
@@ -437,23 +451,26 @@ function renderTabs(anim) {
   $('#b-mail').classList.toggle('live', !!a && a.url === 'kani://mail');
 }
 
-/* ---------- drag a tab down onto the page to tile it ---------- */
+/* ---------- dragging a tab: along the strip to move it, down onto the page to tile it ---------- */
 
-// Pull a tab down out of the strip: an outline shows where it will land beside what is on screen, and
-// letting go there tiles it. Letting go back up in the strip, or pressing Esc, changes nothing.
+// Down onto the page: every place it can go is outlined. An empty place adds it beside what is on screen,
+// a place that holds a page takes that page's spot (the other page goes back to being an ordinary tab), and
+// a tab that is already on screen swaps places with the one you drop it on. Esc, or letting go anywhere
+// else, changes nothing.
 let tabDrag = null;
-const dropEl = h('div', { id: 'drop', hidden: '' }, h('span'));
+const dropEl = h('div', { id: 'drop', hidden: '' });
 stage.append(dropEl);
 
 function tabDragStart(el, t, e) {
   if (e.button !== 0 || e.target.closest('button') || ui) return;
-  tabDrag = { id: t.id, el, x: e.clientX, y: e.clientY, on: false, ok: false, ptr: e.pointerId, re: false, at: 0 };
+  tabDrag = { id: t.id, el, x: e.clientX, y: e.clientY, on: false, ptr: e.pointerId, re: false, at: 0, slots: [], hit: null };
   el.setPointerCapture(e.pointerId);
 }
 async function tabDragMove(e) {
   const d = tabDrag;
   if (!d || e.pointerId !== d.ptr) return;
-  const below = e.clientY > stage.getBoundingClientRect().top + 6;
+  const st = stage.getBoundingClientRect();
+  const below = e.clientY > st.top + 6;
   // Sideways along the strip: the tab moves to where the pointer is.
   if (!d.on && !below && (d.re || Math.abs(e.clientX - d.x) > 10)) {
     d.re = true;
@@ -472,39 +489,51 @@ async function tabDragMove(e) {
     return;
   }
   if (!d.on) {
-    if (!below || Math.abs(e.clientY - d.y) < 12) return;
+    if (!below || Math.abs(e.clientY - d.y) < 12 || !active()) return;
     d.on = true;
-    const full = S.shown.length >= 4;
+    d.el.classList.add('lift');
     const here = S.shown.includes(d.id);
-    d.ok = !full && !here && !!active();
-    $('span', dropEl).textContent = here ? 'This tab is already on screen' : full ? 'Four pages side by side is the most' : !active() ? '' : 'Let go to tile it here';
+    const ids = !here && S.shown.length < 4 ? [...S.shown, d.id] : S.shown.slice();
     await coverOn('drag');
     if (tabDrag !== d) return;
-    const r = d.ok ? tileRects([...S.shown, d.id]).get(d.id) : { x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight };
-    Object.assign(dropEl.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
-    dropEl.classList.toggle('no', !d.ok);
+    const T = tileRects(ids);
+    const name = (id) => {
+      const t = S.tabs.find((x) => x.id === id);
+      const s = t ? t.title : '';
+      return s.length > 28 ? s.slice(0, 27) + '…' : s;
+    };
+    d.slots = ids
+      .filter((id) => !(here && id === d.id))
+      .map((id) => {
+        const r = T.get(id);
+        const kind = id === d.id ? 'add' : here ? 'swap' : 'replace';
+        const el = h('div', { class: 'slot ' + kind }, h('span', null, kind === 'add' ? 'Add it here' : (kind === 'swap' ? 'Swap with ' : 'Replace ') + name(id)));
+        Object.assign(el.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+        return { id, r, kind, el };
+      });
+    dropEl.replaceChildren(...(d.slots.length ? d.slots.map((s) => s.el) : [h('div', { class: 'slot none' }, h('span', null, 'This page is already on screen'))]));
     dropEl.hidden = false;
-    d.el.classList.add('lift');
   }
-  dropEl.classList.toggle('in', below);
-  d.below = below;
+  const x = e.clientX - st.left;
+  const y = e.clientY - st.top;
+  d.hit = below ? d.slots.find((s) => x >= s.r.x && x <= s.r.x + s.r.w && y >= s.r.y && y <= s.r.y + s.r.h) || null : null;
+  for (const s of d.slots) s.el.classList.toggle('in', s === d.hit);
 }
 function tabDragEnd(e, cancel) {
   const d = tabDrag;
   if (!d || (e && e.pointerId !== d.ptr)) return;
   tabDrag = null;
   d.el.classList.remove('lift');
-  if (d.re) {
+  // The click that follows a drag must not also switch tabs.
+  if (d.re || d.on) {
     d.el.dataset.dragged = '1';
     setTimeout(() => delete d.el.dataset.dragged, 0);
   }
   if (!d.on) return;
   dropEl.hidden = true;
-  // The click that follows a drag must not also switch tabs.
-  d.el.dataset.dragged = '1';
-  setTimeout(() => delete d.el.dataset.dragged, 0);
-  if (!cancel && d.ok && d.below) retile('tile', d.id).then(() => coverOff('drag'));
-  else coverOff('drag');
+  const hit = cancel ? null : d.hit;
+  if (!hit) return coverOff('drag');
+  (hit.kind === 'add' ? retile('tile', d.id) : retile('replace', { id: d.id, old: hit.id })).then(() => coverOff('drag'));
 }
 window.addEventListener('keydown', (e) => e.key === 'Escape' && tabDrag && tabDragEnd(null, true), true);
 
@@ -1553,7 +1582,7 @@ function buildLook() {
   paintStrength();
   strength.addEventListener('input', () => set({ strength: +strength.value }));
   const keys = [
-    ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Step back', 'Ctrl+Space'], ['Bookmarks', 'Ctrl+B'],
+    ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['See every tab, the grid', 'Ctrl+G'], ['Bookmarks', 'Ctrl+B'],
     ['Bookmark this page', 'Ctrl+D'], ['History', 'Ctrl+H'], ['Tile a tab beside this one', 'Shift+click it'], ['Find on page', 'Ctrl+F'], ['Close tab', 'Ctrl+W'],
     ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next tab', 'Ctrl+Tab'], ['Proton Pass', 'Ctrl+Shift+X'],
   ];

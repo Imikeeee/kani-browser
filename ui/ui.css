@@ -347,3 +347,15 @@ button:disabled { opacity: .5; }
 .pane.wait .shot { opacity: .8; }
 .pane.wait::after { content: ''; position: absolute; left: 0; top: 0; height: 2px; width: 30%; border-radius: 2px; background: var(--c); animation: load 1.1s ease-in-out infinite; }
 @keyframes load { from { transform: translateX(-100%); } to { transform: translateX(234%); } }
+
+/* ---------- places a dragged tab can go ---------- */
+#drop { inset: 0; left: 0; top: 0; width: auto; height: auto; border: 0; background: none; display: block; }
+#drop .slot { position: absolute; border-radius: 10px; border: 2px dashed color-mix(in oklch, var(--c) 50%, transparent); background: color-mix(in oklch, var(--a) 45%, transparent); display: grid; place-items: center; transition: background .12s, border-color .12s; }
+#drop .slot span { padding: 8px 14px; border-radius: 8px; background: var(--a); color: var(--b2); font-weight: 600; max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#drop .slot.in { border-color: var(--c); border-style: solid; background: color-mix(in oklch, var(--c) 32%, transparent); }
+#drop .slot.in span { background: var(--c); color: var(--a); }
+#drop .slot.none { inset: 0; border-color: var(--a3); }
+/* ---------- the grid's bar ---------- */
+#overbar { position: absolute; z-index: 3; left: 12px; right: 12px; top: 6px; height: 34px; display: flex; align-items: center; gap: 14px; color: var(--b2); font-size: 13px; }
+#overbar b { color: var(--b); font-weight: 600; }
+#overbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

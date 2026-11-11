@@ -862,7 +862,7 @@ function onKey(e, input) {
   else if (c && s && k === 't') closed.length && createTab(closed.pop());
   else if (c && !s && k === 'w') activeId && closeTab(activeId);
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
-  else if (c && k === ' ') cmd('overview');
+  else if (c && (k === ' ' || (!s && k === 'g'))) cmd('overview');
   else if (c && !s && k === 'b') cmd('marks');
   else if (c && !s && k === 'h') cmd('history');
   else if (c && !s && k === 'd') markKey();
@@ -1070,6 +1070,33 @@ function createWindow() {
   on('tab:mute', (id) => muteTab(id));
   on('tab:tile', (id) => tile(id));
   on('tab:untile', (id) => untile(id));
+  on('tab:untile-all', () => {
+    for (const t of tabs.values()) t.group = 0;
+    layoutViews();
+    push();
+  });
+  // A tab dropped on a tile. Both on screen already: they swap places. Otherwise the dropped tab takes the
+  // tile, and the page that was there goes back to being an ordinary tab.
+  on('tab:replace', ({ id, old } = {}) => {
+    const a = tabs.get(old);
+    const b = tabs.get(id);
+    if (!a || !b || a === b) return;
+    const ia = order.indexOf(old);
+    const ib = order.indexOf(id);
+    if (b.group && b.group === a.group) {
+      order[ia] = id;
+      order[ib] = old;
+    } else {
+      b.group = a.group;
+      a.group = 0;
+      order.splice(ib, 1);
+      order.splice(order.indexOf(old), 0, id);
+      tidyGroups();
+      if (activeId === old) return activate_(id);
+    }
+    layoutViews();
+    push();
+  });
   on('tab:reopen', () => closed.length && createTab(closed.pop()));
   on('nav:go', (m) => go(m || {}));
   on('nav:back', () => activeWc() && activeWc().navigationHistory.goBack());
