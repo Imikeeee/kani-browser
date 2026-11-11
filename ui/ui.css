@@ -426,3 +426,15 @@ body:not(.docked) #dockgrip { display: none; }
 /* full page */
 #sheet.full { top: 0; bottom: 0; left: 0; right: 0; width: auto; max-width: none; margin: 0; resize: none; }
 #sheet.full > header { cursor: default; }
+
+/* ---------- the Mail tab's bar ---------- */
+.pane .app.mailbar { bottom: auto; height: 40px; flex-direction: row; align-items: center; gap: 6px; padding: 0 8px 0 12px; background: var(--a); }
+.mailbar b { font-size: 15px; font-weight: 700; font-stretch: 75%; margin-right: 8px; }
+.mailbar .acct { height: 28px; padding: 0 10px; border-radius: 7px; display: flex; align-items: center; gap: 8px; background: var(--a2); color: var(--b2); font-weight: 600; white-space: nowrap; max-width: 260px; }
+.mailbar .acct span { overflow: hidden; text-overflow: ellipsis; }
+.mailbar .acct:hover { color: var(--b); background: var(--a3); }
+.mailbar .acct.on { background: var(--c); color: var(--a); }
+.mailbar .acct i { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: 5px; background: color-mix(in oklch, currentColor 16%, transparent); }
+.mailbar .acct.add { background: none; }
+.mailbar .gap { flex: 1; }
+.mailbar .quiet { color: var(--b2); font-size: 12px; }

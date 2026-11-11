@@ -333,13 +333,31 @@ async function openMail() {
   if (ui) await closeUi();
   api.send('nav:go', { text: 'kani://mail' });
 }
+// The bar on top of the Mail tab: one button per Google account you're signed into, with its unread count.
+function drawMailBar(a, id) {
+  const t = S.tabs.find((x) => x.id === id);
+  const accts = S.mail || [];
+  const key = JSON.stringify([accts, t && t.mailU]);
+  if (a.dataset.key === key) return;
+  a.dataset.key = key;
+  const btn = (x) =>
+    h('button', { class: 'acct' + (t && t.mailU === x.u ? ' on' : ''), title: x.email, onclick: () => api.send('mail:go', x.u) },
+      h('span', null, x.email.replace(/@gmail\.com$/, '')), x.unread > 0 && h('i', null, x.unread > 999 ? '999+' : String(x.unread)));
+  a.replaceChildren(
+    h('b', null, 'Mail'),
+    ...(accts.length ? accts.map(btn) : [h('span', { class: 'quiet' }, 'Sign into Gmail below. Every Google account you add shows up here.')]),
+    h('span', { class: 'gap' }),
+    h('button', { class: 'acct add', onclick: () => api.send('mail:go', 'add') }, 'Add an account'),
+  );
+}
+
 function appEl(id, url) {
   let a = appEls.get(id);
   if (!a && url === 'kani://mail') {
-    a = h('div', { class: 'app mail' });
-    buildMail(a);
+    a = h('div', { class: 'app mailbar' });
     appEls.set(id, a);
   }
+  if (a && url === 'kani://mail') drawMailBar(a, id);
   return a;
 }
 
