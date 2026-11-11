@@ -981,6 +981,17 @@ function createWindow() {
         if (pop) pop.executeJavaScript(`(() => { if (${JSON.stringify(arg('hold') || '')}) { window.close = () => console.log('kani: close held'); window.addEventListener('unhandledrejection', (e) => console.log('kani: rejected', String(e.reason && e.reason.stack || e.reason))); } const b = [...document.querySelectorAll('button')].find((x) => /sign in/i.test(x.innerText)); if (b) b.click(); return !!b; })()`, true).then((ok) => console.log('pass sign-in pressed:', ok), (err) => console.log('pass sign-in press failed:', String(err)));
       }, 8000);
     }
+    // --do=type --text=words: types into the page's first text field, presses Continue or Next, prints what the page says.
+    else if (act === 'type') setTimeout(async () => {
+      const wc = tabs.get(order[0]).view.webContents;
+      const pick = "input[autocomplete='username'], input[name='text'], input[type='email'], input[type='text']";
+      console.log('field:', await wc.executeJavaScript(`(() => { const i = document.querySelector("${pick}"); if (i) i.focus(); return !!i; })()`));
+      wc.insertText(arg('text') || '');
+      await new Promise((r) => setTimeout(r, 800));
+      console.log('pressed:', await wc.executeJavaScript("(() => { const b = [...document.querySelectorAll('button, [role=button]')].find((x) => /^(continue|next)$/i.test(x.innerText.trim())); if (b) b.click(); return !!b; })()"));
+      await new Promise((r) => setTimeout(r, 5000));
+      console.log('page says:', JSON.stringify(await wc.executeJavaScript('document.body.innerText.slice(0, 400)')));
+    }, 6000);
     else if (act) setTimeout(() => cmd(act === 'bar' ? 'bar' : act, act === 'bar' ? 'new' : undefined), 4500);
     setTimeout(async () => {
       try {

@@ -16,6 +16,29 @@ const page = (id) => {
   return p;
 };
 
+// The site a host belongs to: api.x.com and x.com are both x.com, news.bbc.co.uk is bbc.co.uk.
+const site = (u) => {
+  let h;
+  try {
+    h = new URL(u).hostname;
+  } catch {
+    return '';
+  }
+  const p = h.split('.');
+  const two = p.length > 2 && p[p.length - 1].length === 2 && /^(co|com|org|net|ac|gov|edu|ne|or)$/.test(p[p.length - 2]);
+  return p.slice(two ? -3 : -2).join('.');
+};
+// A site's own requests are never blocked, only other companies' ads and trackers. Blocking a site's own
+// calls is what breaks sign-ins and buttons (X's sign-in failed with two of api.x.com's stopped).
+const ownSite = (d) => {
+  try {
+    const top = d.webContents && d.webContents.getURL();
+    return !!top && site(top) !== '' && site(top) === site(d.url);
+  } catch {
+    return false;
+  }
+};
+
 // paused(wc): true when that page's site is let through. skip(wc): never touch it (Kani's own UI).
 async function init(ses, { dir, paused, skip, changed, allow = () => false }) {
   const file = path.join(dir, 'blocklists.bin');
@@ -30,7 +53,7 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false }) {
       write: fs.promises.writeFile,
     });
     const before = engine.onBeforeRequest;
-    engine.onBeforeRequest = (d, cb) => (allow(d.url) || (d.webContents && (skip(d.webContents) || paused(d.webContents))) ? cb({}) : before(d, cb));
+    engine.onBeforeRequest = (d, cb) => (allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents))) ? cb({}) : before(d, cb));
     const cosmetic = engine.onInjectCosmeticFilters;
     engine.onInjectCosmeticFilters = (e, url, msg) => {
       if (!/^https?:/.test(url) || skip(e.sender) || paused(e.sender)) return;
