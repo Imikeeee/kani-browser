@@ -834,7 +834,9 @@ function askBox(o) {
 // prompt() from a page: the page waits (as in any browser) until the box is answered.
 // Open and save windows go through Atrium (Sean's file browser) when it's on this PC: Atrium.exe --pick opens its own
 // picker window and writes what you chose to a file. Without Atrium, Windows' own windows open as before.
-const ATRIUM = 'E:\\vibecoding\\atrium\\src\\Atrium\\bin\\Debug\\net10.0-windows10.0.19041.0\\Atrium.exe';
+// the installed Atrium (tools/release.ps1 in the atrium repo), else its test build
+const ATRIUM = [path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Atrium', 'Atrium.exe'), 'E:\\vibecoding\\atrium\\src\\Atrium\\bin\\Debug\\net10.0-windows10.0.19041.0\\Atrium.exe']
+  .find(f => { try { return fs.existsSync(f); } catch { return false; } }) || 'E:\\vibecoding\\atrium\\src\\Atrium\\bin\\Debug\\net10.0-windows10.0.19041.0\\Atrium.exe';
 const hasAtrium = () => { try { return fs.existsSync(ATRIUM); } catch { return false; } };
 // Show in folder: Atrium opens the folder with the file picked (a tab in the running one); Explorer without it
 function revealFile(p) {
