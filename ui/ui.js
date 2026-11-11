@@ -148,6 +148,20 @@ function tileRects(ids) {
   const n = ids.length;
   const out = new Map();
   const L = S.layout;
+  // A tiled set laid out the way it was dropped together.
+  const inTree = (t) => (!t ? [] : t.id != null ? [t.id] : t.kids.flatMap(inTree));
+  const tl = S.tree ? inTree(S.tree) : [];
+  if (n > 1 && tl.length === n && ids.every((id) => tl.includes(id))) {
+    const lay = (t, x, y, w, hh) => {
+      if (t.id != null) return void out.set(t.id, { x, y, w, h: hh });
+      const k = t.kids.length;
+      const row = t.dir === 'row';
+      const one = ((row ? w : hh) - GAP * (k - 1)) / k;
+      t.kids.forEach((c, i) => lay(c, row ? x + i * (one + GAP) : x, row ? y : y + i * (one + GAP), row ? one : w, row ? hh : one));
+    };
+    lay(S.tree, 0, 0, W, H);
+    return out;
+  }
   if (n === 1) out.set(ids[0], { x: 0, y: 0, w: W, h: H });
   else if (L === 'cols' || L === 'rows') {
     // n side by side, or n stacked
@@ -215,7 +229,7 @@ function drawOverBar() {
   });
   const p = overPick;
   $('#overbar > span').textContent = !p
-    ? 'Click a card to go to it. Or pick a layout, then the cards to put in it.'
+    ? 'Click a card to go to it. To tile, drag a tab from the top bar onto a page.'
     : p.lay.n === 1
       ? 'Click the card to show on its own.'
       : `Click ${p.lay.n} cards in the order you want them. ${p.ids.length} of ${p.lay.n} picked.`;
@@ -518,21 +532,24 @@ function renderTabs(anim) {
   $('#b-mail').classList.toggle('live', !!a && a.url === 'kani://mail');
 }
 
-/* ---------- dragging a tab: along the strip to move it, down onto the page to tile it ---------- */
+/* ---------- dragging a tab: along the strip to move it, down onto a page to tile it ---------- */
 
-// Down onto the page: every place it can go is outlined. An empty place adds it beside what is on screen,
-// a place that holds a page takes that page's spot (the other page goes back to being an ordinary tab), and
-// a tab that is already on screen swaps places with the one you drop it on. Esc, or letting go anywhere
-// else, changes nothing.
+// Down onto a page, like T3's lanes: near an edge of a page, the half it would take lights up; in the
+// middle, the whole page lights up and the tab takes its place. Let go to do it, Esc or the strip to cancel.
 let tabDrag = null;
-const dropEl = h('div', { id: 'drop', hidden: '' });
+const dropEl = h('div', { id: 'drop', hidden: '' }, h('div', { class: 'lit' }, h('span')));
 stage.append(dropEl);
 
 function tabDragStart(el, t, e) {
   if (e.button !== 0 || e.target.closest('button') || ui) return;
-  tabDrag = { id: t.id, el, x: e.clientX, y: e.clientY, on: false, ptr: e.pointerId, re: false, at: 0, slots: [], hit: null };
+  tabDrag = { id: t.id, el, x: e.clientX, y: e.clientY, on: false, ptr: e.pointerId, re: false, at: 0, panes: null, hit: null };
   el.setPointerCapture(e.pointerId);
 }
+const tabTitle = (id) => {
+  const t = S.tabs.find((x) => x.id === id);
+  const s = t ? t.title : '';
+  return s.length > 30 ? s.slice(0, 29) + '…' : s;
+};
 async function tabDragMove(e) {
   const d = tabDrag;
   if (!d || e.pointerId !== d.ptr) return;
@@ -559,32 +576,47 @@ async function tabDragMove(e) {
     if (!below || Math.abs(e.clientY - d.y) < 12 || !active()) return;
     d.on = true;
     d.el.classList.add('lift');
-    const here = S.shown.includes(d.id);
-    const ids = !here && S.shown.length < 4 ? [...S.shown, d.id] : S.shown.slice();
     await coverOn('drag');
     if (tabDrag !== d) return;
-    const T = tileRects(ids);
-    const name = (id) => {
-      const t = S.tabs.find((x) => x.id === id);
-      const s = t ? t.title : '';
-      return s.length > 28 ? s.slice(0, 27) + '…' : s;
-    };
-    d.slots = ids
-      .filter((id) => !(here && id === d.id))
-      .map((id) => {
-        const r = T.get(id);
-        const kind = id === d.id ? 'add' : here ? 'swap' : 'replace';
-        const el = h('div', { class: 'slot ' + kind }, h('span', null, kind === 'add' ? 'Add it here' : (kind === 'swap' ? 'Swap with ' : 'Replace ') + name(id)));
-        Object.assign(el.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
-        return { id, r, kind, el };
-      });
-    dropEl.replaceChildren(...(d.slots.length ? d.slots.map((s) => s.el) : [h('div', { class: 'slot none' }, h('span', null, 'This page is already on screen'))]));
+    // Every page on screen but the one being dragged can be dropped on.
+    const R = tileRects(S.shown);
+    d.panes = S.shown.filter((id) => id !== d.id).map((id) => ({ id, r: R.get(id) }));
+    d.full = S.shown.length >= 4 && !S.shown.includes(d.id);
+    dropEl.replaceChildren(...d.panes.map((p) => {
+      const o = h('div', { class: 'pane-out' });
+      Object.assign(o.style, { left: p.r.x + 'px', top: p.r.y + 'px', width: p.r.w + 'px', height: p.r.h + 'px' });
+      return o;
+    }), $('.lit', dropEl) || h('div', { class: 'lit' }, h('span')));
+    if (!$('.lit', dropEl)) dropEl.append(h('div', { class: 'lit' }, h('span')));
     dropEl.hidden = false;
   }
+  if (!d.panes) return;
   const x = e.clientX - st.left;
   const y = e.clientY - st.top;
-  d.hit = below ? d.slots.find((s) => x >= s.r.x && x <= s.r.x + s.r.w && y >= s.r.y && y <= s.r.y + s.r.h) || null : null;
-  for (const s of d.slots) s.el.classList.toggle('in', s === d.hit);
+  const p = below ? d.panes.find((q) => x >= q.r.x && x <= q.r.x + q.r.w && y >= q.r.y && y <= q.r.y + q.r.h) : null;
+  let hit = null;
+  if (p) {
+    const fx = (x - p.r.x) / p.r.w;
+    const fy = (y - p.r.y) / p.r.h;
+    const edge = Math.min(fx, 1 - fx, fy, 1 - fy);
+    let side = 'center';
+    if (edge < 0.28 && !d.full) side = edge === fx ? 'left' : edge === 1 - fx ? 'right' : edge === fy ? 'top' : 'bottom';
+    const r = { ...p.r };
+    if (side === 'left' || side === 'right') r.w = (p.r.w - GAP) / 2;
+    if (side === 'right') r.x = p.r.x + p.r.w - r.w;
+    if (side === 'top' || side === 'bottom') r.h = (p.r.h - GAP) / 2;
+    if (side === 'bottom') r.y = p.r.y + p.r.h - r.h;
+    const swap = S.shown.includes(d.id);
+    hit = { id: p.id, side, r, say: side !== 'center' ? '' : (swap ? 'Swap with ' : 'Replace ') + tabTitle(p.id) };
+  }
+  d.hit = hit;
+  const lit = $('.lit', dropEl);
+  lit.hidden = !hit;
+  if (hit) {
+    Object.assign(lit.style, { left: hit.r.x + 'px', top: hit.r.y + 'px', width: hit.r.w + 'px', height: hit.r.h + 'px' });
+    $('span', lit).textContent = hit.say;
+    $('span', lit).hidden = !hit.say;
+  }
 }
 function tabDragEnd(e, cancel) {
   const d = tabDrag;
@@ -600,7 +632,7 @@ function tabDragEnd(e, cancel) {
   dropEl.hidden = true;
   const hit = cancel ? null : d.hit;
   if (!hit) return coverOff('drag');
-  (hit.kind === 'add' ? retile('tile', d.id) : retile('replace', { id: d.id, old: hit.id })).then(() => coverOff('drag'));
+  retile('split', { id: d.id, target: hit.id, side: hit.side }).then(() => coverOff('drag'));
 }
 window.addEventListener('keydown', (e) => e.key === 'Escape' && tabDrag && tabDragEnd(null, true), true);
 

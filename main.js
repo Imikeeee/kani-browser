@@ -87,7 +87,13 @@ const saveState = () =>
   saveSoon('state.json', () => ({
     settings,
     active: order.indexOf(activeId),
-    tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group, layout: (t.group && groupLayout.get(t.group)) || undefined })),
+    tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group })),
+    // each tiled set's arrangement, with tabs named by their place in the list above
+    trees: [...trees].map(([g, t]) => {
+      const kept = order.filter((id) => tabs.get(id).url);
+      const map = (n) => (n.id != null ? { id: kept.indexOf(n.id) } : { dir: n.dir, kids: n.kids.map(map) });
+      return leaves(t).every((id) => kept.includes(id)) ? map(t) : null;
+    }).filter(Boolean),
   }));
 const saveHistory = () =>
   saveSoon('history.json', () => ({
@@ -587,7 +593,7 @@ function snapshot() {
     mru: mru.filter((id) => tabs.has(id)),
     shown: shownIds(),
     settings,
-    layout: (tabs.get(activeId) && tabs.get(activeId).group && groupLayout.get(tabs.get(activeId).group)) || null,
+    tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
     pass: pass.status(),
     downloads: (() => {
       const live = dls.filter((d) => d.state === 'going');
@@ -844,7 +850,121 @@ function tile(id) {
     order = order.filter((x) => x !== id);
     const last = Math.max(...order.map((x, i) => (tabs.get(x).group === a.group ? i : -1)));
     order.splice(last + 1, 0, id);
+    treeOf(a.group);
   }
+  push();
+}
+
+/* ---------- tiles as splits, the way T3's lanes work ---------- */
+
+// Each tiled set is a tree: a leaf is one tab ({ id }), a split lays its children out side by side (row) or
+// stacked (col), in equal shares. Dropping a tab on the edge of a page splits that page in two; dropping it
+// in the middle replaces the page.
+const trees = new Map(); // group -> tree
+const leaves = (n) => (!n ? [] : n.id != null ? [n.id] : n.kids.flatMap(leaves));
+function cutLeaf(n, id) {
+  if (!n) return null;
+  if (n.id != null) return n.id === id ? null : n;
+  const kids = n.kids.map((k) => cutLeaf(k, id)).filter(Boolean);
+  if (!kids.length) return null;
+  if (kids.length === 1) return kids[0];
+  // a split that ends up holding a split of the same direction takes its children directly
+  return { dir: n.dir, kids: kids.flatMap((k) => (k.dir === n.dir ? k.kids : [k])) };
+}
+function putLeaf(n, target, id, side) {
+  if (n.id != null) {
+    if (n.id !== target) return n;
+    const dir = side === 'left' || side === 'right' ? 'row' : 'col';
+    const first = side === 'left' || side === 'top';
+    return { dir, kids: first ? [{ id }, n] : [n, { id }] };
+  }
+  const dir = side === 'left' || side === 'right' ? 'row' : 'col';
+  const at = n.kids.findIndex((k) => k.id === target);
+  if (n.dir === dir && at >= 0) {
+    const kids = n.kids.slice();
+    kids.splice(side === 'left' || side === 'top' ? at : at + 1, 0, { id });
+    return { dir: n.dir, kids };
+  }
+  return { dir: n.dir, kids: n.kids.map((k) => putLeaf(k, target, id, side)) };
+}
+const swapLeaf = (n, a, b) => (n.id != null ? { id: n.id === a ? b : n.id === b ? a : n.id } : { dir: n.dir, kids: n.kids.map((k) => swapLeaf(k, a, b)) });
+// The tree a set of tabs starts with, from how many there are.
+function startTree(ids) {
+  const L = ids.map((id) => ({ id }));
+  if (L.length === 2) return { dir: 'row', kids: L };
+  if (L.length === 3) return { dir: 'row', kids: [L[0], { dir: 'col', kids: [L[1], L[2]] }] };
+  return { dir: 'col', kids: [{ dir: 'row', kids: [L[0], L[1]] }, { dir: 'row', kids: L.slice(2) }] };
+}
+// Keeps a group's tree in step with which tabs are in it (one tiled with Shift+click, one closed, ...).
+function treeOf(g) {
+  if (!g) return null;
+  const members = order.filter((id) => tabs.get(id).group === g);
+  if (members.length < 2) {
+    trees.delete(g);
+    return null;
+  }
+  let t = trees.get(g);
+  if (t) {
+    for (const id of leaves(t)) if (!members.includes(id)) t = cutLeaf(t, id);
+    for (const id of members) if (t && !leaves(t).includes(id)) t = putLeaf(t, leaves(t).slice(-1)[0], id, 'right');
+  }
+  if (!t || leaves(t).length !== members.length) t = startTree(members);
+  trees.set(g, t);
+  return t;
+}
+// Tabs of a group sit together in the strip, in the order of their places on screen.
+function gather(g) {
+  const ids = leaves(treeOf(g));
+  if (!ids.length) return;
+  const at = Math.min(...ids.map((id) => order.indexOf(id)));
+  const before = order.slice(0, at).filter((id) => !ids.includes(id)).length;
+  order = order.filter((id) => !ids.includes(id));
+  order.splice(before, 0, ...ids);
+}
+// A tab dropped onto a page. side: left, right, top, bottom splits that page; center takes its place.
+function splitTile(id, target, side) {
+  const a = tabs.get(target);
+  const b = tabs.get(id);
+  if (!a || !b || a === b) return;
+  if (side === 'center') {
+    if (b.group && b.group === a.group) trees.set(a.group, swapLeaf(treeOf(a.group), id, target));
+    else if (a.group) {
+      const g = a.group;
+      const t = treeOf(g);
+      if (b.group) b.group = 0;
+      b.group = g;
+      a.group = 0;
+      trees.set(g, swapLeaf(t, target, id));
+    } else {
+      // nothing tiled: the dropped tab simply becomes the page
+      return activate_(id);
+    }
+    tidyGroups();
+    gather(b.group);
+    if (activeId === target && a.group !== b.group) return activate_(id);
+    layoutViews();
+    return push();
+  }
+  let g = a.group;
+  if (!g) {
+    g = nextGroup++;
+    a.group = g;
+    trees.set(g, { id: target });
+  }
+  let t = trees.get(g) && b.group !== g ? treeOf(g) || { id: target } : trees.get(g) || { id: target };
+  if (b.group === g) t = cutLeaf(t, id);
+  else if (leaves(t).length >= MAX_TILES) return;
+  if (b.group && b.group !== g) {
+    const old = b.group;
+    b.group = 0;
+    tidyGroups();
+    treeOf(old);
+  }
+  b.group = g;
+  trees.set(g, putLeaf(t || { id: target }, target, id, side));
+  gather(g);
+  if (!shownIds().includes(target)) activate_(target);
+  layoutViews();
   push();
 }
 
@@ -923,7 +1043,15 @@ function tabMenu(id) {
     { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
     { type: 'separator' },
   ];
-  if (id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) items.push({ label: 'Tile beside the page you\'re on', hint: 'Shift+click', click: () => cmd('tile', id) });
+  if (id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) {
+    items.push({ label: 'Tile with the page you\'re on', submenu: [
+      { label: 'On the right', hint: 'Shift+click', click: () => splitTile(id, activeId, 'right') },
+      { label: 'On the left', click: () => splitTile(id, activeId, 'left') },
+      { label: 'Above', click: () => splitTile(id, activeId, 'top') },
+      { label: 'Below', click: () => splitTile(id, activeId, 'bottom') },
+    ] });
+  }
+  if (id !== activeId && !shown.includes(id) && shown.length > 1) items.push({ label: 'Put in place of the page you\'re on', click: () => splitTile(id, activeId, 'center') });
   if (t.group) items.push({ label: 'Stop tiling this tab', click: () => cmd('untile', id) });
   if (t.group) items.push({ label: 'Stop tiling all of these', click: () => {
     const g = t.group;
@@ -1073,10 +1201,20 @@ function createWindow() {
       const groups = {};
       list.forEach((s, i) => {
         const group = s.group ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
-        if (group && typeof s.layout === 'string') groupLayout.set(group, s.layout);
+
         createTab(s.url, { activate: false, lazy: !SHOT && i !== (saved.active || 0), title: s.title || '', group });
       });
       tidyGroups();
+      // Arrangements from last time, if they still fit the tabs.
+      for (const st of SHOT ? [] : saved.trees || []) {
+        try {
+          const map = (n) => (n.id != null ? { id: order[n.id] } : { dir: n.dir === 'col' ? 'col' : 'row', kids: n.kids.map(map) });
+          const t = map(st);
+          const ids = leaves(t);
+          const g = ids.length && tabs.get(ids[0]) && tabs.get(ids[0]).group;
+          if (g && ids.every((id) => tabs.get(id) && tabs.get(id).group === g)) trees.set(g, t);
+        } catch {}
+      }
       if (order.length) activate_(order[Math.max(0, Math.min(SHOT ? 0 : saved.active || 0, order.length - 1))]);
       // Opened by double-clicking a file: that file is the tab you land on.
       const first = SHOT ? null : handed(process.argv);
@@ -1119,6 +1257,7 @@ function createWindow() {
     tidyGroups();
     activate_(ids[0]);
   });
+  on('tab:split', ({ id, target, side } = {}) => ['left', 'right', 'top', 'bottom', 'center'].includes(side) && splitTile(id, target, side));
   on('tab:untile-all', () => {
     for (const t of tabs.values()) t.group = 0;
     layoutViews();
@@ -1321,6 +1460,10 @@ function createWindow() {
     else if (act === 'laypick' || act === 'layfull') {
       setTimeout(() => cmd('overview'), 4500);
       setTimeout(() => win.webContents.executeJavaScript(`layBtns[3].click(); const cs = [...paneEls.values()]; cs[2].click(); cs[0].click(); ${act === 'layfull' ? 'cs[3].click();' : ''}`), 6500);
+    }
+    else if (act === 'lanes') {
+      setTimeout(() => splitTile(order[2], order[0], 'right'), 4000);
+      setTimeout(() => splitTile(order[3], order[1], 'bottom'), 4600);
     }
     else if (act === 'switch') {
       setTimeout(() => activate_(order[2]), 4000);
