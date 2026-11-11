@@ -1,0 +1,115 @@
+// Kani's own menus. Windows draws its menus in its own grey; these are drawn by Kani in the colours of the
+// look you picked. Pages are native views that sit above the UI, so a menu is its own small window on top.
+// One window, made once and reused. It only ever receives labels and sends back which row was picked.
+const { BrowserWindow, ipcMain, screen } = require('electron');
+const path = require('path');
+
+let mw = null;
+let ready = null;
+let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y} }
+let test = false;
+let look = { a: '#3a0f15', b: '#f6d6cc', c: '#f3a6a0' };
+
+const ROLES = { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all' };
+const safeColour = (v) => (typeof v === 'string' && v.length < 240 && /^[#a-z0-9 ().,%+*\-]+$/i.test(v) ? v : null);
+
+function setLook(l) {
+  const next = { a: safeColour(l && l.a), b: safeColour(l && l.b), c: safeColour(l && l.c) };
+  if (next.a && next.b && next.c) look = next;
+}
+
+function make(parent) {
+  mw = new BrowserWindow({
+    parent,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    width: 240,
+    height: 120,
+    webPreferences: { preload: path.join(__dirname, 'menu-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  mw.webContents.on('will-navigate', (e) => e.preventDefault());
+  mw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mw.on('blur', () => close());
+  mw.on('closed', () => {
+    mw = null;
+    ready = null;
+  });
+  ready = mw.loadFile(path.join(__dirname, 'ui', 'menu.html'));
+  const mine = (e) => mw && e.sender === mw.webContents;
+  ipcMain.removeAllListeners('menu:size');
+  ipcMain.removeAllListeners('menu:pick');
+  ipcMain.removeAllListeners('menu:close');
+  // The page says how big the menu came out; it is placed at the pointer, kept on the screen, then shown.
+  ipcMain.on('menu:size', (e, w, h) => {
+    if (!mine(e) || !cur) return;
+    const area = screen.getDisplayNearestPoint(cur.at).workArea;
+    const width = Math.max(120, Math.min(Math.ceil(w), 420));
+    const height = Math.max(30, Math.min(Math.ceil(h), area.height - 16));
+    const x = Math.max(area.x + 4, Math.min(cur.at.x, area.x + area.width - width - 4));
+    const y = Math.max(area.y + 4, Math.min(cur.at.y, area.y + area.height - height - 4));
+    // Screenshot runs keep the menu off the screen and never take the focus.
+    if (test) {
+      mw.setBounds({ x: -7000, y: -7000, width, height });
+      if (!mw.isVisible()) mw.showInactive();
+      return;
+    }
+    mw.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+    if (!mw.isVisible()) mw.show();
+  });
+  ipcMain.on('menu:pick', (e, key) => {
+    if (!mine(e) || !cur) return;
+    const fn = cur.picks.get(String(key));
+    close(true);
+    if (fn) fn();
+  });
+  ipcMain.on('menu:close', (e) => mine(e) && close());
+}
+
+function close(picked) {
+  const was = cur;
+  cur = null;
+  if (mw && !mw.isDestroyed() && mw.isVisible()) mw.hide();
+  if (was && was.onClose) was.onClose(!!picked);
+}
+
+// template: the same shape Electron's menus take (label, click, enabled, type: 'separator', role, submenu),
+// plus hint (small text on the right) and head (a quiet line that cannot be picked).
+// opts: at {x, y} in screen points (default: the pointer), target (webContents that cut/copy/paste act on), onClose.
+async function popup(parent, template, opts = {}) {
+  if (!parent || parent.isDestroyed()) return;
+  if (cur) close();
+  if (!mw || mw.isDestroyed()) make(parent);
+  const picks = new Map();
+  const conv = (list, trail) =>
+    (list || []).filter(Boolean).map((it, i) => {
+      const key = trail + i;
+      if (it.type === 'separator') return { sep: true };
+      if (it.role && ROLES[it.role]) {
+        picks.set(key, () => opts.target && !opts.target.isDestroyed() && opts.target[it.role]());
+        return { key, label: ROLES[it.role] };
+      }
+      const row = { key, label: String(it.label || '').slice(0, 90), off: it.enabled === false, hint: it.hint ? String(it.hint).slice(0, 24) : '', head: !!it.head };
+      if (Array.isArray(it.submenu)) row.sub = conv(it.submenu, key + '.');
+      else if (it.click) picks.set(key, it.click);
+      return row;
+    });
+  let rows = conv(template, '');
+  // No line first, last, or twice in a row.
+  rows = rows.filter((r, i) => !r.sep || (i > 0 && i < rows.length - 1 && !rows[i - 1].sep));
+  if (!rows.length) return opts.onClose && opts.onClose(false);
+  cur = { picks, onClose: opts.onClose, at: opts.at || screen.getCursorScreenPoint() };
+  const mine = cur;
+  await ready;
+  if (cur !== mine || !mw) return;
+  mw.webContents.send('menu:show', { rows, look });
+}
+
+const shot = async () => (mw && mw.isVisible() ? (await mw.webContents.capturePage()).toPNG() : null);
+const open = (key) => mw && mw.webContents.executeJavaScript(`(() => { const i = flat.findIndex((f) => f.r.label.startsWith(${JSON.stringify(key)})); if (i >= 0) go(i); })()`);
+module.exports = { popup, setLook, close, shot, open, setTest: (v) => (test = v) };

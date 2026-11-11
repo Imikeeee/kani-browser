@@ -98,6 +98,8 @@ function applyLook() {
   root.setProperty('--a', ground(swap ? p.b : p.a));
   root.setProperty('--b', shift(swap ? p.a : p.b));
   root.setProperty('--c', shift(p.c && !swap ? p.c : swap ? p.a : p.b));
+  // Kani's menus are their own small window, so they are told the colours.
+  api.send('ui:look', { a: root.getPropertyValue('--a'), b: root.getPropertyValue('--b'), c: root.getPropertyValue('--c') });
 }
 
 /* ---------- cover: pages are native and always sit on top, so they hide while the UI draws over them ---------- */
@@ -1638,6 +1640,11 @@ api.on('cmd', (name, a) => {
     about: () => openSheet('about'),
     mail: () => openMail(),
     shield: () => openSheet('shield'),
+    markmenu: () => {
+      const el = tabEls.get(S.activeId);
+      const r = el ? el.getBoundingClientRect() : null;
+      api.send('marks:menu', r ? { x: r.left, y: r.bottom + 6 } : null);
+    },
     downloads: () => openSheet('downloads'),
     'downloads:show': () => ui !== 'downloads' && openSheet('downloads'),
     find: async () => {

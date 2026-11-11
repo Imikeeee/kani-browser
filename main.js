@@ -6,6 +6,7 @@ const PAIRS = require('./ui/pairs.js');
 const pass = require('./pass.js');
 const mail = require('./mail.js');
 const shield = require('./shield.js');
+const menu = require('./menu.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -250,6 +251,73 @@ function toggleMark(t) {
   push();
 }
 
+// Bookmarking with a place to put it. Folders are named by their trail of titles ("Dev / Tools").
+let lastTrail = [];
+const folderTrails = () => {
+  const out = [];
+  const walk = (list, trail) => list.forEach((n) => {
+    if (!n.children) return;
+    const t = trail.concat(n.title);
+    out.push(t);
+    walk(n.children, t);
+  });
+  walk(marks, []);
+  return out;
+};
+const listAtTrail = (trail) => {
+  let list = marks;
+  for (const name of trail) {
+    const f = list.find((n) => n.children && n.title === name);
+    if (!f) return null;
+    list = f.children;
+  }
+  return list;
+};
+const trailOf = (url) => {
+  let hit = null;
+  const walk = (list, trail) => list.forEach((n) => (n.children ? walk(n.children, trail.concat(n.title)) : n.url === url && !hit && (hit = trail)));
+  walk(marks, []);
+  return hit;
+};
+// Put this page's bookmark in one folder (and only there).
+function markTo(t, trail) {
+  if (!t || !isWeb(t.url)) return;
+  const strip = (list) => list.filter((n) => (n.children ? ((n.children = strip(n.children)), true) : n.url !== t.url));
+  marks = strip(marks);
+  const list = listAtTrail(trail);
+  (list || marks).unshift({ title: t.title || hostOf(t.url), url: t.url });
+  lastTrail = list ? trail : [];
+  indexMarks();
+  saveMarks();
+  push();
+}
+// The bookmark rows of a menu. A page that is not bookmarked: save it (to the folder you used last) or pick
+// a folder. One that is: where it lives, move it, remove it. said: lead with where it was just saved.
+function markItems(t, said) {
+  if (!t || !isWeb(t.url)) return [];
+  const name = (trail) => (trail.length ? trail.join(' / ') : 'Top level');
+  const places = (label) => ({
+    label,
+    submenu: [[], ...folderTrails()].slice(0, 60).map((trail) => ({ label: name(trail), click: () => markTo(t, trail) })),
+  });
+  const here = trailOf(t.url);
+  if (here) {
+    return [
+      { label: (said ? 'Saved in ' : 'Bookmarked in ') + name(here), head: true },
+      places('Move to'),
+      { label: 'Remove bookmark', click: () => toggleMark(t) },
+    ];
+  }
+  return [{ label: 'Bookmark' + (lastTrail.length ? ' in ' + name(lastTrail) : ''), hint: 'Ctrl+D', click: () => markTo(t, lastTrail) }, places('Bookmark in')];
+}
+// Ctrl+D: save straight away, then show where it went, with move and remove one click off.
+function markKey() {
+  const t = tabs.get(activeId);
+  if (!t || !isWeb(t.url)) return;
+  if (!markSet.has(t.url)) markTo(t, lastTrail);
+  cmd('markmenu');
+}
+
 // Every change to the bookmarks from the UI comes through here. Nodes are named by their index path.
 let undoMarks = '';
 function editMarks(op) {
@@ -335,13 +403,13 @@ function uiMenu(items) {
       (Array.isArray(list) ? list.slice(0, 60) : []).filter(Boolean).map((it) => {
         if (it.type === 'separator') return { type: 'separator' };
         if (ROLES.has(it.role)) return { role: it.role };
-        const base = { label: String(it.label || '').slice(0, 80).replace(/&/g, '&&'), enabled: it.enabled !== false };
+        const base = { label: String(it.label || '').slice(0, 80), enabled: it.enabled !== false };
         if (Array.isArray(it.submenu) && depth < 2) return { ...base, submenu: conv(it.submenu, depth + 1) };
         return { ...base, click: () => fin(it.id) };
       });
     const tpl = conv(items, 0);
     if (!tpl.length || !win) return fin(null);
-    Menu.buildFromTemplate(tpl).popup({ window: win, callback: () => setTimeout(() => fin(null), 120) });
+    menu.popup(win, tpl, { target: win.webContents, onClose: () => setTimeout(() => fin(null), 120) });
   });
 }
 
@@ -774,7 +842,7 @@ function onKey(e, input) {
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
   else if (c && k === ' ') cmd('overview');
   else if (c && !s && k === 'b') cmd('marks');
-  else if (c && !s && k === 'd') toggleMark(tabs.get(activeId));
+  else if (c && !s && k === 'd') markKey();
   else if (c && k === ',') cmd('look');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
@@ -799,13 +867,14 @@ function tabMenu(id) {
   if (id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) items.push({ label: 'Tile beside this page', click: () => cmd('tile', id) });
   if (t.group) items.push({ label: 'Stop tiling', click: () => cmd('untile', id) });
   items.push(
-    { label: markSet.has(t.url) ? 'Remove bookmark' : 'Bookmark', enabled: isWeb(t.url), click: () => toggleMark(t) },
+    ...markItems(t),
+    { type: 'separator' },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: order.indexOf(id) + 1 }) },
     { type: 'separator' },
     { label: 'Close', click: () => closeTab(id) },
     { label: 'Close other tabs', enabled: order.length > 1, click: () => order.filter((x) => x !== id).forEach(closeTab) },
   );
-  Menu.buildFromTemplate(items).popup({ window: win });
+  menu.popup(win, items);
 }
 
 function pageMenu(id, p) {
@@ -848,9 +917,11 @@ function pageMenu(id, p) {
     { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
     { label: 'Reload', click: () => wc.reload() },
     { type: 'separator' },
-    { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) },
+    ...markItems(t),
+    { type: 'separator' },
+    { label: 'Inspect', hint: 'F12', click: () => wc.inspectElement(p.x, p.y) },
   );
-  Menu.buildFromTemplate(items).popup({ window: win });
+  menu.popup(win, items, { target: wc });
 }
 
 /* ---------- look ---------- */
@@ -943,7 +1014,16 @@ function createWindow() {
     applyLook();
     push();
   });
-  on('marks:toggle', () => toggleMark(tabs.get(activeId)));
+  on('marks:toggle', () => markKey());
+  // The UI says where the tab you're on sits, so the bookmark menu can open under it.
+  on('marks:menu', (at) => {
+    const t = tabs.get(activeId);
+    if (!t || !win) return;
+    const b = win.getContentBounds();
+    const ok = at && Number.isFinite(at.x) && Number.isFinite(at.y);
+    menu.popup(win, markItems(t, true), ok ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {});
+  });
+  on('ui:look', (l) => menu.setLook(l));
   on('marks:import', () => {
     importVivaldi();
     push();
@@ -1047,7 +1127,14 @@ function createWindow() {
 
   if (SHOT) {
     const act = arg('do');
+    menu.setTest(true);
     if (act === 'tile') setTimeout(() => cmd('tile', order[1]), 4000);
+    // --do=tabmenu / pagemenu: opens that menu (off screen) and pictures it into <shot>-menu.png. --sub=Label opens a row.
+    else if (act === 'tabmenu' || act === 'pagemenu') setTimeout(() => {
+      if (act === 'tabmenu') tabMenu(order[0]);
+      else pageMenu(order[0], { x: 10, y: 10, linkURL: 'https://example.com/a', srcURL: '', selectionText: '', isEditable: false, misspelledWord: 'teh', dictionarySuggestions: ['the', 'ten'] });
+      if (arg('sub')) setTimeout(() => menu.open(arg('sub')), 900);
+    }, 4500);
     else if (act === 'pass' || act === 'signin') {
       setTimeout(() => pass.openPopup(win, true), 3500);
       // Presses the popup's own "Sign in with Proton" button to see whether the sign-in page opens. Types nothing.
@@ -1111,6 +1198,8 @@ function createWindow() {
         }
         // --tabshot: also picture the first page itself (the window picture can catch another Kani window).
         if (process.argv.includes('--tabshot') && order.length) fs.writeFileSync(SHOT.replace(/.png$/, '-tab.png'), (await tabs.get(order[0]).view.webContents.capturePage()).toPNG());
+        const mshot = await menu.shot();
+        if (mshot) fs.writeFileSync(SHOT.replace(/.png$/, '-menu.png'), mshot);
         for (const t of tabs.values()) console.log('tab:', t.url, 'blocked:', JSON.stringify(shield.stats(t.view.webContents.id).top));
         console.log(src ? 'shot: window' : 'shot: ui only', JSON.stringify(pass.status()));
       } catch (err) {
@@ -1220,13 +1309,13 @@ app.whenReady().then(async () => {
     try {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
       const row = (s) => ({ label: s.name.slice(0, 70) || 'Untitled', click: () => give({ video: s }) });
-      Menu.buildFromTemplate([
-        { label: 'Share which one?', enabled: false },
+      menu.popup(win, [
+        { label: 'Share which one?', head: true },
         { type: 'separator' },
         ...sources.filter((s) => s.id.startsWith('screen')).map(row),
         { type: 'separator' },
         ...sources.filter((s) => !s.id.startsWith('screen')).slice(0, 25).map(row),
-      ]).popup({ window: win, callback: () => setTimeout(() => give({}), 300) });
+      ], { onClose: () => setTimeout(() => give({}), 300) });
     } catch {
       give({});
     }
