@@ -1533,6 +1533,11 @@ function createWindow() {
     else if (act === 'tint' || act === 'reader') {
       settings.looks = { [hostOf(arg('open') || '')]: act };
     }
+    else if (act === 'maildock') {
+      settings.places = { mail: 'right' };
+      setTimeout(() => cmd('mail'), 4500);
+      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#dock .flip .opt:last-child').click()"), 6500);
+    }
     else if (act === 'dock') {
       settings.places = { marks: 'left' };
       setTimeout(() => cmd('marks'), 4500);

@@ -51,6 +51,7 @@ const ICONS = {
   dockr: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/><path class="fill" d="M10 3.5h3v9h-3z"/>',
   float: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><rect x="5" y="5.5" width="6" height="5" rx="1" class="fill"/>',
   full: '<rect x="2.5" y="3" width="11" height="10" rx="1.5" class="fill"/>',
+  tabicon: '<path d="M2.5 13V5.5A1.5 1.5 0 0 1 4 4h3.5l1.5 2h3A1.5 1.5 0 0 1 13.5 7.5V13z"/>',
 };
 const ico = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -330,6 +331,7 @@ function makePane(id) {
 // Each keeps its element while hidden, so a half-written mail survives switching tabs.
 const appEls = new Map();
 async function openMail() {
+  if (placeOf('mail') !== 'tab') return openSheet('mail');
   if (ui) await closeUi();
   api.send('nav:go', { text: 'kani://mail' });
 }
@@ -338,6 +340,7 @@ function appEl(id, url) {
   if (!a && url === 'kani://mail') {
     a = h('div', { class: 'app mail' });
     buildMail(a);
+    placeButtons('mail', a);
     appEls.set(id, a);
   }
   return a;
@@ -534,7 +537,7 @@ function renderTabs(anim) {
   $('#b-over').classList.toggle('live', ui === 'over');
   $('#b-marks').classList.toggle('live', ui === 'marks' || dock === 'marks');
   $('#b-look').classList.toggle('live', ui === 'look');
-  $('#b-mail').classList.toggle('live', !!a && a.url === 'kani://mail');
+  $('#b-mail').classList.toggle('live', (!!a && a.url === 'kani://mail') || ui === 'mail' || dock === 'mail');
 }
 
 /* ---------- dragging a tab: along the strip to move it, down onto a page to tile it ---------- */
@@ -1220,12 +1223,12 @@ async function openSite(card, url, e) {
 
 // Bookmarks, History and Downloads each remember where you last put them. Docked, the panel sits beside
 // the pages (they make room for it), stays open while you browse, and its inner edge drags to resize it.
-const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads' };
+const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', mail: 'Mail' };
 const dockEl = h('aside', { id: 'dock', hidden: '' });
 const dockGrip = h('div', { id: 'dockgrip', title: 'Drag to resize' });
 document.body.append(dockEl, dockGrip);
 let dock = null; // which panel is docked
-const placeOf = (kind) => ((S.settings.places || {})[kind]) || (kind === 'downloads' ? 'float' : 'float');
+const placeOf = (kind) => ((S.settings.places || {})[kind]) || (kind === 'mail' ? 'tab' : 'float');
 let paneRoot = null; // where a panel's builder draws: the floating sheet, or the dock
 
 async function buildPanel(kind, root, arg) {
@@ -1234,6 +1237,7 @@ async function buildPanel(kind, root, arg) {
   if (kind === 'marks') await buildMarks(arg);
   else if (kind === 'history') await buildHistory();
   else if (kind === 'downloads') await buildDownloads();
+  else if (kind === 'mail') buildMail(root);
   placeButtons(kind, root);
 }
 
@@ -1241,7 +1245,7 @@ async function buildPanel(kind, root, arg) {
 function placeButtons(kind, root) {
   const head = $('header', root);
   if (!head || $('.places', head)) return;
-  const now = root === dockEl ? (document.body.classList.contains('dock-right') ? 'right' : 'left') : placeOf(kind);
+  const now = root === dockEl ? (document.body.classList.contains('dock-right') ? 'right' : 'left') : root.closest && root.closest('.pane') ? 'tab' : placeOf(kind);
   const btn = (where, icon, say) => {
     const b = h('button', { class: 'place' + (where === now ? ' on' : ''), title: say }, ico(icon));
     b.onclick = () => movePanel(kind, where);
@@ -1255,6 +1259,7 @@ function placeButtons(kind, root) {
       btn('float', 'float', 'Floating'),
       btn('full', 'full', 'Full page'),
       btn('right', 'dockr', 'Dock on the right'),
+      kind === 'mail' && btn('tab', 'tabicon', 'As a tab'),
       root === dockEl && h('button', { class: 'place', title: 'Close', onclick: () => closeDock() }, ico('close')),
     ),
   );
@@ -1265,6 +1270,10 @@ async function movePanel(kind, where) {
   S.settings.places = { ...(S.settings.places || {}), [kind]: where };
   if (dock === kind) closeDock();
   if (ui === kind) await closeUi(true);
+  // Mail moving out of its tab closes the tab; moving into one opens it.
+  const mailTab = kind === 'mail' && S.tabs.find((t) => t.url === 'kani://mail');
+  if (mailTab && where !== 'tab') api.send('tab:close', mailTab.id);
+  if (kind === 'mail' && where === 'tab') return api.send('nav:go', { text: 'kani://mail' });
   openSheet(kind);
 }
 
@@ -1582,7 +1591,9 @@ function buildMail(root) {
   const flip = h('div', { class: 'flip' });
   const list = h('div', { class: 'mlist' });
   const pane = h('div', { class: 'mpane' });
-  const nameOf = (id) => (accts.find((a) => a.id === id) || {}).email || '';
+  // An account's nickname if you gave it one, else its address.
+  const show = (a) => (a && (a.label || a.email)) || '';
+  const nameOf = (id) => show(accts.find((a) => a.id === id));
   const when = (t) => {
     const d = new Date(t);
     return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -1595,9 +1606,19 @@ function buildMail(root) {
     flip.replaceChildren(
       tab('all', 'All', unread('all')),
       ...accts.map((a) => {
-        const b = tab(a.id, a.email, unread(a.id));
+        const b = tab(a.id, show(a), unread(a.id));
+        b.title = a.email;
+        const rename = async () => {
+          const v = await editText(b, a.label || '');
+          if (v == null) return;
+          await mail({ do: 'rename', id: a.id, label: v });
+          load();
+        };
+        b.addEventListener('dblclick', rename);
         onMenu(b, () => [
-          ['Write from this account', () => write({ from: a.id })],
+          ['Compose from this account', () => write({ from: a.id })],
+          ['Rename (shown instead of the address)', rename],
+          a.label && ['Show the address again', async () => (await mail({ do: 'rename', id: a.id, label: '' }), load())],
           '-',
           ['Remove this account from Kani', async () => {
             await mail({ do: 'remove', id: a.id });
@@ -1669,31 +1690,191 @@ function buildMail(root) {
     pane.scrollTop = 0;
   };
 
-  // Writing: one sheet, and you pick which account it leaves from.
+  // Writing: one sheet, and you pick which account it leaves from. The message is rich text (bold, lists,
+  // links, quotes), with Cc, Bcc and attachments. Ctrl+Enter sends.
   const write = (d = {}) => {
     if (!accts.length) return addForm();
     open = null;
     drawList();
     let from = d.from || (cur !== 'all' ? cur : accts[0].id);
     const seg = h('div', { class: 'seg' });
-    const drawSeg = () => seg.replaceChildren(...accts.map((a) => h('button', { class: 'opt' + (a.id === from ? ' sel' : ''), onclick: () => ((from = a.id), drawSeg()) }, a.email)));
+    const drawSeg = () => seg.replaceChildren(...accts.map((a) => h('button', { class: 'opt' + (a.id === from ? ' sel' : ''), onclick: () => ((from = a.id), drawSeg()) }, show(a))));
     drawSeg();
     const to = field('To', { value: d.to || '' });
+    const cc = field('Cc', {});
+    const bcc = field('Bcc', {});
+    cc.hidden = bcc.hidden = true;
+    const ccBtn = h('a', { class: 'more', onclick: () => ((cc.hidden = bcc.hidden = false), ccBtn.remove(), $('input', cc).focus()) }, 'Cc and Bcc');
     const subject = field('Subject', { value: d.subject || '' });
-    const body = field('Message', { rows: '14' });
-    if (d.quote) $('textarea', body).value = '\n\n' + d.quote.from + ' wrote:\n' + d.quote.text.split('\n').map((l) => '> ' + l).join('\n').slice(0, 20000);
+
+    // The message itself.
+    const ed = h('div', { class: 'ed', contenteditable: 'true', spellcheck: 'true' });
+    if (d.quote) {
+      ed.append(h('p', null, h('br')));
+      const q = h('blockquote', null, h('p', null, d.quote.from + ' wrote:'));
+      for (const line of d.quote.text.slice(0, 20000).split('\n')) q.append(line ? h('div', null, line) : h('br'));
+      ed.append(q);
+    }
+    // Pasted text comes in as plain text, so nothing from another page's code can ride along.
+    ed.addEventListener('paste', (e) => {
+      e.preventDefault();
+      document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+    });
+    const cmd = (c, v) => {
+      ed.focus();
+      document.execCommand(c, false, v);
+      paintBar();
+    };
+    const linkBox = h('input', { class: 'linkbox', placeholder: 'Paste a link, Enter adds it', hidden: '' });
+    let saved = null;
+    linkBox.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') return (linkBox.hidden = true);
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const url = linkBox.value.trim();
+      linkBox.hidden = true;
+      if (!url) return;
+      const sel = window.getSelection();
+      if (saved) (sel.removeAllRanges(), sel.addRange(saved));
+      cmd('createLink', /^[a-z]+:/i.test(url) ? url : 'https://' + url);
+    });
+    const tools = [
+      ['bold', 'B', 'Bold (Ctrl+B)'],
+      ['italic', 'I', 'Italic (Ctrl+I)'],
+      ['underline', 'U', 'Underline (Ctrl+U)'],
+      ['strikeThrough', 'S', 'Strike through'],
+      '-',
+      ['formatBlock:h3', 'Heading', 'Heading'],
+      ['insertUnorderedList', '• List', 'Bulleted list'],
+      ['insertOrderedList', '1. List', 'Numbered list'],
+      ['formatBlock:blockquote', 'Quote', 'Quote'],
+      '-',
+      ['link', 'Link', 'Link (Ctrl+K)'],
+      ['removeFormat', 'Clear', 'Clear formatting'],
+    ];
+    const bar = h('div', { class: 'edbar' });
+    const btns = [];
+    for (const t of tools) {
+      if (t === '-') {
+        bar.append(h('span', { class: 'sep' }));
+        continue;
+      }
+      const [c, label, title] = t;
+      const b = h('button', { class: 'eb eb-' + c.replace(/\W/g, ''), title }, label);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.onclick = () => {
+        if (c === 'link') {
+          const sel = window.getSelection();
+          saved = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+          linkBox.hidden = false;
+          linkBox.value = '';
+          return linkBox.focus();
+        }
+        if (c.startsWith('formatBlock:')) {
+          const tag = c.split(':')[1];
+          return cmd('formatBlock', document.queryCommandValue('formatBlock') === tag ? 'p' : tag);
+        }
+        cmd(c);
+      };
+      btns.push([c, b]);
+      bar.append(b);
+    }
+    bar.append(linkBox);
+    const paintBar = () => {
+      for (const [c, b] of btns) {
+        let on = false;
+        try {
+          on = c.startsWith('formatBlock:') ? document.queryCommandValue('formatBlock') === c.split(':')[1] : c !== 'link' && c !== 'removeFormat' && document.queryCommandState(c);
+        } catch {}
+        b.classList.toggle('on', on);
+      }
+    };
+    ed.addEventListener('keyup', paintBar);
+    ed.addEventListener('mouseup', paintBar);
+
+    // Attachments: pick files or drop them on the message.
+    const files = [];
+    const MAX = 24 * 1024 * 1024;
+    const chips = h('div', { class: 'files' });
+    const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+    const drawFiles = () =>
+      chips.replaceChildren(...files.map((f, i) => h('span', { class: 'file' }, f.name, h('i', null, size(f.size)), h('button', { title: 'Take it off', onclick: () => (files.splice(i, 1), drawFiles()) }, '×'))));
+    const add = (list) => {
+      for (const f of list) {
+        if (files.reduce((n, x) => n + x.size, 0) + f.size > MAX) {
+          note.textContent = 'Gmail takes up to 25 MB of attachments. ' + f.name + ' is too big to add.';
+          continue;
+        }
+        files.push(f);
+      }
+      drawFiles();
+    };
+    const picker = h('input', { type: 'file', multiple: '', hidden: '' });
+    picker.addEventListener('change', () => (add([...picker.files]), (picker.value = '')));
+    const attach = h('button', { class: 'opt', onclick: () => picker.click() }, 'Attach files');
+    ed.addEventListener('dragover', (e) => e.dataTransfer.types.includes('Files') && e.preventDefault());
+    ed.addEventListener('drop', (e) => {
+      if (!e.dataTransfer.files.length) return;
+      e.preventDefault();
+      add([...e.dataTransfer.files]);
+    });
+    const read64 = (f) =>
+      new Promise((ok, no) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(',')[1] || '');
+        r.onerror = () => no(r.error);
+        r.readAsDataURL(f);
+      });
+
     const note = h('p', { class: 'meta' }, '');
-    const go = h('button', { class: 'opt sel', onclick: async () => {
+    const send = async () => {
       go.disabled = true;
-      note.textContent = 'Sending.';
-      const r = (await mail({ do: 'send', from, to: $('input', to).value, subject: $('input', subject).value, text: $('textarea', body).value, inReplyTo: d.inReplyTo })) || { error: 'Could not send.' };
+      note.textContent = files.length ? 'Sending with ' + files.length + (files.length === 1 ? ' file.' : ' files.') : 'Sending.';
+      let parts = [];
+      try {
+        parts = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, data: await read64(f) })));
+      } catch {
+        go.disabled = false;
+        return (note.textContent = 'A file could not be read.');
+      }
+      const r =
+        (await mail({
+          do: 'send',
+          from,
+          to: $('input', to).value,
+          cc: $('input', cc).value,
+          bcc: $('input', bcc).value,
+          subject: $('input', subject).value,
+          html: ed.innerHTML,
+          text: ed.innerText,
+          files: parts,
+          inReplyTo: d.inReplyTo,
+        })) || { error: 'Could not send.' };
       go.disabled = false;
       if (r.error) return (note.textContent = r.error);
       pane.replaceChildren(h('p', { class: 'none' }, 'Sent from ' + nameOf(from) + '.'));
-    } }, 'Send');
-    pane.replaceChildren(h('h2', null, d.to ? 'Reply' : 'New message'), h('label', { class: 'field' }, h('span', null, 'From'), seg), to, subject, body, h('div', { class: 'acts' }, go, note));
-    setTimeout(() => $(d.to ? 'textarea' : 'input', d.to ? body : to).focus(), 30);
-    if (d.to) $('textarea', body).setSelectionRange(0, 0);
+    };
+    const go = h('button', { class: 'opt sel', onclick: send }, 'Send');
+    const keys = (e) => {
+      if (e.ctrlKey && e.key === 'Enter') (e.preventDefault(), send());
+      else if (e.ctrlKey && (e.key === 'k' || e.key === 'K') && e.target === ed) (e.preventDefault(), btns.find(([c]) => c === 'link')[1].click());
+    };
+    pane.replaceChildren(
+      h('h2', null, d.to ? 'Reply' : 'New message'),
+      h('label', { class: 'field' }, h('span', null, 'From'), seg),
+      to,
+      ccBtn,
+      cc,
+      bcc,
+      subject,
+      h('label', { class: 'field' }, h('span', null, 'Message'), bar, ed),
+      chips,
+      h('div', { class: 'acts' }, go, attach, picker, note),
+      h('p', { class: 'meta' }, 'Ctrl+Enter sends. Drop files on the message to attach them.'),
+    );
+    pane.addEventListener('keydown', keys);
+    setTimeout(() => (d.to ? ed : $('input', to)).focus(), 30);
   };
 
   const addForm = () => {
@@ -1753,7 +1934,7 @@ function buildMail(root) {
   };
 
   root.replaceChildren(
-    h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', onclick: () => write() }, 'Write'), h('button', { class: 'opt', onclick: () => load() }, 'Check now')),
+    h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', title: 'Fetch new mail', onclick: () => load() }, 'Refresh'), h('button', { class: 'opt sel', title: 'New message', onclick: () => write() }, 'Compose')),
     h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, list), pane),
   );
   load();
@@ -2172,11 +2353,11 @@ $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
 // Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
-for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads']]) {
+for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-mail', 'mail']]) {
   onMenu($(sel), () => {
     const now = placeOf(kind);
     const row = (where, label) => [(now === where ? '✓  ' : '    ') + label, () => movePanel(kind, where)];
-    return [row('float', 'Floating'), row('left', 'Docked on the left'), row('right', 'Docked on the right'), row('full', 'Full page'), '-', ['History, the same way', [row2('float', 'Floating'), row2('left', 'Docked on the left'), row2('right', 'Docked on the right'), row2('full', 'Full page')]]];
+    return [kind === 'mail' && row('tab', 'As a tab'), row('float', 'Floating'), row('left', 'Docked on the left'), row('right', 'Docked on the right'), row('full', 'Full page'), '-', ['History, the same way', [row2('float', 'Floating'), row2('left', 'Docked on the left'), row2('right', 'Docked on the right'), row2('full', 'Full page')]]];
   });
 }
 const row2 = (where, label) => [(placeOf('history') === where ? '✓  ' : '    ') + label, () => movePanel('history', where)];

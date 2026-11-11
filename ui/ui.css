@@ -436,3 +436,30 @@ body:not(.docked) #dockgrip { display: none; }
 .tilepick .tc:last-child .tp { grid-template-columns: 1fr 1fr; }
 .tilepick .tp span { border-radius: 4px; background: currentColor; opacity: .5; }
 .tilepick .tc.sel .tp span { opacity: .9; }
+
+/* ---------- writing mail ---------- */
+.mail .edbar, #dock .edbar, #sheet .edbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border-radius: 8px 8px 0 0; background: var(--a3); }
+.edbar .eb { height: 26px; min-width: 28px; padding: 0 8px; border-radius: 6px; color: var(--b2); font-weight: 600; font-size: 12px; }
+.edbar .eb:hover { background: var(--a2); color: var(--b); }
+.edbar .eb.on { background: var(--c); color: var(--a); }
+.edbar .eb-bold { font-weight: 800; }
+.edbar .eb-italic { font-style: italic; }
+.edbar .eb-underline { text-decoration: underline; }
+.edbar .eb-strikeThrough { text-decoration: line-through; }
+.edbar .sep { width: 1px; height: 16px; margin: 0 4px; background: color-mix(in oklch, var(--b) 25%, transparent); }
+.edbar .linkbox { flex: 1; min-width: 160px; height: 26px; padding: 0 8px; border-radius: 6px; background: var(--a); color: var(--b); font: inherit; font-size: 12px; user-select: text; }
+.ed { min-height: 220px; max-width: 76ch; padding: 12px 14px; border-radius: 0 0 8px 8px; background: var(--a2); color: var(--b); line-height: 1.55; user-select: text; outline: none; cursor: text; overflow-wrap: anywhere; }
+.ed:focus { box-shadow: inset 0 0 0 2px var(--c); }
+.ed h3 { font-size: 17px; margin: .4em 0; }
+.ed ul, .ed ol { padding-left: 1.4em; }
+.ed blockquote { border-left: 3px solid var(--b2); margin: .4em 0; padding-left: 12px; color: var(--b2); }
+.ed a { color: var(--c); text-decoration: underline; }
+.field + .more, a.more { display: inline-block; margin: -4px 0 12px; font-size: 12px; color: var(--b2); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.files { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.files .file { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 4px 0 10px; border-radius: 7px; background: var(--a2); font-size: 12px; }
+.files .file i { font-style: normal; color: var(--b2); }
+.files .file button { width: 20px; height: 20px; border-radius: 5px; color: var(--b2); }
+.files .file button:hover { background: var(--a3); color: var(--b); }
+/* Mail as a panel */
+#sheet.mail, #dock.mail { display: flex; flex-direction: column; }
+#sheet.mail .mailbox, #dock.mail .mailbox { flex: 1; min-height: 0; }

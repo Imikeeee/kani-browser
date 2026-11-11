@@ -57,7 +57,7 @@ async function withInbox(a, fn, pass) {
   }
 }
 
-const pub = (a) => ({ id: a.id, email: a.email, name: a.name, kind: a.kind });
+const pub = (a) => ({ id: a.id, email: a.email, name: a.name, kind: a.kind, label: a.label || '' });
 
 async function add(op) {
   const email = text(op.email, 200).trim().toLowerCase();
@@ -162,8 +162,16 @@ async function send(op) {
       t.sendMail({
         from: { name: a.name, address: a.email },
         to,
+        ...(text(op.cc, 2000).trim() ? { cc: text(op.cc, 2000).trim() } : {}),
+        ...(text(op.bcc, 2000).trim() ? { bcc: text(op.bcc, 2000).trim() } : {}),
         subject: text(op.subject, 300),
         text: text(op.text, 500000),
+        ...(op.html ? { html: text(op.html, 2000000) } : {}),
+        attachments: (Array.isArray(op.files) ? op.files : []).slice(0, 30).map((f) => ({
+          filename: text(f && f.name, 200).replace(/[\\/]/g, '_') || 'file',
+          content: Buffer.from(text(f && f.data, 40000000), 'base64'),
+          ...(f && f.type ? { contentType: text(f.type, 100) } : {}),
+        })),
         ...(op.inReplyTo ? { inReplyTo: text(op.inReplyTo, 300), references: text(op.inReplyTo, 300) } : {}),
       }),
       45000,
@@ -173,6 +181,16 @@ async function send(op) {
   } catch (e) {
     return { error: why(e) };
   }
+}
+
+// A name of your own for an account, shown instead of its address (handy when sharing your screen).
+function rename(op) {
+  load();
+  const a = accounts.find((x) => x.id === op.id);
+  if (!a) return { error: 'No such account.' };
+  a.label = text(op.label, 60).trim();
+  save();
+  return { ok: true };
 }
 
 function remove(op) {
@@ -190,5 +208,6 @@ module.exports = function mail(op) {
   if (op.do === 'read') return read(op);
   if (op.do === 'send') return send(op);
   if (op.do === 'remove') return remove(op);
+  if (op.do === 'rename') return rename(op);
   return null;
 };
