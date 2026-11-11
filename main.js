@@ -695,6 +695,67 @@ function liveStart({ key, url, width } = {}) {
   wc.loadURL(url).catch(() => {});
 }
 
+/* ---------- a page asks something ---------- */
+
+// Kani's own small box over the window: a line of text for prompt(), a name and password for a site's sign-in.
+// Resolves with the answer (a string, or a list for several fields), or null if it was cancelled.
+let lastAsk = null;
+function askBox(o) {
+  return new Promise((resolve) => {
+    const parent = win;
+    if (!parent || parent.isDestroyed()) return resolve(null);
+    const p = PAIRS[settings.pair] || PAIRS[0];
+    const a = settings.swap ? p.b : p.a;
+    const b = settings.swap ? p.a : p.b;
+    const pb = parent.getBounds();
+    const W = 440;
+    const w = new BrowserWindow({
+      parent, modal: !SHOT, show: false, frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, skipTaskbar: true,
+      width: W, height: 220, ...(SHOT ? { x: -7000, y: -7000 } : { x: Math.round(pb.x + (pb.width - W) / 2), y: pb.y + 96 }),
+      webPreferences: { preload: path.join(__dirname, 'ask-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    lastAsk = w;
+    let done = false;
+    const onSize = (e, _w, h) => {
+      if (e.sender !== w.webContents || w.isDestroyed()) return;
+      w.setContentSize(W, Math.max(80, Math.min(640, Math.ceil(+h || 0))));
+      if (SHOT) w.showInactive();
+      else w.show();
+    };
+    const onDone = (e, v) => e.sender === w.webContents && fin(v);
+    const fin = (v) => {
+      if (done) return;
+      done = true;
+      ipcMain.removeListener('ask:size', onSize);
+      ipcMain.removeListener('ask:done', onDone);
+      if (!w.isDestroyed()) w.destroy();
+      resolve(v === undefined ? null : v);
+    };
+    ipcMain.on('ask:size', onSize);
+    ipcMain.on('ask:done', onDone);
+    w.on('closed', () => fin(null));
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.loadFile(path.join(__dirname, 'ui', 'ask.html'), { hash: encodeURIComponent(JSON.stringify({ ...o, look: { a, b, c: p.c || b } })) });
+  });
+}
+// prompt() from a page: the page waits (as in any browser) until the box is answered.
+ipcMain.on('page:prompt', (e, msg, value) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (!t) return void (e.returnValue = null);
+  enter(t.w);
+  askBox({ who: hostOf(e.sender.getURL()) || 'This page', msg: String(msg).slice(0, 2000), fields: [{ value: String(value).slice(0, 2000) }] })
+    .then((v) => (e.returnValue = v === null ? null : String(v)));
+});
+// A site's own password box (routers, NAS boxes, some dev servers).
+app.on('login', (event, wc, _details, authInfo, callback) => {
+  event.preventDefault();
+  const owner = [...tabs.values()].find((t) => wc && t.view.webContents === wc);
+  if (owner) enter(owner.w);
+  askBox({ who: authInfo.realm || '', msg: 'Sign in to ' + authInfo.host, fields: [{ label: 'Username' }, { label: 'Password', secret: true }], yes: 'Sign in' })
+    .then((v) => (Array.isArray(v) ? callback(v[0], v[1]) : callback()));
+});
+
 /* ---------- state out ---------- */
 
 function shownIds() {
@@ -803,7 +864,7 @@ function tidyGroups() {
 function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0 } = {}) {
   const id = nextId++;
   const view = new WebContentsView({
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
+    webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
@@ -861,6 +922,11 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     t.loading = false;
     push();
     setTimeout(() => (enter(t.w), capture(id)), 600);
+  });
+  // "Leave site? Changes you made may not be saved": the page asked to be kept; you choose.
+  on('will-prevent-unload', (e) => {
+    const r = dialog.showMessageBoxSync(win, { type: 'question', message: 'Leave this page?', detail: (hostOf(wc.getURL()) || 'This page') + ' says changes you made may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, noLink: true });
+    if (r === 0) e.preventDefault();
   });
   on('enter-html-full-screen', () => {
     htmlFullscreen = true;
@@ -1825,6 +1891,15 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    if (act === 'prompt') {
+      setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript("window.__said = prompt('What is wrong here? (can be left empty)', '')"), 4000);
+      setTimeout(async () => {
+        if (!lastAsk || lastAsk.isDestroyed()) return console.log('prompt: no box');
+        fs.writeFileSync(SHOT.replace(/\.png$/, '-ask.png'), (await lastAsk.webContents.capturePage()).toPNG());
+        await lastAsk.webContents.executeJavaScript("document.querySelector('input').value = 'the road ends here'; document.querySelector('.yes').click()");
+        setTimeout(async () => console.log('prompt: page got', JSON.stringify(await tabs.get(order[0]).view.webContents.executeJavaScript('window.__said'))), 600);
+      }, 6000);
+    }
     if (act === 'wins') {
       setTimeout(() => tabOut(order[1], null), 4000);
       setTimeout(async () => {

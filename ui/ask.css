@@ -1,0 +1,14 @@
+html, body { margin: 0; background: transparent; }
+body { font-family: Bahnschrift, 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size: 14px; color: var(--b); }
+form { margin: 0; padding: 18px 20px 16px; background: var(--a); border: 1px solid color-mix(in oklch, var(--b) 18%, transparent); border-radius: 12px; }
+.who { margin: 0 0 4px; font-size: 12px; opacity: .6; }
+.msg { margin: 0 0 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; max-height: 40vh; overflow: auto; }
+.msg:empty { display: none; }
+.fields { display: grid; gap: 8px; }
+.fields:empty { display: none; }
+input { font: inherit; color: var(--b); background: color-mix(in oklch, var(--b) 8%, var(--a)); border: 1px solid color-mix(in oklch, var(--b) 22%, transparent); border-radius: 8px; padding: 8px 10px; outline: none; }
+input:focus { border-color: var(--c); }
+.btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+button { font: inherit; padding: 7px 16px; border-radius: 8px; border: 0; cursor: pointer; color: var(--b); background: color-mix(in oklch, var(--b) 10%, var(--a)); }
+button.yes { background: var(--c); color: var(--a); }
+button:hover { filter: brightness(1.1); }
