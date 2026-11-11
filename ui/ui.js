@@ -2593,6 +2593,7 @@ document.addEventListener('keydown', (e) => {
 api.on('cmd', (name, a) => {
   const run = {
     sound: () => Sound.play(a),
+    say: () => say(a),
     bar: () => openBar(a || 'edit'),
     overview: () => openOver(),
     marks: () => openSheet('marks'),
@@ -3206,4 +3207,19 @@ function padBox() {
   // The loop stops when home goes away.
   new MutationObserver(() => homeEl.hidden && stop()).observe(homeEl, { attributes: true, attributeFilter: ['hidden'] });
   return padEl;
+}
+
+/* ---------- a word from Kani: "Zoom 120%", "Saved" ---------- */
+
+// One short line in the strip, gone after a moment. The page is a native view above the UI, so it lives in the
+// strip, where it can always be seen.
+const sayEl = h('div', { id: 'say', hidden: '' });
+document.body.append(sayEl);
+let sayT = 0;
+function say(text) {
+  sayEl.textContent = String(text || '');
+  sayEl.hidden = false;
+  M.animate(sayEl, { opacity: [0, 1], y: [-4, 0] }, SOFT);
+  clearTimeout(sayT);
+  sayT = setTimeout(() => M.animate(sayEl, { opacity: 0 }, SOFT).then(() => (sayEl.hidden = true)), 1600);
 }

@@ -28,7 +28,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {} };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -857,7 +857,7 @@ function snapshot() {
       return {
         id,
         url: t.url,
-        title: t.title || hostOf(t.url) || 'New tab',
+        title: t.title || hostOf(t.url) || (t.url.startsWith('view-source:') ? 'Source of ' + hostOf(t.url.slice(12)) : 'New tab'),
         favicon: t.favicon || icons[hostOf(t.url)] || '',
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
@@ -958,6 +958,9 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     push();
   };
   on('did-navigate', () => {
+    // each site comes back at the size you last gave it
+    const z = (settings.zooms || {})[hostOf(wc.getURL())] || 0;
+    if (wc.getZoomLevel() !== z) wc.setZoomLevel(z);
     if (t.phone) emulate(wc);
     shield.reset(wc.id);
     t.favicon = '';
@@ -1287,17 +1290,19 @@ function onKey(e, input) {
   else if (c && k === ',') cmd('look');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
-  else if (c && k === 'tab') {
-    switching = true;
-    cmd('switch', s ? -1 : 1);
-  }
+  // Ctrl+Tab: straight to the next tab along the strip; with Shift, the one before. (Ctrl+PageDown and
+  // Ctrl+PageUp do the same.) No waiting, nothing to hold.
+  else if (c && (k === 'tab' || k === 'pagedown' || k === 'pageup')) step(k === 'pageup' || (k === 'tab' && s) ? -1 : 1);
   else if (c && /^[1-9]$/.test(k)) activate_(k === '9' ? order[order.length - 1] : order[+k - 1]);
   else if ((c && k === 'r') || k === 'f5') wc && wc.reload();
   else if (input.alt && k === 'arrowleft') wc && wc.navigationHistory.goBack();
   else if (input.alt && k === 'arrowright') wc && wc.navigationHistory.goForward();
-  else if (c && (k === '=' || k === '+')) wc && wc.setZoomLevel(wc.getZoomLevel() + 0.5);
-  else if (c && k === '-') wc && wc.setZoomLevel(wc.getZoomLevel() - 0.5);
-  else if (c && k === '0') wc && wc.setZoomLevel(0);
+  else if (c && (k === '=' || k === '+')) zoomBy(0.5);
+  else if (c && k === '-') zoomBy(-0.5);
+  else if (c && k === '0') zoomBy(0);
+  else if (c && !s && k === 'p') wc && wc.print({ printBackground: true });
+  else if (c && !s && k === 's') savePage();
+  else if (c && !s && k === 'u') viewSource();
   else if (k === 'f11') {
     // The page you're on fills the whole screen, strip and all; F11 again comes back.
     const full = !win.isFullScreen();
@@ -1365,6 +1370,36 @@ function phoneView(id) {
   layoutViews();
   wc.reload();
   push();
+}
+// Ctrl + and Ctrl -: bigger and smaller, remembered for the site. Ctrl+0 (by 0) puts it back.
+function zoomBy(by) {
+  const wc = activeWc();
+  if (!wc) return;
+  const z = by ? Math.max(-3, Math.min(5, wc.getZoomLevel() + by)) : 0;
+  wc.setZoomLevel(z);
+  const host = hostOf(wc.getURL());
+  if (host) {
+    settings.zooms = { ...(settings.zooms || {}) };
+    if (z) settings.zooms[host] = z;
+    else delete settings.zooms[host];
+  }
+  cmd('say', 'Zoom ' + Math.round(1.2 ** z * 100) + '%');
+  push();
+}
+// Ctrl+S: the page as a file, with its pictures and styles in a folder beside it.
+async function savePage() {
+  const t = tabs.get(activeId);
+  const wc = activeWc();
+  if (!t || !wc || t.app) return;
+  const name = (t.title || hostOf(t.url) || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'page';
+  const r = await dialog.showSaveDialog(win, { title: 'Save page', defaultPath: path.join(app.getPath('downloads'), name + '.html'), filters: [{ name: 'Web page', extensions: ['html'] }] });
+  if (r.canceled || !r.filePath) return;
+  wc.savePage(r.filePath, 'HTMLComplete').then(() => cmd('say', 'Saved'), () => cmd('say', 'Could not save this page'));
+}
+// Ctrl+U: the page's source in a tab beside it.
+function viewSource() {
+  const t = tabs.get(activeId);
+  if (t && isWeb(t.url)) createTab('view-source:' + t.url, { at: order.indexOf(activeId) + 1 });
 }
 function muteTab(id) {
   const t = tabs.get(id);
@@ -1489,6 +1524,9 @@ function pageMenu(id, p) {
     ...markItems(t),
     { type: 'separator' },
     { label: t.phone ? 'Back to full width' : 'View as a phone', hint: 'Ctrl+Shift+M', click: () => phoneView(id) },
+    { label: 'Print', hint: 'Ctrl+P', click: () => wc.print({ printBackground: true }) },
+    { label: 'Save page', hint: 'Ctrl+S', click: () => savePage() },
+    { label: 'View source', hint: 'Ctrl+U', enabled: isWeb(t.url), click: () => viewSource() },
     { label: 'Inspect', hint: 'F12', click: () => wc.inspectElement(p.x, p.y) },
   );
   menu.popup(win, items, { target: wc });
@@ -1978,6 +2016,7 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    if (act === 'zoom') setTimeout(() => (zoomBy(0.5), viewSource()), 5000);
     if (act === 'prompt') {
       setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript("window.__said = prompt('What is wrong here? (can be left empty)', '')"), 4000);
       setTimeout(async () => {
