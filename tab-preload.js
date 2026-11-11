@@ -10,3 +10,21 @@ const swap = `(() => {
 })();`;
 if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(swap) });
 else webFrame.executeJavaScript(swap);
+
+// A page's "choose file" opens Atrium's picker (when Atrium is on this PC) instead of Windows' window. The files
+// come back from Kani's main process and are put in the page's file box as if chosen the usual way.
+if (ipcRenderer.sendSync('page:hasAtrium')) {
+  document.addEventListener('click', (e) => {
+    const el = e.composedPath()[0];
+    if (!(el instanceof HTMLInputElement) || el.type !== 'file' || el.disabled || el.webkitdirectory) return;
+    e.preventDefault();
+    ipcRenderer.invoke('page:pickFiles', { multi: el.multiple, accept: el.accept || '' }).then((files) => {
+      if (!files || !files.length) return el.dispatchEvent(new Event('cancel'));
+      const dt = new DataTransfer();
+      for (const f of files) dt.items.add(new File([f.data], f.name, { type: f.type, lastModified: f.mtime }));
+      el.files = dt.files;
+      el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }).catch(() => {});
+  }, true);
+}

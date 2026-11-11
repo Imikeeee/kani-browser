@@ -740,6 +740,79 @@ function askBox(o) {
   });
 }
 // prompt() from a page: the page waits (as in any browser) until the box is answered.
+// Open and save windows go through Atrium (Sean's file browser) when it's on this PC: Atrium.exe --pick opens its own
+// picker window and writes what you chose to a file. Without Atrium, Windows' own windows open as before.
+const ATRIUM = 'E:\\vibecoding\\atrium\\src\\Atrium\\bin\\Debug\\net10.0-windows10.0.19041.0\\Atrium.exe';
+const hasAtrium = () => { try { return fs.existsSync(ATRIUM); } catch { return false; } };
+let pickDir = null; // the folder you last picked from opens next time
+function atriumPick(mode, o = {}) {
+  return new Promise((resolve) => {
+    const out = path.join(os.tmpdir(), `kani-pick-${process.pid}-${Date.now()}.json`);
+    const args = ['--pick', mode, '--out', out];
+    if (o.multi) args.push('--multi');
+    if (o.dir || pickDir) args.push('--dir', o.dir || pickDir);
+    if (o.name) args.push('--name', o.name);
+    if (o.exts && o.exts.length) args.push('--exts', o.exts.join(','));
+    if (o.title) args.push('--title', o.title);
+    const env = { ...process.env };
+    delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+    require('child_process').execFile(ATRIUM, args, { env, windowsHide: false }, () => {
+      let paths = [];
+      try { paths = JSON.parse(fs.readFileSync(out, 'utf8')).paths || []; } catch {}
+      try { fs.unlinkSync(out); } catch {}
+      if (paths.length) pickDir = path.dirname(paths[0]);
+      resolve(paths);
+    });
+  });
+}
+// a page's accept="" as file endings; anything we can't turn into endings shows every file
+const KIND_EXTS = {
+  image: 'png jpg jpeg gif webp bmp svg avif heic ico tif tiff',
+  video: 'mp4 mov webm mkv avi m4v wmv',
+  audio: 'mp3 wav flac m4a ogg opus aac wma',
+};
+const MIME_EXT = { 'application/pdf': 'pdf', 'application/json': 'json', 'text/plain': 'txt', 'text/csv': 'csv', 'application/zip': 'zip', 'image/jpeg': 'jpg jpeg', 'image/svg+xml': 'svg' };
+function acceptExts(accept) {
+  const out = new Set();
+  for (const t of String(accept || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean)) {
+    if (t.startsWith('.')) out.add(t.slice(1));
+    else if (t.endsWith('/*') && KIND_EXTS[t.slice(0, -2)]) KIND_EXTS[t.slice(0, -2)].split(' ').forEach((x) => out.add(x));
+    else if (MIME_EXT[t]) MIME_EXT[t].split(' ').forEach((x) => out.add(x));
+    else if (/^(image|video|audio)\/[a-z0-9.+-]+$/.test(t)) out.add(t.split('/')[1].replace(/^x-/, ''));
+    else return [];
+  }
+  return [...out];
+}
+const EXT_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', ogg: 'audio/ogg',
+  pdf: 'application/pdf', json: 'application/json', txt: 'text/plain', csv: 'text/csv', html: 'text/html', zip: 'application/zip' };
+ipcMain.on('page:hasAtrium', (e) => { e.returnValue = hasAtrium(); });
+// a page's "choose file": Atrium picks, the files are read here and handed to the page as if chosen in Windows' window
+ipcMain.handle('page:pickFiles', async (_e, o) => {
+  const paths = await atriumPick('open', { multi: !!(o && o.multi), exts: acceptExts(o && o.accept) });
+  const files = [];
+  for (const p of paths) {
+    try {
+      const st = fs.statSync(p);
+      if (st.size > 2 * 1024 ** 3) continue; // over 2 GB: too big to hand over this way
+      const ext = path.extname(p).slice(1).toLowerCase();
+      files.push({ name: path.basename(p), type: EXT_MIME[ext] || '', mtime: st.mtimeMs, data: fs.readFileSync(p) });
+    } catch {}
+  }
+  return files;
+});
+// "Save ... as": Atrium's save window names the file, then the download goes there
+let saveTo = null;
+async function saveAs(wc, url) {
+  let name = 'download';
+  try { name = decodeURIComponent(path.basename(new URL(url).pathname)) || name; } catch {}
+  name = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+  const [p] = await atriumPick('save', { name, dir: pickDir || app.getPath('downloads'), title: 'Save as' });
+  if (!p) return;
+  saveTo = p;
+  wc.downloadURL(url);
+}
+
 ipcMain.on('page:prompt', (e, msg, value) => {
   const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
   if (!t) return void (e.returnValue = null);
@@ -1383,6 +1456,7 @@ function pageMenu(id, p) {
       } },
       { label: 'Copy link', click: () => clipboard.writeText(p.linkURL) },
       { label: 'Save link as a file', click: () => wc.downloadURL(p.linkURL) },
+      ...(hasAtrium() ? [{ label: 'Save link as…', click: () => saveAs(wc, p.linkURL) }] : []),
       { type: 'separator' },
     );
   }
@@ -1391,6 +1465,7 @@ function pageMenu(id, p) {
       { label: 'Open image in new tab', click: () => createTab(p.srcURL) },
       { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
       { label: 'Save image', click: () => wc.downloadURL(p.srcURL) },
+      ...(hasAtrium() ? [{ label: 'Save image as…', click: () => saveAs(wc, p.srcURL) }] : []),
       { type: 'separator' },
     );
   }
@@ -2176,7 +2251,8 @@ app.whenReady().then(async () => {
     const stem = path.basename(raw, ext);
     let name = raw;
     for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${stem} (${n})${ext}`;
-    const full = path.join(dir, name);
+    let full = path.join(dir, name);
+    if (saveTo) { full = saveTo; name = path.basename(saveTo); saveTo = null; } // named in Atrium's save window
     item.setSavePath(full);
     const d = { id: Date.now() * 10 + (dls.length % 10), name, path: full, state: 'going', got: 0, total: item.getTotalBytes(), t: Date.now() };
     dls.unshift(d);
