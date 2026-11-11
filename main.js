@@ -208,10 +208,19 @@ const antiBot = (u) => {
 
 // Google's sign-in refuses embedded browsers, so there Kani says it is Firefox, to the server and to the page.
 const CHROME_UA = () => app.userAgentFallback || '';
+// Phone view: the page is drawn phone-wide and the site is told it is on a phone (Chrome on Android).
+const PHONE_W = 390;
+const PHONE_UA = () => {
+  const v = (/Chrome\/(\d+)/.exec(CHROME_UA()) || [])[1] || '140';
+  return `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${v}.0.0.0 Mobile Safari/537.36`;
+};
+const phones = new WeakSet(); // page views in phone view
+// The page is simply drawn phone-wide (so the site's own phone layout applies) and says it is a phone.
+const emulate = () => {};
 function fitUA(wc) {
   wc.on('did-start-navigation', (d) => {
     if (!d || !d.isMainFrame) return;
-    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : CHROME_UA();
+    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : phones.has(wc) ? PHONE_UA() : CHROME_UA();
     if (ua && wc.getUserAgent() !== ua) wc.setUserAgent(ua);
   });
 }
@@ -719,6 +728,7 @@ function snapshot() {
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
         group: t.group,
+        phone: !!t.phone,
         audible: !!t.audible,
         muted: t.view.webContents.isAudioMuted(),
         marked: markSet.has(t.url),
@@ -762,7 +772,9 @@ function layoutViews() {
     t.view.setVisible(visible);
     if (!visible) continue;
     const fs_ = htmlFullscreen && id === activeId;
-    t.view.setBounds(fs_ ? { x: 0, y: 0, width: w, height: h } : r);
+    // A page in phone view stands phone-wide in the middle of its place.
+    const pr = t.phone && r.width > PHONE_W ? { ...r, x: Math.round(r.x + (r.width - PHONE_W) / 2), width: PHONE_W } : r;
+    t.view.setBounds(fs_ ? { x: 0, y: 0, width: w, height: h } : pr);
     t.view.setBorderRadius(fs_ ? 0 : 10);
   }
 }
@@ -812,6 +824,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     push();
   };
   on('did-navigate', () => {
+    if (t.phone) emulate(wc);
     shield.reset(wc.id);
     t.favicon = '';
     sync();
@@ -1125,6 +1138,7 @@ function onKey(e, input) {
   if (c && !s && k === 't') cmd('bar', 'new');
   else if (c && s && k === 't') closed.length && createTab(closed.pop());
   else if (c && !s && k === 'n') newWindow();
+  else if (c && s && k === 'm') activeId && phoneView(activeId);
   else if (c && !s && k === 'w') activeId && closeTab(activeId);
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
   else if (c && (k === ' ' || (!s && k === 'g'))) cmd('overview');
@@ -1162,6 +1176,7 @@ function tabMenu(id) {
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
     { label: 'Move to a new window', enabled: order.length > 1, click: () => tabOut(id, null) },
+    { label: t.phone ? 'Back to full width' : 'View as a phone', hint: 'Ctrl+Shift+M', enabled: !!t.url && !t.app, click: () => phoneView(id) },
     { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
     { type: 'separator' },
   ];
@@ -1190,6 +1205,20 @@ function tabMenu(id) {
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
   );
   menu.popup(win, items);
+}
+// Ctrl+Shift+M: how the page looks on a phone, and back. The page reloads so the site sees the change.
+function phoneView(id) {
+  const t = tabs.get(id);
+  if (!t || t.app || !t.url) return;
+  const wc = t.view.webContents;
+  t.phone = !t.phone;
+  if (t.phone) phones.add(wc);
+  else phones.delete(wc);
+  emulate(wc);
+  wc.setUserAgent(t.phone ? PHONE_UA() : CHROME_UA());
+  layoutViews();
+  wc.reload();
+  push();
 }
 function muteTab(id) {
   const t = tabs.get(id);
@@ -1311,6 +1340,7 @@ function pageMenu(id, p) {
     { type: 'separator' },
     ...markItems(t),
     { type: 'separator' },
+    { label: t.phone ? 'Back to full width' : 'View as a phone', hint: 'Ctrl+Shift+M', click: () => phoneView(id) },
     { label: 'Inspect', hint: 'F12', click: () => wc.inspectElement(p.x, p.y) },
   );
   menu.popup(win, items, { target: wc });
@@ -1794,6 +1824,7 @@ function shotRun() {
     settings.sound = act === 'sounds' ? 60 : 0;
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
+    if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
     if (act === 'wins') {
       setTimeout(() => tabOut(order[1], null), 4000);
       setTimeout(async () => {

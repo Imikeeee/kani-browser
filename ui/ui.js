@@ -318,7 +318,7 @@ function makePane(id) {
   const el = h(
     'div',
     { class: 'pane' },
-    h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span'))),
+    h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span')), h('div', { class: 'phonesay' }, 'Phone view. Ctrl+Shift+M for full width')),
     h('div', { class: 'cap' }, h('span', { class: 'fav' }), h('span', { class: 'name' }), h('span', { class: 'host' }), h('span', { class: 'num', hidden: '' }), h('button', { class: 'tl' }, ico('tile')), h('button', { class: 'x', title: 'Close tab' }, ico('close'))),
   );
   el.addEventListener('click', (e) => {
@@ -391,6 +391,7 @@ function layoutPanes(anim) {
       api.invoke('thumb', id).then((src) => src && paneEls.get(id) === el && setShot(id, src));
     }
     el.classList.toggle('wait', !!tab.wait && mode !== 'over');
+    el.classList.toggle('phone', !!tab.phone && mode !== 'over');
     const tiled = S.shown.length > 1 && S.shown.includes(id);
     el.classList.toggle('tiled', mode === 'over' && tiled);
     const tl = $('.tl', el);

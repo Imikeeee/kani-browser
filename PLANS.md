@@ -123,3 +123,7 @@ asks for something new. Order inside a section = build order.
 
 - [x] Resting on Off / Tint / Reader in the menu shows it on the page; it stays only if you click. No reloads.
 - [ ] The same preview when resting on a swatch in Look (whole browser), back to yours when you leave.
+
+## Launch
+
+- [ ] A one to two second intro when Kani opens: the rocket blasts off, circles the planet in 3D, then the window opens. Must never slow the start (Sean, Nov 11, "food for thought"). The rocket and planet are drawn on seankani.com/browser.
