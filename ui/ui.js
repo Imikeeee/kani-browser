@@ -3425,3 +3425,42 @@ function say(text) {
   clearTimeout(sayT);
   sayT = setTimeout(() => M.animate(sayEl, { opacity: 0 }, SOFT).then(() => (sayEl.hidden = true)), 1600);
 }
+
+/* ---------- hover hints ---------- */
+
+// Every title in the UI is shown by Kani itself (tip.js), not by Windows' white box. A title is moved to
+// data-tip as soon as it appears, so Windows never has one to show; the words stay readable to screen readers.
+const takeTitle = (el) => {
+  if (!el.title) return;
+  el.dataset.tip = el.title;
+  if (!el.getAttribute('aria-label') && !el.textContent.trim()) el.setAttribute('aria-label', el.title);
+  el.removeAttribute('title');
+};
+document.querySelectorAll('[title]').forEach(takeTitle);
+new MutationObserver((list) => {
+  for (const m of list) {
+    if (m.type === 'attributes') takeTitle(m.target);
+    else for (const n of m.addedNodes) if (n.nodeType === 1) (n.title && takeTitle(n), n.querySelectorAll('[title]').forEach(takeTitle));
+  }
+}).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+let tipFor = null;
+let tipT = 0;
+function tipOff() {
+  clearTimeout(tipT);
+  if (tipFor) api.send('tip:hide');
+  tipFor = null;
+}
+document.addEventListener('mouseover', (e) => {
+  const el = e.target.closest ? e.target.closest('[data-tip]') : null;
+  if (el === tipFor) return;
+  tipOff();
+  if (!el || !el.dataset.tip || tabDrag) return;
+  tipFor = el;
+  tipT = setTimeout(() => {
+    if (tipFor !== el || !el.isConnected) return;
+    const r = el.getBoundingClientRect();
+    api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height });
+  }, 600);
+}, true);
+for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);
+document.documentElement.addEventListener('mouseleave', tipOff);

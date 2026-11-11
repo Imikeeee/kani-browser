@@ -9,6 +9,7 @@ const shield = require('./shield.js');
 const menu = require('./menu.js');
 const sitelook = require('./sitelook.js');
 const read = require('./read.js');
+const tip = require('./tip.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -61,6 +62,7 @@ const closed = [];
 let dls = [];
 const dlLive = new Map();
 let saved = {}; // state.json as it was at start-up
+let uiLook = null; // the look's colours as the UI last reported them, for hints
 let spaces = []; // workspaces: named sets of tabs with their tiling, kept in spaces.json
 let setupSes = null; // gives a session Kani's rules (permissions, downloads); set once the app is ready
 
@@ -1731,6 +1733,7 @@ function createWindow(init = {}) {
   W.on('closed', () => dropWindow(w));
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, saveState);
   W.on('focus', () => enter(w));
+  for (const ev of ['blur', 'move', 'resize', 'minimize']) W.on(ev, () => tip.hide());
   W.on('leave-full-screen', () => {
     enter(w);
     htmlFullscreen = false;
@@ -2026,7 +2029,17 @@ function setupIpc() {
     const ok = at && Number.isFinite(at.x) && Number.isFinite(at.y);
     menu.popup(win, markItems(t, true), ok ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {});
   });
-  on('ui:look', (l) => menu.setLook(l));
+  on('ui:look', (l) => {
+    menu.setLook(l);
+    uiLook = l;
+  });
+  // A hover hint for something in the UI: where the thing is comes in window points, the hint goes on the screen.
+  on('tip:show', (o) => {
+    if (!o || typeof o.text !== 'string' || !win.isFocused() && !SHOT) return;
+    const b = win.getContentBounds();
+    tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook);
+  });
+  on('tip:hide', () => tip.hide());
   on('site:lookmenu', (at) => lookMenu(at));
   // The Google accounts you are signed into in Kani, from Gmail's unread feed: address and unread count.
   // Used so adding Gmail to Mail is a click on your address instead of typing it.
@@ -2208,11 +2221,14 @@ function shotRun() {
   if (SHOT) {
     const act = arg('do');
     menu.setTest(true);
+    tip.setTest(true);
     // Test runs are silent. --do=sounds plays every sound once (run it with --mute-audio) and prints any that throw.
     settings.sound = act === 'sounds' ? 60 : 0;
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=tip: rests the pointer on the grid button, so its hint is pictured
+    if (act === 'tip') setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#b-over').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))"), 4000);
     if (act === 'mailtest') {
       setTimeout(() => cmd('mail'), 3500);
       setTimeout(() => win.webContents.executeJavaScript("document.querySelector('.mrow').click()"), 5500);
@@ -2382,6 +2398,8 @@ function shotRun() {
         }
         // --tabshot: also picture the first page itself (the window picture can catch another Kani window).
         if (process.argv.includes('--tabshot') && order.length) fs.writeFileSync(SHOT.replace(/.png$/, '-tab.png'), (await tabs.get(order[0]).view.webContents.capturePage()).toPNG());
+        const tshot = await tip.shot();
+        if (tshot) fs.writeFileSync(SHOT.replace(/.png$/, '-tip.png'), tshot);
         const mshot = await menu.shot();
         if (mshot) fs.writeFileSync(SHOT.replace(/.png$/, '-menu.png'), mshot);
         for (const t of tabs.values()) console.log('tab:', t.url, 'blocked:', JSON.stringify(shield.stats(t.view.webContents.id).top));
