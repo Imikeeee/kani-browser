@@ -1,0 +1,783 @@
+const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const PAIRS = require('./ui/pairs.js');
+const pass = require('./pass.js');
+
+app.setName('Kani');
+app.setAppUserModelId('com.seankani.browser');
+
+const arg = (name) => {
+  const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return hit ? hit.slice(name.length + 3) : null;
+};
+// Dev only: --shot=file.png [--do=overview|bar|marks|look|tile] takes a picture of the window and quits.
+const SHOT = arg('shot');
+// --profile=name keeps two screenshot runs at once from fighting over one temp profile.
+if (SHOT) app.setPath('userData', path.join(os.tmpdir(), 'kani-shot-profile' + (arg('profile') ? '-' + arg('profile').replace(/[^a-z0-9]/gi, '') : '')));
+if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
+
+const DEFAULTS = { pair: 0, hue: 0, swap: false, search: 'ddg', tile: 'main' };
+const SEARCH = {
+  ddg: 'https://duckduckgo.com/?q=',
+  google: 'https://www.google.com/search?q=',
+  brave: 'https://search.brave.com/search?q=',
+  kagi: 'https://kagi.com/search?q=',
+};
+const MAX_TILES = 4;
+
+let win;
+const tabs = new Map();
+let order = [];
+let activeId = null;
+let nextId = 1;
+let nextGroup = 1;
+let rects = {};
+let fullRect = null;
+let cover = false;
+let htmlFullscreen = false;
+let settings = { ...DEFAULTS };
+let marks = [];
+let markSet = new Set();
+let history = new Map();
+let icons = {};
+const closed = [];
+
+/* ---------- files ---------- */
+
+const file = (name) => path.join(app.getPath('userData'), name);
+const readJson = (name, fallback) => {
+  try {
+    return JSON.parse(fs.readFileSync(file(name), 'utf8'));
+  } catch {
+    return fallback;
+  }
+};
+const timers = {};
+function saveSoon(name, make) {
+  if (SHOT) return;
+  clearTimeout(timers[name]);
+  timers[name] = setTimeout(() => fs.writeFile(file(name), JSON.stringify(make()), () => {}), 400);
+}
+const saveState = () =>
+  saveSoon('state.json', () => ({
+    settings,
+    active: order.indexOf(activeId),
+    tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group })),
+  }));
+const saveHistory = () =>
+  saveSoon('history.json', () => ({
+    icons,
+    visits: [...history.values()].sort((a, b) => b.t - a.t).slice(0, 3000),
+  }));
+const saveMarks = () => saveSoon('bookmarks.json', () => marks);
+
+/* ---------- urls ---------- */
+
+const isWeb = (u) => {
+  try {
+    return ['http:', 'https:'].includes(new URL(u).protocol);
+  } catch {
+    return false;
+  }
+};
+const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u);
+const hostOf = (u) => {
+  try {
+    return new URL(u).host.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
+
+function resolveInput(text) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return isWeb(s) ? s : null;
+  if (/^localhost(:\d+)?(\/|$)/i.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
+  if (!/\s/.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return 'https://' + s;
+  return (SEARCH[settings.search] || SEARCH.ddg) + encodeURIComponent(s);
+}
+
+/* ---------- bookmarks ---------- */
+
+function indexMarks() {
+  markSet = new Set();
+  const walk = (list) => list.forEach((n) => (n.children ? walk(n.children) : markSet.add(n.url)));
+  walk(marks);
+}
+
+function flatMarks() {
+  const out = [];
+  const walk = (list, trail) =>
+    list.forEach((n) => (n.children ? walk(n.children, trail ? trail + ' / ' + n.title : n.title) : out.push({ title: n.title, url: n.url, path: trail })));
+  walk(marks, '');
+  return out;
+}
+
+// Reads Vivaldi's bookmark file. It is plain JSON: titles and addresses, no passwords or cookies.
+function importVivaldi() {
+  const src = path.join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'User Data', 'Default', 'Bookmarks');
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(src, 'utf8'));
+  } catch {
+    return 0;
+  }
+  const conv = (n) => {
+    if (n.type === 'url') return isWeb(n.url) ? { title: n.name || hostOf(n.url), url: n.url } : null;
+    const children = (n.children || []).map(conv).filter(Boolean);
+    return children.length ? { title: n.name || 'Folder', children } : null;
+  };
+  const out = [];
+  for (const key of ['bookmark_bar', 'other', 'synced']) {
+    const root = raw.roots && raw.roots[key];
+    if (!root || !root.children) continue;
+    const kids = root.children.map(conv).filter(Boolean);
+    if (key === 'bookmark_bar') out.push(...kids);
+    else if (kids.length) out.push({ title: root.name || key, children: kids });
+  }
+  marks = out;
+  indexMarks();
+  saveMarks();
+  return markSet.size;
+}
+
+function toggleMark(t) {
+  if (!t || !isWeb(t.url)) return;
+  if (markSet.has(t.url)) {
+    const strip = (list) => list.filter((n) => (n.children ? ((n.children = strip(n.children)), true) : n.url !== t.url));
+    marks = strip(marks);
+  } else {
+    marks.unshift({ title: t.title || hostOf(t.url), url: t.url });
+  }
+  indexMarks();
+  saveMarks();
+  push();
+}
+
+/* ---------- history and suggestions ---------- */
+
+function visit(url, title) {
+  if (!isWeb(url)) return;
+  const v = history.get(url) || { url, title: '', n: 0, t: 0 };
+  if (title) v.title = title;
+  else v.n += 1;
+  v.t = Date.now();
+  history.set(url, v);
+  saveHistory();
+}
+
+function suggest(q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (x) => {
+    const hay = (x.title + ' ' + x.url).toLowerCase();
+    return words.every((w) => hay.includes(w));
+  };
+  const seen = new Set();
+  const out = [];
+  const add = (kind, x) => {
+    if (seen.has(x.url) || out.length >= 6) return;
+    seen.add(x.url);
+    out.push({ kind, title: x.title || x.url, url: x.url, icon: icons[hostOf(x.url)] || '' });
+  };
+  const now = Date.now();
+  const score = (v) => v.n / (1 + (now - v.t) / 864e5);
+  const visits = [...history.values()].filter(hit).sort((a, b) => score(b) - score(a));
+  if (words.length) flatMarks().filter(hit).slice(0, 3).forEach((m) => add('Bookmark', m));
+  visits.forEach((v) => add('History', v));
+  if (!words.length) flatMarks().forEach((m) => add('Bookmark', m));
+  return out;
+}
+
+/* ---------- home ---------- */
+
+// The last look of each site you visit, kept on this machine only, for the home page.
+const shotFile = (host) => path.join(app.getPath('userData'), 'shots', host.replace(/[^a-z0-9.-]/gi, '_') + '.jpg');
+function saveShot(url, jpeg) {
+  const host = hostOf(url);
+  if (!host || !isWeb(url)) return;
+  fs.mkdir(path.dirname(shotFile(host)), { recursive: true }, () => fs.writeFile(shotFile(host), jpeg, () => {}));
+}
+const readShot = (host) => {
+  try {
+    return 'data:image/jpeg;base64,' + fs.readFileSync(shotFile(host)).toString('base64');
+  } catch {
+    return '';
+  }
+};
+
+function home() {
+  const now = Date.now();
+  const live = {};
+  for (const t of tabs.values()) if (t.snap) live[hostOf(t.url)] = t.snap;
+  const byHost = new Map();
+  for (const v of history.values()) {
+    const host = hostOf(v.url);
+    const s = (v.n || 1) / (1 + (now - v.t) / 864e5);
+    const cur = byHost.get(host);
+    if (!cur) byHost.set(host, { host, url: v.url, title: v.title, total: s, top: s });
+    else {
+      cur.total += s;
+      if (s > cur.top) Object.assign(cur, { url: v.url, title: v.title, top: s });
+    }
+  }
+  const sites = [...byHost.values()].sort((a, b) => b.total - a.total).slice(0, 8);
+  for (const m of flatMarks()) {
+    if (sites.length >= 8) break;
+    const host = hostOf(m.url);
+    if (!sites.some((x) => x.host === host)) sites.push({ host, url: m.url, title: m.title });
+  }
+  const count = (n) => (n.children ? n.children.reduce((a, c) => a + count(c), 0) : 1);
+  return {
+    sites: sites.map((x) => ({ host: x.host, url: x.url, title: x.title || x.host, icon: icons[x.host] || '', shot: live[x.host] || readShot(x.host) })),
+    folders: marks.filter((n) => n.children).map((n) => ({ title: n.title, count: count(n) })),
+  };
+}
+
+// Headlines for the home page. One public feed for now; no account, nothing about you is sent.
+let newsCache = { t: 0, items: [] };
+async function news() {
+  if (Date.now() - newsCache.t < 6e5) return newsCache.items;
+  try {
+    const r = await net.fetch('https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=12', { signal: AbortSignal.timeout(4000) });
+    const j = await r.json();
+    const items = (j.hits || []).filter((x) => x.title).map((x) => ({
+      title: String(x.title),
+      url: isWeb(x.url) ? x.url : 'https://news.ycombinator.com/item?id=' + x.objectID,
+      host: hostOf(x.url || '') || 'news.ycombinator.com',
+      points: x.points | 0,
+    }));
+    newsCache = { t: Date.now(), items };
+  } catch {}
+  return newsCache.items;
+}
+
+/* ---------- state out ---------- */
+
+function shownIds() {
+  const t = tabs.get(activeId);
+  if (!t) return [];
+  if (!t.group) return [activeId];
+  return order.filter((id) => tabs.get(id).group === t.group);
+}
+
+function snapshot() {
+  return {
+    activeId,
+    shown: shownIds(),
+    settings,
+    pass: pass.status(),
+    tabs: order.map((id) => {
+      const t = tabs.get(id);
+      const nav = t.view.webContents.navigationHistory;
+      return {
+        id,
+        url: t.url,
+        title: t.title || hostOf(t.url) || 'New tab',
+        favicon: t.favicon || icons[hostOf(t.url)] || '',
+        loading: t.loading,
+        group: t.group,
+        marked: markSet.has(t.url),
+        canBack: nav.canGoBack(),
+        canFwd: nav.canGoForward(),
+      };
+    }),
+  };
+}
+
+function push() {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('state', snapshot());
+  saveState();
+}
+
+function cmd(name, a) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.focus();
+  win.webContents.send('cmd', name, a);
+}
+
+/* ---------- views ---------- */
+
+function layoutViews() {
+  if (!win || win.isDestroyed()) return;
+  const shown = new Set(cover ? [] : shownIds());
+  const [w, h] = win.getContentSize();
+  for (const [id, t] of tabs) {
+    const r = rects[id] || (shown.size === 1 ? fullRect : null);
+    const visible = shown.has(id) && !!r && !!t.url;
+    t.view.setVisible(visible);
+    if (!visible) continue;
+    if (t.lazy) {
+      t.lazy = false;
+      t.view.webContents.loadURL(t.url).catch(() => {});
+    }
+    const fs_ = htmlFullscreen && id === activeId;
+    t.view.setBounds(fs_ ? { x: 0, y: 0, width: w, height: h } : r);
+    t.view.setBorderRadius(fs_ ? 0 : 10);
+  }
+}
+
+async function capture(id) {
+  const t = tabs.get(id);
+  if (!t || !t.url || cover || !shownIds().includes(id)) return null;
+  try {
+    const img = await Promise.race([t.view.webContents.capturePage(), new Promise((r) => setTimeout(() => r(null), 500))]);
+    if (!img || img.isEmpty()) return null;
+    const small = img.resize({ width: Math.min(1280, img.getSize().width), quality: 'best' }).toJPEG(82);
+    t.snap = 'data:image/jpeg;base64,' + small.toString('base64');
+    saveShot(t.url, small);
+    return 'data:image/jpeg;base64,' + img.toJPEG(90).toString('base64');
+  } catch {
+    return null;
+  }
+}
+
+function tidyGroups() {
+  const count = {};
+  for (const t of tabs.values()) if (t.group) count[t.group] = (count[t.group] || 0) + 1;
+  for (const t of tabs.values()) if (t.group && count[t.group] < 2) t.group = 0;
+}
+
+function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0 } = {}) {
+  const id = nextId++;
+  const view = new WebContentsView({
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+  });
+  view.setBackgroundColor('#ffffff');
+  const t = { view, url: url || '', title, favicon: '', loading: false, group, lazy: lazy && !!url, snap: '' };
+  tabs.set(id, t);
+  order.splice(at, 0, id);
+  win.contentView.addChildView(view);
+  view.setVisible(false);
+
+  const wc = view.webContents;
+  pass.addTab(wc, win);
+  const sync = () => {
+    t.url = wc.getURL();
+    visit(t.url, '');
+    push();
+  };
+  wc.on('did-navigate', () => {
+    t.favicon = '';
+    sync();
+  });
+  wc.on('did-navigate-in-page', (_e, _u, isMain) => isMain && sync());
+  wc.on('page-title-updated', (_e, text) => {
+    t.title = text;
+    visit(t.url, text);
+    push();
+  });
+  wc.on('page-favicon-updated', (_e, list) => {
+    t.favicon = list[0] || '';
+    if (t.favicon && hostOf(t.url)) icons[hostOf(t.url)] = t.favicon;
+    push();
+  });
+  wc.on('did-start-loading', () => {
+    t.loading = true;
+    push();
+  });
+  wc.on('did-stop-loading', () => {
+    t.loading = false;
+    push();
+    setTimeout(() => capture(id), 600);
+  });
+  wc.on('enter-html-full-screen', () => {
+    htmlFullscreen = true;
+    layoutViews();
+  });
+  wc.on('leave-html-full-screen', () => {
+    htmlFullscreen = false;
+    layoutViews();
+  });
+  wc.on('focus', () => {
+    if (id !== activeId && shownIds().includes(id)) {
+      activeId = id;
+      pass.selectTab(wc);
+      push();
+    }
+  });
+  wc.on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
+  wc.on('before-input-event', onKey);
+  // Pages may only go to web addresses. No file:, no custom app launchers.
+  const guard = (e, target) => mayNavigate(target) || e.preventDefault();
+  wc.on('will-navigate', guard);
+  wc.on('will-redirect', guard);
+  wc.on('will-frame-navigate', (e) => mayNavigate(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
+  wc.setWindowOpenHandler(({ url: target }) => {
+    if (isWeb(target)) createTab(target, { at: order.indexOf(id) + 1 });
+    return { action: 'deny' };
+  });
+  wc.on('context-menu', (_e, p) => pageMenu(id, p));
+
+  if (url && !t.lazy) wc.loadURL(url).catch(() => {});
+  if (activate) activate_(id);
+  else push();
+  return id;
+}
+
+function activate_(id) {
+  if (!tabs.has(id)) return;
+  activeId = id;
+  layoutViews();
+  const t = tabs.get(id);
+  pass.selectTab(t.view.webContents);
+  if (!cover) t.view.webContents.focus();
+  push();
+}
+
+function closeTab(id) {
+  const t = tabs.get(id);
+  if (!t) return;
+  if (t.url) closed.push(t.url);
+  const i = order.indexOf(id);
+  order.splice(i, 1);
+  tabs.delete(id);
+  delete rects[id];
+  win.contentView.removeChildView(t.view);
+  t.view.webContents.close();
+  tidyGroups();
+  if (activeId !== id) return push();
+  activeId = null;
+  if (order.length) activate_(order[Math.min(i, order.length - 1)]);
+  else {
+    win.webContents.focus();
+    push();
+  }
+}
+
+function go({ text, newTab, beside }) {
+  const url = resolveInput(text);
+  if (!url) return;
+  const t = tabs.get(activeId);
+  if (beside && t && shownIds().length < MAX_TILES) return cmd('tile', createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }));
+  if (newTab || !t) return void createTab(url, { at: t ? order.indexOf(activeId) + 1 : order.length });
+  t.url = url;
+  t.lazy = false;
+  t.view.webContents.loadURL(url).catch(() => {});
+  layoutViews();
+  push();
+}
+
+function tile(id) {
+  const a = tabs.get(activeId);
+  const b = tabs.get(id);
+  if (a && b && a !== b && shownIds().length < MAX_TILES) {
+    if (!a.group) a.group = nextGroup++;
+    b.group = a.group;
+    order = order.filter((x) => x !== id);
+    const last = Math.max(...order.map((x, i) => (tabs.get(x).group === a.group ? i : -1)));
+    order.splice(last + 1, 0, id);
+  }
+  push();
+}
+
+function untile(id) {
+  const t = tabs.get(id);
+  if (t) {
+    t.group = 0;
+    tidyGroups();
+  }
+  push();
+}
+
+function step(delta) {
+  if (order.length < 2) return;
+  activate_(order[(order.indexOf(activeId) + delta + order.length) % order.length]);
+}
+
+const activeWc = () => {
+  const t = tabs.get(activeId);
+  return t && t.url ? t.view.webContents : null;
+};
+
+/* ---------- keys and menus ---------- */
+
+function onKey(e, input) {
+  if (input.type !== 'keyDown') return;
+  const k = (input.key || '').toLowerCase();
+  const c = input.control || input.meta;
+  const s = input.shift;
+  const wc = activeWc();
+  let hit = true;
+  if (c && !s && k === 't') cmd('bar', 'new');
+  else if (c && s && k === 't') closed.length && createTab(closed.pop());
+  else if (c && !s && k === 'w') activeId && closeTab(activeId);
+  else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
+  else if (c && k === ' ') cmd('overview');
+  else if (c && !s && k === 'b') cmd('marks');
+  else if (c && !s && k === 'd') toggleMark(tabs.get(activeId));
+  else if (c && k === ',') cmd('look');
+  else if (c && !s && k === 'f') cmd('find');
+  else if (c && s && k === 'x') pass.openPopup(win);
+  else if (c && k === 'tab') step(s ? -1 : 1);
+  else if (c && /^[1-9]$/.test(k)) activate_(k === '9' ? order[order.length - 1] : order[+k - 1]);
+  else if ((c && k === 'r') || k === 'f5') wc && wc.reload();
+  else if (input.alt && k === 'arrowleft') wc && wc.navigationHistory.goBack();
+  else if (input.alt && k === 'arrowright') wc && wc.navigationHistory.goForward();
+  else if (c && (k === '=' || k === '+')) wc && wc.setZoomLevel(wc.getZoomLevel() + 0.5);
+  else if (c && k === '-') wc && wc.setZoomLevel(wc.getZoomLevel() - 0.5);
+  else if (c && k === '0') wc && wc.setZoomLevel(0);
+  else if (k === 'f12') wc && wc.openDevTools({ mode: 'detach' });
+  else hit = false;
+  if (hit) e.preventDefault();
+}
+
+function tabMenu(id) {
+  const t = tabs.get(id);
+  if (!t) return;
+  const shown = shownIds();
+  const items = [];
+  if (id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) items.push({ label: 'Tile beside this page', click: () => cmd('tile', id) });
+  if (t.group) items.push({ label: 'Stop tiling', click: () => cmd('untile', id) });
+  items.push(
+    { label: markSet.has(t.url) ? 'Remove bookmark' : 'Bookmark', enabled: isWeb(t.url), click: () => toggleMark(t) },
+    { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: order.indexOf(id) + 1 }) },
+    { type: 'separator' },
+    { label: 'Close', click: () => closeTab(id) },
+    { label: 'Close other tabs', enabled: order.length > 1, click: () => order.filter((x) => x !== id).forEach(closeTab) },
+  );
+  Menu.buildFromTemplate(items).popup({ window: win });
+}
+
+function pageMenu(id, p) {
+  const t = tabs.get(id);
+  if (!t) return;
+  const wc = t.view.webContents;
+  const items = [];
+  if (p.linkURL && isWeb(p.linkURL)) {
+    items.push(
+      { label: 'Open link in new tab', click: () => createTab(p.linkURL, { activate: false, at: order.indexOf(id) + 1 }) },
+      { label: 'Open link beside this page', enabled: shownIds().length < MAX_TILES, click: () => {
+        const n = createTab(p.linkURL, { activate: false, at: order.indexOf(id) + 1 });
+        cmd('tile', n);
+      } },
+      { label: 'Copy link', click: () => clipboard.writeText(p.linkURL) },
+      { type: 'separator' },
+    );
+  }
+  if (p.hasImageContents && isWeb(p.srcURL)) {
+    items.push(
+      { label: 'Open image in new tab', click: () => createTab(p.srcURL) },
+      { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
+      { type: 'separator' },
+    );
+  }
+  if (p.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' });
+  else if (p.selectionText) {
+    const sel = p.selectionText.trim().slice(0, 200);
+    items.push({ role: 'copy' }, { label: 'Search for “' + sel.slice(0, 30) + '”', click: () => createTab(resolveInput(sel.replace(/\./g, ' '))) }, { type: 'separator' });
+  }
+  items.push(
+    { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+    { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+    { label: 'Reload', click: () => wc.reload() },
+    { type: 'separator' },
+    { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) },
+  );
+  Menu.buildFromTemplate(items).popup({ window: win });
+}
+
+/* ---------- look ---------- */
+
+function applyLook() {
+  const p = PAIRS[settings.pair] || PAIRS[0];
+  const dark = settings.swap ? !p.dark : p.dark;
+  nativeTheme.themeSource = dark ? 'dark' : 'light';
+  if (win && !win.isDestroyed()) win.setBackgroundColor(settings.swap ? p.b : p.a);
+}
+
+/* ---------- window ---------- */
+
+function createWindow() {
+  const saved = readJson('state.json', {});
+  settings = { ...DEFAULTS, ...(saved.settings || {}) };
+  const h = readJson('history.json', {});
+  icons = h.icons || {};
+  history = new Map((h.visits || []).map((v) => [v.url, v]));
+  marks = readJson('bookmarks.json', null);
+  if (!marks) {
+    marks = [];
+    if (!SHOT) importVivaldi();
+  }
+  indexMarks();
+
+  win = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    minWidth: 640,
+    minHeight: 420,
+    frame: false,
+    show: false,
+    // Screenshot runs stay off the screen and out of the taskbar.
+    ...(SHOT ? { x: -8000, y: -8000, skipTaskbar: true, focusable: false } : {}),
+    title: 'Kani',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  applyLook();
+  win.once('ready-to-show', () => (SHOT ? win.showInactive() : win.show()));
+  win.webContents.on('before-input-event', onKey);
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  // Every message must come from the UI itself.
+  const on = (ch, fn) => ipcMain.on(ch, (e, ...a) => e.sender === win.webContents && fn(...a));
+  const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => (e.sender === win.webContents ? fn(...a) : null));
+
+  on('ui:ready', () => {
+    if (!order.length) {
+      const list = SHOT
+        ? ['https://en.wikipedia.org/wiki/Web_browser', 'https://news.ycombinator.com', 'https://proton.me/pass', 'https://motion.dev'].map((url) => ({ url }))
+        : saved.tabs || [];
+      const groups = {};
+      list.forEach((s, i) => {
+        const group = s.group ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
+        createTab(s.url, { activate: false, lazy: !SHOT && i !== (saved.active || 0), title: s.title || '', group });
+      });
+      tidyGroups();
+      if (order.length) activate_(order[Math.max(0, Math.min(SHOT ? 0 : saved.active || 0, order.length - 1))]);
+    }
+    push();
+  });
+  on('ui:rects', (m) => {
+    rects = m.rects || {};
+    fullRect = m.full || null;
+    layoutViews();
+  });
+  on('ui:cover', (flag) => {
+    cover = !!flag;
+    layoutViews();
+    if (cover) win.webContents.focus();
+    else if (activeWc()) activeWc().focus();
+  });
+  on('tab:close', (id) => closeTab(id));
+  on('tab:activate', (id) => activate_(id));
+  on('tab:menu', (id) => tabMenu(id));
+  on('tab:tile', (id) => tile(id));
+  on('tab:untile', (id) => untile(id));
+  on('tab:reopen', () => closed.length && createTab(closed.pop()));
+  on('nav:go', (m) => go(m || {}));
+  on('nav:back', () => activeWc() && activeWc().navigationHistory.goBack());
+  on('nav:forward', () => activeWc() && activeWc().navigationHistory.goForward());
+  on('nav:reload', () => activeWc() && activeWc().reload());
+  on('page:focus', () => activeWc() && activeWc().focus());
+  on('settings:set', (patch) => {
+    for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
+    applyLook();
+    push();
+  });
+  on('marks:toggle', () => toggleMark(tabs.get(activeId)));
+  on('marks:import', () => {
+    importVivaldi();
+    push();
+  });
+  on('find', (text, forward) => {
+    const wc = activeWc();
+    if (wc && text) wc.findInPage(String(text), { forward: forward !== false, findNext: true });
+  });
+  on('find:stop', () => {
+    const wc = activeWc();
+    if (wc) {
+      wc.stopFindInPage('clearSelection');
+      wc.focus();
+    }
+  });
+  on('pass:open', () => pass.openPopup(win));
+  on('win:min', () => win.minimize());
+  on('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
+  on('win:close', () => win.close());
+
+  handle('freeze', async () => {
+    const out = {};
+    // A page that cannot be pictured (window off screen or minimised) must not hold the UI up.
+    const late = new Promise((r) => setTimeout(r, 500));
+    await Promise.all(shownIds().map((id) => Promise.race([capture(id).then((src) => (out[id] = src)), late])));
+    return out;
+  });
+  handle('thumbs', () => Object.fromEntries(order.map((id) => [id, tabs.get(id).snap || null])));
+  handle('suggest', (q) => suggest(q));
+  handle('marks:get', () => ({ tree: marks, icons }));
+  handle('home', () => home());
+  handle('news', () => news());
+
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+
+  if (SHOT) {
+    const act = arg('do');
+    if (act === 'tile') setTimeout(() => cmd('tile', order[1]), 4000);
+    else if (act === 'pass' || act === 'signin') {
+      setTimeout(() => pass.openPopup(win, true), 3500);
+      // Presses the popup's own "Sign in with Proton" button to see whether the sign-in page opens. Types nothing.
+      if (act === 'signin') setTimeout(() => {
+        const pop = pass.popupWc();
+        if (pop) pop.executeJavaScript(`(() => { if (${JSON.stringify(arg('hold') || '')}) { window.close = () => console.log('kani: close held'); window.addEventListener('unhandledrejection', (e) => console.log('kani: rejected', String(e.reason && e.reason.stack || e.reason))); } const b = [...document.querySelectorAll('button')].find((x) => /sign in/i.test(x.innerText)); if (b) b.click(); return !!b; })()`, true).then((ok) => console.log('pass sign-in pressed:', ok), (err) => console.log('pass sign-in press failed:', String(err)));
+      }, 8000);
+    }
+    else if (act) setTimeout(() => cmd(act === 'bar' ? 'bar' : act, act === 'bar' ? 'new' : undefined), 4500);
+    setTimeout(async () => {
+      try {
+        const [w, h2] = win.getContentSize();
+        const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: w, height: h2 } });
+        // --ui: picture only our own UI layer. Needed while another Kani window with the same title is open.
+        const src = process.argv.includes('--ui') ? null : sources.find((s) => s.name === win.getTitle());
+        fs.writeFileSync(SHOT, (src ? src.thumbnail : await win.webContents.capturePage()).toPNG());
+        const pop = pass.popupWc();
+        if (pop) {
+          fs.writeFileSync(SHOT.replace(/\.png$/, '-pass.png'), (await pop.capturePage()).toPNG());
+          console.log('pass popup url:', pop.getURL(), 'title:', pop.getTitle());
+          console.log('pass popup text:', JSON.stringify(await pop.executeJavaScript('document.body.innerText.slice(0, 600)').catch((err) => String(err))));
+        }
+        for (const t of tabs.values()) console.log('tab:', t.url);
+        console.log(src ? 'shot: window' : 'shot: ui only', JSON.stringify(pass.status()));
+      } catch (err) {
+        console.error('shot failed', err);
+      }
+      app.exit(0);
+    }, +(arg('wait') || 7500));
+  }
+}
+
+// Sites sniff for "Electron" and refuse sign-in; present as plain Chrome.
+app.userAgentFallback = app.userAgentFallback.replace(/\s(Electron|Kani|kani-browser)\/\S+/g, '');
+
+app.on('second-instance', (_e, argv) => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  const url = argv.slice(1).find(isWeb);
+  if (url) createTab(url);
+});
+
+// Nothing in the app may open a new window or attach a webview behind our back.
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-attach-webview', (e) => e.preventDefault());
+});
+
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
+  const ses = session.defaultSession;
+  // Sites get nothing sensitive by default: no camera, mic, location, notifications.
+  const allowed = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
+  const trusted = (origin) => typeof origin === 'string' && origin.startsWith('chrome-extension://');
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => cb(allowed.has(permission) || trusted(details && details.requestingUrl)));
+  ses.setPermissionCheckHandler((_wc, permission, origin) => allowed.has(permission) || trusted(origin));
+  await pass.init(ses, {
+    createTab: (url, active) => {
+      const id = createTab(isWeb(url) || /^chrome-extension:/.test(url || '') ? url : '', { activate: active !== false });
+      return tabs.get(id).view.webContents;
+    },
+    selectTab: (wc) => {
+      for (const [id, t] of tabs) if (t.view.webContents === wc) activate_(id);
+    },
+    removeTab: (wc) => {
+      for (const [id, t] of tabs) if (t.view.webContents === wc) closeTab(id);
+    },
+    getWindow: () => win,
+  });
+  createWindow();
+});
+
+app.on('window-all-closed', () => app.quit());

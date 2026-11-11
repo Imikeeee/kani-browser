@@ -1,0 +1,16 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+// The UI may only use these channels. Pages never get this bridge.
+const SEND = new Set([
+  'ui:ready', 'ui:rects', 'ui:cover', 'tab:close', 'tab:activate', 'tab:menu', 'tab:tile', 'tab:untile',
+  'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set',
+  'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close',
+]);
+const INVOKE = new Set(['freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'news']);
+const ON = new Set(['state', 'cmd', 'found']);
+
+contextBridge.exposeInMainWorld('api', {
+  send: (ch, ...a) => SEND.has(ch) && ipcRenderer.send(ch, ...a),
+  invoke: (ch, ...a) => (INVOKE.has(ch) ? ipcRenderer.invoke(ch, ...a) : Promise.reject(new Error('blocked'))),
+  on: (ch, fn) => ON.has(ch) && ipcRenderer.on(ch, (_e, ...a) => fn(...a)),
+});

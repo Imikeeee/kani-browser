@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.env*
+# Never in the repo: profile data, bookmarks, exported sessions.
+profile/
+userdata/
+Bookmarks
+bookmarks*.json
+*.sqlite
+Cookies*
+Login Data*
