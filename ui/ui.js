@@ -2597,6 +2597,7 @@ api.on('cmd', (name, a) => {
   const run = {
     sound: () => Sound.play(a),
     say: () => say(a),
+    again: () => api.send('ui:ready'),
     bar: () => openBar(a || 'edit'),
     overview: () => openOver(),
     marks: () => openSheet('marks'),

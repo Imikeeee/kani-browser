@@ -59,6 +59,7 @@ const closed = [];
 let dls = [];
 const dlLive = new Map();
 let saved = {}; // state.json as it was at start-up
+let spaces = []; // workspaces: named sets of tabs with their tiling, kept in spaces.json
 let setupSes = null; // gives a session Kani's rules (permissions, downloads); set once the app is ready
 
 /* ---------- windows ---------- */
@@ -1433,6 +1434,8 @@ function stripMenu() {
     { label: 'New private window', hint: 'Ctrl+Shift+N', click: () => newWindow(true) },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
     { type: 'separator' },
+    ...spaceItems(),
+    { type: 'separator' },
     { label: 'See every tab', hint: 'Ctrl+Space', enabled: order.length > 0, click: () => cmd('overview') },
     { label: 'Bookmarks', hint: 'Ctrl+B', click: () => cmd('marks') },
     { label: 'History', hint: 'Ctrl+H', click: () => cmd('history') },
@@ -1574,7 +1577,7 @@ function loadData() {
     if (!SHOT) importVivaldi();
   }
   indexMarks();
-
+  spaces = readJson('spaces.json', []).filter((x) => x && x.name && Array.isArray(x.tabs));
 }
 
 // A window that was on a monitor that is gone (or off every screen) opens in the default place instead.
@@ -1670,6 +1673,43 @@ function dropWindow(w) {
   }
 }
 
+// Workspaces: this window's tabs and how they are tiled, kept under a name. Opening one gives it a window of its
+// own, so what you have open stays as it is.
+const saveSpaces = () => saveSoon('spaces.json', () => spaces);
+async function saveSpace() {
+  if (!order.length) return;
+  const w = here;
+  const t = tabs.get(activeId);
+  const name = await askBox({ who: 'Workspace', msg: 'A name for these ' + order.length + ' tabs', fields: [{ value: (t && hostOf(t.url)) || '' }], yes: 'Save' });
+  if (!name || !String(name).trim()) return;
+  enter(w);
+  const st = winState();
+  const one = { name: String(name).trim().slice(0, 60), tabs: st.tabs, trees: st.trees, active: st.active, t: Date.now() };
+  spaces = [one, ...spaces.filter((x) => x.name !== one.name)].slice(0, 40);
+  saveSpaces();
+  cmd('say', 'Saved "' + one.name + '"');
+}
+function openSpace(name) {
+  const sp = spaces.find((x) => x.name === name);
+  if (!sp) return;
+  // An empty window (just home) becomes the workspace; otherwise it opens beside this one.
+  if (!order.length) {
+    here.init = { restore: true, tabs: sp.tabs, trees: sp.trees, active: sp.active };
+    return win.webContents.send('cmd', 'again');
+  }
+  const b = win.getNormalBounds();
+  createWindow({ restore: true, tabs: sp.tabs, trees: sp.trees, active: sp.active, bounds: { x: b.x + 36, y: b.y + 36, width: b.width, height: b.height }, max: win.isMaximized() });
+}
+const spaceItems = () => [
+  { label: 'Save these tabs as a workspace…', enabled: order.length > 0 && !here.private, click: () => saveSpace() },
+  ...(spaces.length
+    ? [
+      { label: 'Open a workspace', submenu: spaces.map((x) => ({ label: x.name, hint: x.tabs.length + ' tabs', click: () => openSpace(x.name) })) },
+      { label: 'Remove a workspace', submenu: spaces.map((x) => ({ label: x.name, click: () => ((spaces = spaces.filter((y) => y !== x)), saveSpaces()) })) },
+    ]
+    : []),
+];
+
 // Ctrl+N: a new window a little below and right of this one, opening on home.
 function newWindow(priv) {
   const b = win.getNormalBounds();
@@ -1754,7 +1794,7 @@ function setupIpc() {
     const init = here.init || {};
     here.init = null;
     if (!order.length && init.restore) {
-      const list = SHOT
+      const list = SHOT && init.first
         ? arg('open') ? [{ url: arg('open') }] : ['https://en.wikipedia.org/wiki/Web_browser', 'https://news.ycombinator.com', 'https://proton.me/pass', 'https://motion.dev'].map((url) => ({ url }))
         : init.tabs || [];
       const groups = {};
@@ -1765,7 +1805,7 @@ function setupIpc() {
       });
       tidyGroups();
       // Arrangements from last time, if they still fit the tabs.
-      for (const st of SHOT ? [] : init.trees || []) {
+      for (const st of SHOT && init.first ? [] : init.trees || []) {
         try {
           const map = (n) => (n.id != null ? { id: order[n.id] } : { dir: n.dir === 'col' ? 'col' : 'row', kids: n.kids.map(map) });
           const t = map(st);
@@ -2052,6 +2092,16 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    // --do=space: tiles two tabs, keeps the window as a workspace, opens it again and prints both windows.
+    if (act === 'space') {
+      setTimeout(() => splitTile(order[1], order[0], 'right'), 3500);
+      setTimeout(() => {
+        const st = winState();
+        spaces = [{ name: 'Test', tabs: st.tabs, trees: st.trees, active: st.active }];
+        openSpace('Test');
+      }, 5000);
+      setTimeout(() => console.log('space:', JSON.stringify(each(() => ({ tabs: order.map((id) => hostOf(tabs.get(id).url)), tiled: shownIds().length })))), 8000);
+    }
     // --do=read: the first page's words are kept, then History is opened and searched for --find=words.
     if (act === 'read') {
       setTimeout(() => console.log('read: pages kept', read.count(), JSON.stringify(read.search(arg('find') || 'domain').map((r) => r.snip))), 5500);
