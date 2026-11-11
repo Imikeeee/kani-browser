@@ -584,6 +584,7 @@ function shownIds() {
 function snapshot() {
   return {
     activeId,
+    mru: mru.filter((id) => tabs.has(id)),
     shown: shownIds(),
     settings,
     layout: (tabs.get(activeId) && tabs.get(activeId).group && groupLayout.get(tabs.get(activeId).group)) || null,
@@ -777,9 +778,15 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   return id;
 }
 
+// Tabs opened behind the one you're on line up after it in the order you opened them, until you switch.
+let bgRun = 0;
+// Tabs in the order you last used them, newest first, for the Ctrl+Tab switcher.
+let mru = [];
 function activate_(id) {
   if (!tabs.has(id)) return;
   activeId = id;
+  bgRun = 0;
+  mru = [id, ...mru.filter((x) => x !== id && tabs.has(x))];
   layoutViews();
   const t = tabs.get(id);
   pass.selectTab(t.view.webContents);
@@ -808,7 +815,7 @@ function closeTab(id) {
   }
 }
 
-function go({ text, newTab, beside }) {
+function go({ text, newTab, beside, bg }) {
   const url = resolveInput(text);
   if (!url) return;
   // One Mail tab: asking again brings it forward.
@@ -818,6 +825,8 @@ function go({ text, newTab, beside }) {
   }
   const t = tabs.get(activeId);
   if (beside && t && shownIds().length < MAX_TILES) return cmd('tile', createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }));
+  // bg: a middle click, or "Open in a new tab": the tab opens behind, you stay where you are.
+  if (bg) return void createTab(url, { activate: false, at: t ? order.indexOf(activeId) + 1 + bgRun++ : order.length });
   if (newTab || !t || t.app) return void createTab(url, { at: t ? order.indexOf(activeId) + 1 : order.length });
   t.url = url;
   t.lazy = false;
@@ -860,7 +869,13 @@ const activeWc = () => {
 
 /* ---------- keys and menus ---------- */
 
+let switching = false;
 function onKey(e, input) {
+  // Letting go of Ctrl ends the Ctrl+Tab switcher, wherever the keyboard is.
+  if (input.type === 'keyUp' && input.key === 'Control' && switching) {
+    switching = false;
+    return cmd('switchend');
+  }
   if (input.type !== 'keyDown') return;
   const k = (input.key || '').toLowerCase();
   const c = input.control || input.meta;
@@ -878,7 +893,10 @@ function onKey(e, input) {
   else if (c && k === ',') cmd('look');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
-  else if (c && k === 'tab') step(s ? -1 : 1);
+  else if (c && k === 'tab') {
+    switching = true;
+    cmd('switch', s ? -1 : 1);
+  }
   else if (c && /^[1-9]$/.test(k)) activate_(k === '9' ? order[order.length - 1] : order[+k - 1]);
   else if ((c && k === 'r') || k === 'f5') wc && wc.reload();
   else if (input.alt && k === 'arrowleft') wc && wc.navigationHistory.goBack();
@@ -1303,6 +1321,11 @@ function createWindow() {
     else if (act === 'laypick' || act === 'layfull') {
       setTimeout(() => cmd('overview'), 4500);
       setTimeout(() => win.webContents.executeJavaScript(`layBtns[3].click(); const cs = [...paneEls.values()]; cs[2].click(); cs[0].click(); ${act === 'layfull' ? 'cs[3].click();' : ''}`), 6500);
+    }
+    else if (act === 'switch') {
+      setTimeout(() => activate_(order[2]), 4000);
+      setTimeout(() => cmd('switch', 1), 5500);
+      setTimeout(() => cmd('switch', 1), 6200);
     }
     else if (act === 'tileover') {
       setTimeout(() => cmd('tile', order[1]), 4000);

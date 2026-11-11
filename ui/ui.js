@@ -604,6 +604,104 @@ function tabDragEnd(e, cancel) {
 }
 window.addEventListener('keydown', (e) => e.key === 'Escape' && tabDrag && tabDragEnd(null, true), true);
 
+/* ---------- Ctrl+Tab: the switcher ---------- */
+
+// Hold Ctrl and press Tab: your tabs in the order you last used them, newest first. Each Tab moves one on,
+// Shift+Tab one back, letting go of Ctrl goes there, Esc stays where you were. One quick Ctrl+Tab flips
+// between your last two tabs.
+let sw = null;
+let swOpening = null;
+const swEl = h('div', { id: 'switcher', hidden: '' }, h('div', { class: 'cards' }));
+stage.append(swEl);
+
+function swMark() {
+  [...$('.cards', swEl).children].forEach((c, i) => c.classList.toggle('sel', i === sw.at));
+  const c = $('.cards', swEl).children[sw.at];
+  if (c) c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+async function swStep(dir) {
+  if (sw) {
+    sw.at = (sw.at + dir + sw.ids.length) % sw.ids.length;
+    return swMark();
+  }
+  if (swOpening) return swOpening.then(() => sw && swStep(dir));
+  const ids = (S.mru || []).filter((id) => S.tabs.some((t) => t.id === id));
+  for (const t of S.tabs) if (!ids.includes(t.id)) ids.push(t.id);
+  if (ids.length < 2) return;
+  swOpening = (async () => {
+    if (ui) await closeUi(true);
+    await coverOn('switch');
+    const pics = (await api.invoke('thumbs')) || {};
+    sw = { ids: ids.slice(0, 12), at: dir > 0 ? 1 : Math.min(ids.length, 12) - 1 };
+    $('.cards', swEl).replaceChildren(
+      ...sw.ids.map((id, i) => {
+        const t = S.tabs.find((x) => x.id === id);
+        const host = hostOf(t.url);
+        const card = h(
+          'div',
+          { class: 'card' },
+          h('div', { class: 'pic' }, pics[id] ? h('img', { src: pics[id], alt: '' }) : h('b', null, (host || t.title).charAt(0))),
+          h('div', { class: 'name' }, fav(t.favicon, host || t.title), h('span', null, t.title)),
+        );
+        card.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          sw.at = i;
+          swEnd();
+        });
+        return card;
+      }),
+    );
+    swEl.hidden = false;
+    swMark();
+    M.animate(swEl, { opacity: [0, 1], scale: [0.98, 1] }, { type: 'tween', duration: 0.12 });
+  })();
+  await swOpening;
+  swOpening = null;
+}
+async function swEnd(cancel) {
+  if (swOpening) await swOpening;
+  if (!sw) return;
+  const id = sw.ids[sw.at];
+  sw = null;
+  swEl.hidden = true;
+  if (!cancel && id !== S.activeId) api.send('tab:activate', id);
+  coverOff('switch');
+}
+window.addEventListener('keydown', (e) => {
+  if (!sw) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    swEnd(true);
+  } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    swStep(e.key === 'ArrowRight' ? 1 : -1);
+  } else if (e.key === 'Enter') swEnd();
+}, true);
+window.addEventListener('keyup', (e) => e.key === 'Control' && sw && swEnd());
+
+/* ---------- middle click: open in a tab behind this one ---------- */
+
+// Middle click on a site, a bookmark or a history entry opens it in a new tab and leaves you where you are,
+// the same as "Open in a new tab" on the right-click menu.
+function openBg(url) {
+  if (url) api.send('nav:go', { text: url, newTab: true, bg: true });
+}
+const urlUnder = (el) => {
+  const hit = el && el.closest('.site, .row, li');
+  const u = hit && hit.getAttribute('title');
+  return u && /^(https?|file):/i.test(u) ? u : null;
+};
+document.addEventListener('mousedown', (e) => e.button === 1 && urlUnder(e.target) && e.preventDefault());
+document.addEventListener('auxclick', (e) => {
+  if (e.button !== 1) return;
+  const u = urlUnder(e.target);
+  if (!u) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openBg(u);
+});
+
 /* ---------- tiling ---------- */
 
 async function retile(kind, id) {
@@ -940,7 +1038,7 @@ async function showHome(quiet) {
       );
       card.addEventListener('click', (e) => openSite(card, s.url, e));
       onMenu(card, () => [
-        ['Open in a new tab', () => leaveTo(s.url)],
+        ['Open in a new tab', () => openBg(s.url)],
         S.tabs.length > 0 && ['Open beside this page', () => leaveTo(s.url, { shiftKey: true })],
         ['Copy address', () => api.invoke('marks:edit', { do: 'copy', url: s.url })],
         '-',
@@ -1138,7 +1236,7 @@ async function buildMarks(startFolder, keep) {
     const el = h('div', { class: 'row', title: m.url, onclick: (e) => leaveTo(m.url, e) }, fav(icons[host], host || m.title), h('div', null, h('div', { class: 'name' }, m.title), h('div', { class: 'host' }, where ? `${host}, ${where}` : host)));
     const home = cols.find((f) => f.items.includes(m));
     onMenu(el, () => [
-      ['Open in a new tab', () => leaveTo(m.url)],
+      ['Open in a new tab', () => openBg(m.url)],
       S.tabs.length > 0 && ['Open beside this page', () => leaveTo(m.url, { shiftKey: true })],
       ['Copy address', () => api.invoke('marks:edit', { do: 'copy', url: m.url })],
       '-',
@@ -1531,7 +1629,7 @@ async function buildHistory() {
       );
       row.addEventListener('click', (e) => leaveTo(v.url, e));
       onMenu(row, () => [
-        ['Open in a new tab', () => leaveTo(v.url)],
+        ['Open in a new tab', () => openBg(v.url)],
         '-',
         ['Remove from history', async () => {
           await api.invoke('suggest:forget', v.url);
@@ -1651,7 +1749,7 @@ function buildLook() {
   const keys = [
     ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['See every tab, the grid', 'Ctrl+G'], ['Bookmarks', 'Ctrl+B'],
     ['Bookmark this page', 'Ctrl+D'], ['History', 'Ctrl+H'], ['Tile a tab beside this one', 'Shift+click it'], ['Find on page', 'Ctrl+F'], ['Close tab', 'Ctrl+W'],
-    ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next tab', 'Ctrl+Tab'], ['Proton Pass', 'Ctrl+Shift+X'],
+    ['Reopen closed tab', 'Ctrl+Shift+T'], ['Switch tabs, last used first', 'Ctrl+Tab'], ['Open a link behind this tab', 'Middle click'], ['Proton Pass', 'Ctrl+Shift+X'],
   ];
   // Clearing takes two clicks: the first one says what you lose.
   const clearBtn = (label, warn, kind) => {
@@ -1923,6 +2021,8 @@ api.on('cmd', (name, a) => {
     about: () => openSheet('about'),
     mail: () => openMail(),
     shield: () => openSheet('shield'),
+    switch: () => swStep(a || 1),
+    switchend: () => swEnd(),
     // Rename a bookmark right where you are: the tab's name turns into a text field.
     markrename: async () => {
       if (!a || !a.url) return;

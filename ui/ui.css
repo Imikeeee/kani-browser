@@ -373,3 +373,14 @@ button:disabled { opacity: .5; }
 .pane.card .cap { height: 32px; font-size: 12px; }
 .pane.card .shot { inset: 32px 5px 5px 5px; }
 .lay.on { outline: 2px solid var(--c); outline-offset: 2px; }
+
+/* ---------- Ctrl+Tab switcher ---------- */
+#switcher { position: absolute; z-index: 8; inset: 0; display: grid; place-items: center; background: color-mix(in oklch, var(--a) 70%, transparent); }
+#switcher .cards { display: flex; gap: 10px; max-width: calc(100% - 48px); overflow: auto hidden; padding: 14px; border-radius: 12px; background: var(--a); border: 1px solid var(--a3); }
+#switcher .card { flex: none; width: 200px; border-radius: 8px; padding: 6px; background: var(--a2); cursor: pointer; }
+#switcher .card.sel { background: var(--c); color: var(--a); }
+#switcher .pic { height: 120px; border-radius: 5px; overflow: hidden; background: var(--a3); display: grid; place-items: center; }
+#switcher .pic img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+#switcher .pic b { font-size: 44px; font-stretch: 75%; color: var(--b2); text-transform: uppercase; }
+#switcher .name { display: flex; align-items: center; gap: 7px; padding: 7px 2px 1px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+#switcher .name span { overflow: hidden; text-overflow: ellipsis; }
