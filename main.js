@@ -545,9 +545,10 @@ function suggest(q) {
 // The words of a page you opened go in the read index, so you can find the page later by what it said. Never
 // from a private window, a sign-in page, or a page with a password box on it. Stays on this PC.
 function keepWords(t) {
-  const wc = t.view.webContents;
+  // the tab may have been closed in the moment since its page finished loading
+  const wc = t && t.view && t.view.webContents;
   if (SHOT && arg('do') !== 'read') return;
-  if (!t || t.w.private || t.app || wc.isDestroyed() || !isWeb(t.url) || signIn(t.url)) return;
+  if (!wc || wc.isDestroyed() || ![...tabs.values()].includes(t) || t.w.private || t.app || !isWeb(t.url) || signIn(t.url)) return;
   const url = t.url;
   wc.executeJavaScript("(() => (document.querySelector('input[type=password]') ? '' : (document.body ? document.body.innerText : '').slice(0, 60000)))()", true)
     .then((text) => text && wc.getURL() === url && read.save(url, t.title, text))
