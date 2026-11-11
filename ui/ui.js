@@ -565,9 +565,17 @@ const tabTitle = (id) => {
   const s = t ? t.title : '';
   return s.length > 30 ? s.slice(0, 29) + '…' : s;
 };
+const isOut = (e) => e.clientX < -12 || e.clientX > innerWidth + 12 || e.clientY < -24 || e.clientY > innerHeight + 12;
 async function tabDragMove(e) {
   const d = tabDrag;
   if (!d || e.pointerId !== d.ptr) return;
+  // Out past the window's edge, the tab is about to become a window of its own.
+  const out = isOut(e);
+  if (document.documentElement.classList.contains('tabout') !== out) {
+    document.documentElement.classList.toggle('tabout', out);
+    if (out) Sound.play('lift');
+  }
+  if (out) return;
   const st = stage.getBoundingClientRect();
   const below = e.clientY > st.top + 6;
   // Sideways along the strip: the tab moves to where the pointer is.
@@ -638,6 +646,18 @@ function tabDragEnd(e, cancel) {
   if (!d || (e && e.pointerId !== d.ptr)) return;
   tabDrag = null;
   d.el.classList.remove('lift');
+  document.documentElement.classList.remove('tabout');
+  // Let go outside the window: the tab goes to its own window there (or into the Kani window under it).
+  if (e && !cancel && isOut(e)) {
+    d.el.dataset.dragged = '1';
+    setTimeout(() => delete d.el.dataset.dragged, 0);
+    if (d.on) {
+      dropEl.hidden = true;
+      coverOff('drag');
+    }
+    Sound.play('drop');
+    return api.send('tab:out', d.id);
+  }
   // The click that follows a drag must not also switch tabs.
   if (d.re || d.on) {
     d.el.dataset.dragged = '1';

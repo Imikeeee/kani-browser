@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -57,6 +57,55 @@ const closed = [];
 // Downloads: the list you see, newest first, and the ones still running.
 let dls = [];
 const dlLive = new Map();
+let saved = {}; // state.json as it was at start-up
+
+/* ---------- windows ---------- */
+
+// Kani can have several windows, each with its own tabs, tiles and panels; bookmarks, history, settings and the
+// look are shared. Most of the code works on "the window in hand": win, order, activeId and the rest hold its
+// state, and enter(w) puts another window in hand, keeping the last one's state on its own record.
+const wins = new Set();
+let here = null;
+let quitting = false;
+function enter(w) {
+  if (!w || w === here) return;
+  if (here) Object.assign(here, { win, order, activeId, rects, fullRect, cover, htmlFullscreen, mru, bgRun, switching });
+  here = w;
+  ({ win, order, activeId, rects, fullRect, cover, htmlFullscreen, mru, bgRun, switching } = w);
+}
+// Runs fn with each open window in hand in turn, then puts back the one that was.
+function each(fn) {
+  const was = here;
+  const out = [];
+  for (const w of [...wins]) {
+    if (w.win.isDestroyed()) continue;
+    enter(w);
+    out.push(fn(w));
+  }
+  if (was && wins.has(was)) enter(was);
+  return out;
+}
+const ctxOf = (wc) => [...wins].find((w) => !w.win.isDestroyed() && w.win.webContents === wc);
+// A menu remembers the window it was opened for, so what you pick acts on that window.
+{
+  const raw = menu.popup;
+  const bind = (w, f) => (typeof f === 'function' ? (...a) => (enter(w), f(...a)) : f);
+  const wrap = (w, list) =>
+    Array.isArray(list)
+      ? list.map((it) => {
+        if (!it || typeof it !== 'object') return it;
+        const o = { ...it };
+        if (o.click) o.click = bind(w, o.click);
+        if (o.hover) o.hover = bind(w, o.hover);
+        if (o.submenu) o.submenu = wrap(w, o.submenu);
+        return o;
+      })
+      : list;
+  menu.popup = (parent, items, opts = {}) => {
+    const w = here;
+    return raw(parent, wrap(w, items), opts.onClose ? { ...opts, onClose: bind(w, opts.onClose) } : opts);
+  };
+}
 
 /* ---------- files ---------- */
 
@@ -84,18 +133,34 @@ function saveSoonText(name, make) {
   clearTimeout(timers[name]);
   timers[name] = setTimeout(() => fs.writeFile(file(name), make(), () => {}), 400);
 }
-const saveState = () =>
-  saveSoon('state.json', () => ({
-    settings,
-    active: order.indexOf(activeId),
-    tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group })),
-    // each tiled set's arrangement, with tabs named by their place in the list above
-    trees: [...trees].map(([g, t]) => {
-      const kept = order.filter((id) => tabs.get(id).url);
-      const map = (n) => (n.id != null ? { id: kept.indexOf(n.id) } : { dir: n.dir, kids: n.kids.map(map) });
-      return leaves(t).every((id) => kept.includes(id)) ? map(t) : null;
-    }).filter(Boolean),
-  }));
+// One window's part of state.json: where it sits, its tabs, and each tiled set's arrangement (tabs named by their
+// place in its list).
+const winState = () => ({
+  bounds: win.isMaximized() || win.isMinimized() ? win.getNormalBounds() : win.getBounds(),
+  max: win.isMaximized(),
+  active: order.indexOf(activeId),
+  tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group })),
+  trees: [...trees].map(([, t]) => {
+    const kept = order.filter((id) => tabs.get(id).url);
+    const map = (n) => (n.id != null ? { id: kept.indexOf(n.id) } : { dir: n.dir, kids: n.kids.map(map) });
+    return leaves(t).every((id) => kept.includes(id)) ? map(t) : null;
+  }).filter(Boolean),
+});
+// The first window keeps the old shape of the file; any others go in `more`.
+const stateNow = () => {
+  const all = each(winState);
+  return { settings, ...(all[0] || {}), more: all.slice(1) };
+};
+const saveState = () => !quitting && saveSoon('state.json', stateNow);
+// Closing the last window writes the file at once: the app is about to go.
+function saveNow() {
+  if (SHOT) return;
+  clearTimeout(timers['state.json']);
+  try {
+    fs.writeFileSync(file('state.json'), JSON.stringify(stateNow()));
+  } catch {}
+  quitting = true;
+}
 const saveHistory = () =>
   saveSoon('history.json', () => ({
     icons,
@@ -573,7 +638,7 @@ async function snapOne(x) {
     if (img.isEmpty()) return;
     const jpeg = img.resize({ width: Math.min(1280, img.getSize().width), quality: 'best' }).toJPEG(82);
     saveShot(x.url, jpeg);
-    if (win && !win.isDestroyed()) win.webContents.send('shot', x.host, 'data:image/jpeg;base64,' + jpeg.toString('base64'));
+    each(() => win.webContents.send('shot', x.host, 'data:image/jpeg;base64,' + jpeg.toString('base64')));
   } finally {
     if (!w.isDestroyed()) w.destroy();
   }
@@ -601,6 +666,7 @@ function liveStart({ key, url, width } = {}) {
     webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true, backgroundThrottling: false },
   });
   const l = { w, last: 0 };
+  const to = win; // the window whose card asked
   lives.set(key, l);
   const wc = w.webContents;
   wc.setAudioMuted(true);
@@ -612,10 +678,10 @@ function liveStart({ key, url, width } = {}) {
   const px = Math.max(320, Math.min(1280, Math.round(+width || 640)));
   wc.on('paint', (_e, _dirty, img) => {
     const now = Date.now();
-    if (now - l.last < 90 || img.isEmpty() || !win || win.isDestroyed()) return;
+    if (now - l.last < 90 || img.isEmpty() || !to || to.isDestroyed()) return;
     l.last = now;
     const jpg = img.resize({ width: px, quality: 'good' }).toJPEG(72);
-    win.webContents.send('live', key, 'data:image/jpeg;base64,' + jpg.toString('base64'));
+    to.webContents.send('live', key, 'data:image/jpeg;base64,' + jpg.toString('base64'));
   });
   wc.loadURL(url).catch(() => {});
 }
@@ -664,9 +730,9 @@ function snapshot() {
   };
 }
 
+// Every window hears about every change (settings, bookmarks and the look are shared), each with its own tabs.
 function push() {
-  if (!win || win.isDestroyed()) return;
-  win.webContents.send('state', snapshot());
+  each(() => win.webContents.send('state', snapshot()));
   saveState();
 }
 
@@ -682,7 +748,8 @@ function layoutViews() {
   if (!win || win.isDestroyed()) return;
   const shown = new Set(cover ? [] : shownIds());
   const [w, h] = win.getContentSize();
-  for (const [id, t] of tabs) {
+  for (const id of order) {
+    const t = tabs.get(id);
     const r = rects[id] || (shown.size === 1 ? fullRect : null);
     const wanted = shown.has(id) && !!r && !!t.url && !t.app;
     // Tabs from last time load the first time you look at them (so 30 tabs do not all load at start-up).
@@ -728,7 +795,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
-  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, snap: '', app, painted: false };
+  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, snap: '', app, painted: false, w: here };
   tabs.set(id, t);
   order.splice(at, 0, id);
   win.contentView.addChildView(view);
@@ -737,87 +804,91 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   const wc = view.webContents;
   fitUA(wc);
   pass.addTab(wc, win);
+  // whatever the page does is about the window it is in (a tab can move to another one)
+  const on = (ev, fn) => wc.on(ev, (...a) => (enter(t.w), fn(...a)));
   const sync = () => {
     t.url = wc.getURL();
     visit(t.url, '');
     push();
   };
-  wc.on('did-navigate', () => {
+  on('did-navigate', () => {
     shield.reset(wc.id);
     t.favicon = '';
     sync();
   });
-  wc.on('did-navigate-in-page', (_e, _u, isMain) => isMain && sync());
-  wc.on('page-title-updated', (_e, text) => {
+  on('did-navigate-in-page', (_e, _u, isMain) => isMain && sync());
+  on('page-title-updated', (_e, text) => {
     t.title = text;
     visit(t.url, text);
     push();
   });
-  wc.on('page-favicon-updated', (_e, list) => {
+  on('page-favicon-updated', (_e, list) => {
     t.favicon = list[0] || '';
     if (t.favicon && hostOf(t.url)) icons[hostOf(t.url)] = t.favicon;
     push();
   });
-  wc.on('did-start-loading', () => {
+  on('did-start-loading', () => {
     t.loading = true;
     push();
   });
   const paint = () => {
     if (t.painted) return;
+    enter(t.w);
     t.painted = true;
     layoutViews();
     if (id === activeId && !cover) wc.focus();
     push();
   };
-  wc.on('dom-ready', () => setTimeout(paint, 120));
-  wc.on('did-fail-load', (_e, _code, _desc, _url, isMain) => isMain && paint());
-  wc.on('did-stop-loading', paint);
+  on('dom-ready', () => setTimeout(paint, 120));
+  on('did-fail-load', (_e, _code, _desc, _url, isMain) => isMain && paint());
+  on('did-stop-loading', paint);
   // Kani's look on this site (tint or reader), each time a page of it loads.
-  wc.on('dom-ready', () => lookOn(wc));
-  wc.on('did-stop-loading', () => {
+  on('dom-ready', () => lookOn(wc));
+  on('did-stop-loading', () => {
     t.loading = false;
     push();
-    setTimeout(() => capture(id), 600);
+    setTimeout(() => (enter(t.w), capture(id)), 600);
   });
-  wc.on('enter-html-full-screen', () => {
+  on('enter-html-full-screen', () => {
     htmlFullscreen = true;
     layoutViews();
   });
-  wc.on('leave-html-full-screen', () => {
+  on('leave-html-full-screen', () => {
     htmlFullscreen = false;
     layoutViews();
   });
-  wc.on('focus', () => {
+  on('focus', () => {
     if (id !== activeId && shownIds().includes(id)) {
       activeId = id;
       pass.selectTab(wc);
       push();
     }
   });
-  wc.on('audio-state-changed', (e) => {
+  on('audio-state-changed', (e) => {
     t.audible = !!(e && e.audible);
     push();
   });
-  wc.on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
-  wc.on('before-input-event', onKey);
+  on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
+  on('before-input-event', onKey);
   // Pages may only go to web addresses. No file:, no custom app launchers.
   const local = (target) => isFile(target) && isFile(wc.getURL());
   const guard = (e, target) => mayNavigate(target) || local(target) || e.preventDefault();
-  wc.on('will-navigate', guard);
-  wc.on('will-redirect', guard);
-  wc.on('will-frame-navigate', (e) => mayNavigate(e.url) || local(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
+  on('will-navigate', guard);
+  on('will-redirect', guard);
+  on('will-frame-navigate', (e) => mayNavigate(e.url) || local(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
   const web = popupHandler(() => order.indexOf(id) + 1);
   wc.setWindowOpenHandler((d) => {
+    enter(t.w);
     if (local(d.url)) {
       createTab(d.url, { at: order.indexOf(id) + 1 });
       return { action: 'deny' };
     }
     return web(d);
   });
-  wc.on('did-create-window', (w) => popupRules(w.webContents));
-  wc.on('context-menu', (_e, p) => pageMenu(id, p));
+  on('did-create-window', (w) => popupRules(w.webContents));
+  on('context-menu', (_e, p) => pageMenu(id, p));
   // Errors a page prints go in the trouble log too, so a broken sign-in can be read afterwards.
-  wc.on('console-message', (e, level, message) => {
+  on('console-message', (e, level, message) => {
     const d = e && e.message !== undefined ? e : { level, message };
     if (d.level === 'error' || d.level === 3) troubleNote(`console ${String(d.message).slice(0, 300).replace(/s+/g, ' ')} on ${hostOf(wc.getURL())}`);
   });
@@ -859,7 +930,11 @@ function closeTab(id) {
   if (activeId !== id) return push();
   activeId = null;
   if (order.length) activate_(order[Math.min(i, order.length - 1)]);
-  else {
+  else if (wins.size > 1) {
+    // the last tab of one of several windows takes its window with it
+    push();
+    win.close();
+  } else {
     win.webContents.focus();
     push();
   }
@@ -1049,6 +1124,7 @@ function onKey(e, input) {
   let hit = true;
   if (c && !s && k === 't') cmd('bar', 'new');
   else if (c && s && k === 't') closed.length && createTab(closed.pop());
+  else if (c && !s && k === 'n') newWindow();
   else if (c && !s && k === 'w') activeId && closeTab(activeId);
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
   else if (c && (k === ' ' || (!s && k === 'g'))) cmd('overview');
@@ -1085,6 +1161,7 @@ function tabMenu(id) {
     { label: 'Reload', hint: 'Ctrl+R', enabled: !!t.url && !t.app, click: () => wc.reload() },
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
+    { label: 'Move to a new window', enabled: order.length > 1, click: () => tabOut(id, null) },
     { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
     { type: 'separator' },
   ];
@@ -1125,6 +1202,7 @@ function muteTab(id) {
 function stripMenu() {
   menu.popup(win, [
     { label: 'New tab', hint: 'Ctrl+T', click: () => cmd('bar', 'new') },
+    { label: 'New window', hint: 'Ctrl+N', click: () => newWindow() },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
     { type: 'separator' },
     { label: 'See every tab', hint: 'Ctrl+Space', enabled: order.length > 0, click: () => cmd('overview') },
@@ -1244,13 +1322,13 @@ function applyLook() {
   const p = PAIRS[settings.pair] || PAIRS[0];
   const dark = settings.swap ? !p.dark : p.dark;
   nativeTheme.themeSource = dark ? 'dark' : 'light';
-  if (win && !win.isDestroyed()) win.setBackgroundColor(settings.swap ? p.b : p.a);
+  each(() => win.setBackgroundColor(settings.swap ? p.b : p.a));
 }
 
 /* ---------- window ---------- */
 
-function createWindow() {
-  const saved = readJson('state.json', {});
+function loadData() {
+  saved = readJson('state.json', {});
   settings = { ...DEFAULTS, ...(saved.settings || {}) };
   const h = readJson('history.json', {});
   icons = h.icons || {};
@@ -1263,9 +1341,21 @@ function createWindow() {
   }
   indexMarks();
 
-  win = new BrowserWindow({
-    width: 1440,
-    height: 920,
+}
+
+// A window that was on a monitor that is gone (or off every screen) opens in the default place instead.
+const onScreen = (b) =>
+  !!b && [b.x, b.y, b.width, b.height].every(Number.isFinite) &&
+  screen.getAllDisplays().some(({ workArea: a }) => b.x < a.x + a.width - 80 && b.x + b.width > a.x + 80 && b.y >= a.y - 20 && b.y < a.y + a.height - 60);
+
+// init: restore (open with the tabs in init.tabs), first (the window Kani starts with), bounds, max.
+function createWindow(init = {}) {
+  const w = { order: [], activeId: null, rects: {}, fullRect: null, cover: false, htmlFullscreen: false, mru: [], bgRun: 0, switching: false, init };
+  const b = !SHOT && onScreen(init.bounds) ? init.bounds : null;
+  w.win = new BrowserWindow({
+    width: b ? b.width : 1440,
+    height: b ? b.height : 920,
+    ...(b ? { x: b.x, y: b.y } : {}),
     minWidth: 640,
     minHeight: 420,
     frame: false,
@@ -1276,36 +1366,156 @@ function createWindow() {
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
+  wins.add(w);
+  enter(w);
+  const W = w.win;
   applyLook();
   menu.setSfx(sfx);
-  win.on('close', () => [...lives.keys()].forEach(liveStop));
-  win.once('ready-to-show', () => (SHOT ? win.showInactive() : win.show()));
-  win.webContents.on('before-input-event', onKey);
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.on('system-context-menu', (e) => {
+  W.on('close', () => {
+    [...lives.keys()].forEach(liveStop);
+    // Closing one of several windows closes its tabs (Ctrl+Shift+T brings them back). The last one keeps them
+    // for next time.
+    w.discard = wins.size > 1;
+    if (!w.discard) saveNow();
+  });
+  W.on('closed', () => dropWindow(w));
+  for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, saveState);
+  W.on('focus', () => enter(w));
+  W.once('ready-to-show', () => {
+    if (SHOT) return W.showInactive();
+    if (init.max) W.maximize();
+    W.show();
+  });
+  W.webContents.on('before-input-event', (e, input) => (enter(w), onKey(e, input)));
+  W.webContents.on('will-navigate', (e) => e.preventDefault());
+  W.on('system-context-menu', (e) => {
     e.preventDefault();
+    enter(w);
     stripMenu();
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  W.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  W.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  return w;
+}
 
-  // Every message must come from the UI itself.
-  const on = (ch, fn) => ipcMain.on(ch, (e, ...a) => e.sender === win.webContents && fn(...a));
-  const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => (e.sender === win.webContents ? fn(...a) : null));
+function dropWindow(w) {
+  enter(w);
+  if (w.discard) {
+    for (const id of order) {
+      const t = tabs.get(id);
+      if (!t) continue;
+      if (t.url) closed.push(t.url);
+      tabs.delete(id);
+      try {
+        t.view.webContents.close();
+      } catch {}
+    }
+  }
+  wins.delete(w);
+  here = null;
+  const next = [...wins].find((x) => !x.win.isDestroyed());
+  if (next) {
+    enter(next);
+    tidyGroups();
+    push();
+  }
+}
+
+// Ctrl+N: a new window a little below and right of this one, opening on home.
+function newWindow() {
+  const b = win.getNormalBounds();
+  const w = createWindow({ bounds: { x: b.x + 36, y: b.y + 36, width: b.width, height: b.height } });
+  return w;
+}
+
+// A tab dragged out of its window: let go over another Kani window and it joins that one; anywhere else it
+// becomes a window of its own there (the other monitor too). The page keeps running, nothing reloads.
+// pt: where it was let go, in screen points; null (the tab menu) puts the new window just off this one.
+function tabOut(id, pt) {
+  const t = tabs.get(id);
+  if (!t) return;
+  const from = t.w;
+  enter(from);
+  const inside = (b) => pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height;
+  const to = pt ? [...wins].find((w) => w !== from && !w.win.isDestroyed() && !w.win.isMinimized() && inside(w.win.getBounds())) : null;
+  const max = win.isMaximized();
+  const nb = win.getNormalBounds();
+  const area = pt ? screen.getDisplayNearestPoint(pt).workArea : null;
+  const width = Math.min(nb.width, area ? area.width : nb.width);
+  const height = Math.min(nb.height, area ? area.height : nb.height);
+  const place = pt
+    ? { x: Math.round(Math.max(area.x, Math.min(pt.x - 160, area.x + area.width - width))), y: Math.round(Math.max(area.y, Math.min(pt.y - 18, area.y + area.height - height))), width, height }
+    : { x: nb.x + 36, y: nb.y + 36, width, height };
+  // The only tab of its window: the window goes there itself.
+  if (!to && order.length === 1) {
+    if (!pt) return;
+    if (max) win.unmaximize();
+    win.setBounds(place);
+    if (max) win.maximize();
+    return;
+  }
+  // Out of this window, without closing the page.
+  const i = order.indexOf(id);
+  order.splice(i, 1);
+  delete rects[id];
+  mru = mru.filter((x) => x !== id);
+  if (t.group) {
+    t.group = 0;
+    tidyGroups();
+  }
+  win.contentView.removeChildView(t.view);
+  t.view.setVisible(false);
+  const left = order.length;
+  if (activeId === id) {
+    activeId = null;
+    if (left) activate_(order[Math.min(i, left - 1)]);
+  }
+  layoutViews();
+  const fromWin = win;
+  const dest = to || createWindow({ bounds: place, max });
+  enter(dest);
+  t.w = dest;
+  order.push(id);
+  win.contentView.addChildView(t.view);
+  activate_(id);
+  if (to) win.focus();
+  if (!left) fromWin.close();
+}
+
+function setupIpc() {
+  // Every message must come from the UI itself, and acts on the window it came from.
+  const on = (ch, fn) =>
+    ipcMain.on(ch, (e, ...a) => {
+      const w = ctxOf(e.sender);
+      if (!w) return;
+      enter(w);
+      fn(...a);
+    });
+  const handle = (ch, fn) =>
+    ipcMain.handle(ch, (e, ...a) => {
+      const w = ctxOf(e.sender);
+      if (!w) return null;
+      enter(w);
+      return fn(...a);
+    });
 
   on('ui:ready', () => {
-    if (!order.length) {
+    // A window opens with the tabs it had last time (only once: a reloaded UI keeps what it has).
+    const init = here.init || {};
+    here.init = null;
+    if (!order.length && init.restore) {
       const list = SHOT
         ? arg('open') ? [{ url: arg('open') }] : ['https://en.wikipedia.org/wiki/Web_browser', 'https://news.ycombinator.com', 'https://proton.me/pass', 'https://motion.dev'].map((url) => ({ url }))
-        : saved.tabs || [];
+        : init.tabs || [];
       const groups = {};
       list.forEach((s, i) => {
         const group = s.group ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
 
-        createTab(s.url, { activate: false, lazy: !SHOT && i !== (saved.active || 0), title: s.title || '', group });
+        createTab(s.url, { activate: false, lazy: !SHOT && i !== (init.active || 0), title: s.title || '', group });
       });
       tidyGroups();
       // Arrangements from last time, if they still fit the tabs.
-      for (const st of SHOT ? [] : saved.trees || []) {
+      for (const st of SHOT ? [] : init.trees || []) {
         try {
           const map = (n) => (n.id != null ? { id: order[n.id] } : { dir: n.dir === 'col' ? 'col' : 'row', kids: n.kids.map(map) });
           const t = map(st);
@@ -1314,9 +1524,9 @@ function createWindow() {
           if (g && ids.every((id) => tabs.get(id) && tabs.get(id).group === g)) trees.set(g, t);
         } catch {}
       }
-      if (order.length) activate_(order[Math.max(0, Math.min(SHOT ? 0 : saved.active || 0, order.length - 1))]);
+      if (order.length) activate_(order[Math.max(0, Math.min(SHOT ? 0 : init.active || 0, order.length - 1))]);
       // Opened by double-clicking a file: that file is the tab you land on.
-      const first = SHOT ? null : handed(process.argv);
+      const first = SHOT || !init.first ? null : handed(process.argv);
       if (first) createTab(first);
     }
     push();
@@ -1358,7 +1568,7 @@ function createWindow() {
   });
   on('tab:split', ({ id, target, side } = {}) => ['left', 'right', 'top', 'bottom', 'center'].includes(side) && splitTile(id, target, side));
   on('tab:untile-all', () => {
-    for (const t of tabs.values()) t.group = 0;
+    for (const id of order) tabs.get(id).group = 0;
     layoutViews();
     push();
   });
@@ -1456,6 +1666,8 @@ function createWindow() {
   on('win:min', () => win.minimize());
   on('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
   on('win:close', () => win.close());
+  on('win:new', () => newWindow());
+  on('tab:out', (id) => tabOut(id, screen.getCursorScreenPoint()));
 
   handle('freeze', async () => {
     const out = {};
@@ -1572,14 +1784,24 @@ function createWindow() {
     for (const t of tabs.values()) if (hostOf(t.url) === host && !t.lazy) t.view.webContents.reload();
   });
 
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+}
 
+function shotRun() {
   if (SHOT) {
     const act = arg('do');
     menu.setTest(true);
     // Test runs are silent. --do=sounds plays every sound once (run it with --mute-audio) and prints any that throw.
     settings.sound = act === 'sounds' ? 60 : 0;
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
+    // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
+    if (act === 'wins') {
+      setTimeout(() => tabOut(order[1], null), 4000);
+      setTimeout(async () => {
+        console.log('windows:', JSON.stringify(each(() => order.map((id) => tabs.get(id).url))));
+        const last = [...wins].pop();
+        fs.writeFileSync(SHOT.replace(/\.png$/, '-win2.png'), (await last.win.webContents.capturePage()).toPNG());
+      }, 7000);
+    }
     if (act === 'tile') setTimeout(() => cmd('tile', order[1]), 4000);
     // --do=laypick: the grid with the "one big, two small" layout picked and two of its three cards clicked.
     // --do=layfull: all three clicked, so the layout is applied.
@@ -1726,7 +1948,9 @@ function handed(argv) {
   return null;
 }
 app.on('second-instance', (_e, argv) => {
-  if (!win) return;
+  const w = [...wins].find((x) => !x.win.isDestroyed());
+  if (!w) return;
+  enter(w);
   if (win.isMinimized()) win.restore();
   win.focus();
   // A web address or a local .html file handed to Kani.exe opens as a new tab.
@@ -1761,6 +1985,8 @@ app.whenReady().then(async () => {
       : ASKS[permission] ? [permission] : [];
   const pending = new Map(); // one box per site and ask, however many times the page asks
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const asker = [...tabs.values()].find((t) => t.view.webContents === wc);
+    if (asker) enter(asker.w);
     if (allowed.has(permission) || trusted(details && details.requestingUrl)) return cb(true);
     const url = (details && details.requestingUrl) || wc.getURL();
     const host = hostOf(url);
@@ -1836,6 +2062,8 @@ app.whenReady().then(async () => {
 
   // Downloads go straight to your Downloads folder, never over a file that is already there.
   ses.on('will-download', (_e, item, wc) => {
+    const owner = [...tabs.values()].find((t) => wc && t.view.webContents === wc);
+    if (owner) enter(owner.w);
     const dir = app.getPath('downloads');
     const raw = (item.getFilename() || 'download').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
     const ext = path.extname(raw);
@@ -1877,14 +2105,20 @@ app.whenReady().then(async () => {
       return tabs.get(id).view.webContents;
     },
     selectTab: (wc) => {
-      for (const [id, t] of tabs) if (t.view.webContents === wc) activate_(id);
+      for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), activate_(id));
     },
     removeTab: (wc) => {
-      for (const [id, t] of tabs) if (t.view.webContents === wc) closeTab(id);
+      for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), closeTab(id));
     },
     getWindow: () => win,
   });
-  createWindow();
+  loadData();
+  setupIpc();
+  const first = createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max });
+  // The other windows from last time, each where it was.
+  for (const m of SHOT ? [] : saved.more || []) if (m && Array.isArray(m.tabs) && m.tabs.length) createWindow({ restore: true, ...m, first: false });
+  enter(first);
+  shotRun();
   let soon = 0;
   // Trouble log: requests that failed or were refused (status 400 and up), newest last, in net.log in the
   // profile folder. Host, path and status only: no query strings, no bodies, no cookies. Kept to the last 300.
@@ -1903,7 +2137,7 @@ app.whenReady().then(async () => {
 
   shield.init(ses, {
     dir: app.getPath('userData'),
-    skip: (wc) => !!win && wc === win.webContents,
+    skip: (wc) => !!ctxOf(wc),
     paused: (wc) => settings.paused.includes(hostOf(wc.getURL())) || signIn(wc.getURL()),
     allow: antiBot,
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),

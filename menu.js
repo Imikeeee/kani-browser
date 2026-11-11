@@ -93,6 +93,7 @@ async function popup(parent, template, opts = {}) {
   if (!parent || parent.isDestroyed()) return;
   if (cur) close();
   if (!mw || mw.isDestroyed()) make(parent);
+  else if (mw.getParentWindow() !== parent) mw.setParentWindow(parent);
   sfx('menuOpen');
   const picks = new Map();
   const hovers = new Map(); // key -> what to show while the pointer rests on that row (a preview)

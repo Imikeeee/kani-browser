@@ -526,3 +526,7 @@ html.rs-nw *, html.rs-se * { cursor: nwse-resize !important; }
 #dockhint.right { right: 8px; }
 #dockhint.full { left: 8px; right: 8px; width: auto; }
 #dock > header { cursor: grab; user-select: none; }
+
+/* A tab pulled out past the window's edge: it will open as a window of its own where you let go. */
+html.tabout * { cursor: copy !important; }
+html.tabout #tabs .tab.lift { opacity: .45; }
