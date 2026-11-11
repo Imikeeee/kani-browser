@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -723,6 +723,20 @@ function liveStart({ key, url, width } = {}) {
     to.webContents.send('live', key, 'data:image/jpeg;base64,' + jpg.toString('base64'));
   });
   wc.loadURL(url).catch(() => {});
+}
+
+// The picture that follows the pointer while a file is dragged out: the file's own Windows icon once it has been
+// looked up (asked for when the list is shown), Kani's until then.
+const dragIcons = new Map();
+let plainIcon = null;
+function dragIcon(file) {
+  const ext = path.extname(file).toLowerCase() || file;
+  if (!dragIcons.has(ext)) {
+    dragIcons.set(ext, null);
+    app.getFileIcon(file, { size: 'normal' }).then((img) => !img.isEmpty() && dragIcons.set(ext, img), () => {});
+  }
+  if (!plainIcon) plainIcon = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 32 });
+  return dragIcons.get(ext) || plainIcon;
 }
 
 /* ---------- mail, the parts that need the rest of Kani ---------- */
@@ -2114,7 +2128,16 @@ function setupIpc() {
     const host = t ? hostOf(t.url) : '';
     return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
   });
-  handle('downloads', () => dls);
+  handle('downloads', () => {
+    for (const d of dls) if (d.state === 'done') dragIcon(d.path);
+    return dls;
+  });
+  // Dragging a finished download out of the list hands Windows the real file.
+  on('download:drag', (id) => {
+    const d = dls.find((x) => x.id === id);
+    if (!d || d.state !== 'done' || !fs.existsSync(d.path)) return cmd('say', 'That file is no longer where it was saved');
+    win.webContents.startDrag({ file: d.path, icon: dragIcon(d.path) });
+  });
   on('download:do', ({ id, act } = {}) => {
     const d = dls.find((x) => x.id === id);
     if (act === 'clear') dls = dls.filter((x) => x.state === 'going');

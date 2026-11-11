@@ -2304,9 +2304,9 @@ async function buildDownloads() {
         const says = going ? size(d.got) + (d.total ? ' of ' + size(d.total) : '') : d.state === 'done' ? size(d.got) : d.state === 'cancelled' ? 'Cancelled' : 'Failed';
         const fill = h('i');
         fill.style.width = (d.total ? Math.round((d.got / d.total) * 100) : 5) + '%';
-        return h(
+        const row = h(
           'div',
-          { class: 'row', title: d.path },
+          { class: 'row' + (d.state === 'done' ? ' file' : ''), title: d.state === 'done' ? d.path + '\nDrag it anywhere: a folder, the desktop, another app, a page that takes files' : d.path },
           h('b', null, d.name),
           h('span', null, says),
           going && h('div', { class: 'bar' }, fill),
@@ -2318,6 +2318,16 @@ async function buildDownloads() {
             going && h('a', { onclick: () => act(d.id, 'cancel') }, 'Cancel'),
           ),
         );
+        // A finished download is the file itself: drag the row out to a folder, the desktop, another app or a page.
+        if (d.state === 'done') {
+          row.draggable = true;
+          row.addEventListener('dragstart', (e) => {
+            e.preventDefault();
+            Sound.play('lift');
+            api.send('download:drag', d.id);
+          });
+        }
+        return row;
       }),
     );
   };
