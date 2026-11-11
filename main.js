@@ -960,6 +960,24 @@ function createWindow() {
     const host = t ? hostOf(t.url) : '';
     return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
   });
+  // Forget a site: its cookies, storage and cached files, on every subdomain. Signs you out of it, and clears
+  // anything it saved that keeps going wrong (X kept failing sign-in after the blocker had broken it once).
+  handle('site:forget', async (host) => {
+    host = String(host || '');
+    const p = host.split('.');
+    const site = p.slice(p.length > 2 && p[p.length - 1].length === 2 && p[p.length - 2].length <= 3 ? -3 : -2).join('.');
+    if (!site.includes('.')) return 0;
+    const ses = session.defaultSession;
+    const mine = (d) => (d = String(d || '').replace(/^\./, '')) === site || d.endsWith('.' + site);
+    const jar = (await ses.cookies.get({})).filter((c) => mine(c.domain));
+    await Promise.all(jar.map((c) => ses.cookies.remove((c.secure ? 'https://' : 'http://') + c.domain.replace(/^\./, '') + (c.path || '/'), c.name).catch(() => {})));
+    const origins = new Set(['https://' + site, 'https://www.' + site, 'https://api.' + site]);
+    for (const t of tabs.values()) if (mine(hostOf(t.url))) origins.add(new URL(t.url).origin);
+    for (const origin of origins) await ses.clearStorageData({ origin, storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql', 'shadercache', 'filesystem'] }).catch(() => {});
+    await ses.clearCache();
+    for (const t of tabs.values()) if (mine(hostOf(t.url)) && !t.lazy) t.view.webContents.reload();
+    return jar.length;
+  });
   // Let one site through, or block it again, then reload it so the change shows.
   on('shield:site', (host) => {
     host = String(host || '');

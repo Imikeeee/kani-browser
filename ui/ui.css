@@ -294,3 +294,4 @@ button:disabled { opacity: .5; }
 .shield .hosts .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shield .hosts .row i { font-style: normal; color: var(--b2); font-variant-numeric: tabular-nums; }
 .shield .foot { margin-top: 18px; font-size: 12px; color: var(--b2); line-height: 1.45; }
+.shield .acts { display: flex; flex-wrap: wrap; gap: 8px; }

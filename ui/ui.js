@@ -1042,6 +1042,8 @@ async function buildShield() {
   const what = h('p', null);
   const list = h('div', { class: 'hosts' });
   const site = h('button', { class: 'opt' });
+  const forget = h('button', { class: 'opt' });
+  let sure = '';
   const foot = h('p', { class: 'foot' });
   let busy = false;
   shieldDraw = async () => {
@@ -1064,13 +1066,28 @@ async function buildShield() {
     site.hidden = !st.host;
     site.textContent = st.paused ? 'Block on ' + st.host + ' again' : 'Let ' + st.host + ' through';
     site.onclick = () => api.send('shield:site', st.host);
+    // Two clicks, because it signs you out of the site.
+    forget.hidden = !st.host;
+    if (sure !== st.host) forget.textContent = 'Forget ' + st.host;
+    forget.onclick = async () => {
+      if (sure !== st.host) {
+        sure = st.host;
+        forget.textContent = 'Signs you out of ' + st.host + '. Click again';
+        return;
+      }
+      sure = '';
+      forget.disabled = true;
+      await api.invoke('site:forget', st.host);
+      forget.disabled = false;
+      forget.textContent = st.host + ' forgotten, reloaded';
+    };
     foot.textContent = st.state === 'loading'
       ? 'Getting the block lists. This takes a few seconds the first time.'
       : st.state === 'error'
         ? 'The block lists could not load: ' + st.error
         : st.total.toLocaleString('en-GB') + ' stopped since Kani opened. Lists from Ghostery, refreshed weekly.';
   };
-  sheet.replaceChildren(h('header', null, h('h1', null, 'Blocking')), h('div', { class: 'scroll' }, big, what, list, site, foot));
+  sheet.replaceChildren(h('header', null, h('h1', null, 'Blocking')), h('div', { class: 'scroll' }, big, what, list, h('div', { class: 'acts' }, site, forget), foot));
   await shieldDraw();
 }
 
