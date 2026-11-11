@@ -1599,6 +1599,7 @@ function createWindow() {
     // --do=livehome: the home page over the tabs, so the big card plays live.
     else if (act === 'livehome') {
       win.setSize(2000, 1080);
+      if (arg('withlook')) setTimeout(() => win.webContents.executeJavaScript("openSheet('look')"), 7500);
       if (arg('padhelp')) setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#pad .q').click()"), 7000);
       setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#pad .pbtns .opt:nth-child(2)').click(); document.querySelector('#pad .pbtns .opt:nth-child(4)').click()"), 6500);
       setTimeout(() => win.webContents.executeJavaScript("openBar('new')"), 5000);

@@ -75,3 +75,6 @@ release, does he want something else there.
 
 Next step: several windows plus drag a tab out of the strip into its own window (second monitor). main.js
 assumes one `win` everywhere; start by making tabs/order/trees per window. See PLANS.md "Windows".
+
+Late addition: panels (Look, Bookmarks, Mail...) opened from home float over it and home stays (ui.js
+`homeUnder`); closing the panel goes back to home. Real separate windows/instances are still the next job.

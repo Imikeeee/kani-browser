@@ -768,6 +768,8 @@ async function openOver() {
   if (!S.tabs.length) return;
   if (ui) await closeUi(true);
   ui = 'over';
+  homeUnder = false;
+  homeEl.hidden = barEl.hidden = true;
   Sound.play('overOpen');
   await coverOn('ui');
   thumbs = await api.invoke('thumbs');
@@ -1384,6 +1386,8 @@ async function openSheet(kind, arg) {
     return openDock(kind, placeOf(kind), arg);
   }
   if (ui === kind) return closeUi();
+  // Opened from home, the panel floats over it and home stays: closing the panel goes back to home.
+  homeUnder = (ui === 'bar' || homeUnder) && !homeEl.hidden;
   if (ui) await closeUi(true);
   ui = kind;
   await coverOn('ui');
@@ -1397,6 +1401,7 @@ async function openSheet(kind, arg) {
   else buildLook();
   if (kind === 'shield' || (kind === 'downloads' && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
   else placeSheet();
+  if (homeUnder) scrim.classList.add('clear'); // home stays fully in view under the panel
   sheet.hidden = false;
   Sound.play('panelOpen');
   // The panel grows out of the toolbar button that stands for it, and goes back into it when it closes.
@@ -2429,11 +2434,12 @@ function buildAbout() {
 
 /* ---------- closing whatever is open ---------- */
 
+let homeUnder = false; // a panel is floating over home, and home comes back when it closes
 async function closeUi(keep) {
   const was = ui;
   if (!was) return;
   ui = null;
-  if (was === 'bar' && keep && !S.tabs.length && bar.mode === 'new') {
+  if (was === 'bar' && keep && (homeUnder || (!S.tabs.length && bar.mode === 'new'))) {
     // Nothing is open, so home stays where it is and the next surface opens over it.
   } else if (was === 'bar') {
     Sound.play('barClose');
@@ -2456,6 +2462,13 @@ async function closeUi(keep) {
     sheet.hidden = true;
     scrim.hidden = true;
     scrim.classList.remove('top');
+    if (homeUnder && !keep && !homeEl.hidden) {
+      homeUnder = false;
+      ui = 'bar';
+      renderTabs();
+      q.focus();
+      return;
+    }
   }
   renderTabs();
   if (!keep) coverOff('ui');
