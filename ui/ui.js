@@ -1816,17 +1816,17 @@ function buildMail(root) {
 
   const drawFlip = () => {
     drawCats();
-    const tab = (id, label, n) => h('button', { class: 'opt' + (cur === id ? ' sel' : ''), onclick: () => ((cur = id), drawFlip(), drawList()) }, label, n > 0 && h('i', null, String(n)));
+    const tab = (id, label, n) => h('button', { class: 'srow' + (cur === id ? ' sel' : ''), onclick: () => ((cur = id), drawFlip(), drawList()) }, h('span', null, label), n > 0 && h('i', null, String(n)));
     const unread = (id) => msgs.filter((m) => !m.seen && (id === 'all' || m.acct === id)).length;
     flip.replaceChildren(
-      tab('all', 'All', unread('all')),
+      accts.length > 1 && tab('all', 'All accounts', unread('all')),
       ...accts.map((a) => {
         const b = tab(a.id, show(a), unread(a.id));
         b.title = a.email;
         if (a.color) b.style.setProperty('--acct', a.color);
         const rename = async () => {
           const v = await editText(b, a.label || '');
-          if (v == null) return;
+          if (v == null) return drawFlip();
           await mail({ do: 'rename', id: a.id, label: v });
           load();
         };
@@ -1853,7 +1853,7 @@ function buildMail(root) {
         ]);
         return b;
       }),
-      h('button', { class: 'opt', onclick: () => addForm() }, 'Add account'),
+      h('button', { class: 'srow add', onclick: () => addForm() }, h('span', null, 'Add account')),
     );
   };
   // A row of colours under the account's button; picking one marks that account's mail everywhere.
@@ -1870,44 +1870,49 @@ function buildMail(root) {
   let found = null;
   let boxes = {}; // each account's folders and labels, as its provider has them
   let place = null; // null is the inbox; else { name, use } (that kind of folder in every account) or { name, acct, path }
-  let cat = 'primary';
+  let cat = 'primary'; // which of Gmail's tabs; '' is the whole inbox
   const CAT = { primary: 'Primary', promotions: 'Promotions', social: 'Social', updates: 'Updates', forums: 'Forums' };
   const USES = [['\\Inbox', 'Inbox'], ['\\Flagged', 'Starred'], ['\\Sent', 'Sent'], ['\\Drafts', 'Drafts'], ['\\All', 'All mail'], ['\\Archive', 'Archive'], ['\\Junk', 'Spam'], ['\\Trash', 'Trash']];
   const ofAcct = () => (found || msgs).filter((m) => cur === 'all' || m.acct === cur);
   // Gmail sorts its inbox into Primary, Promotions and so on; the list follows it when any of this mail is sorted.
-  const sorted = () => !place && !found && ofAcct().some((m) => m.cat);
+  const sorted = () => !place && !found && !!cat && ofAcct().some((m) => m.cat);
   const shownList = () => (sorted() ? ofAcct().filter((m) => (m.cat || 'primary') === cat) : ofAcct());
   const cats = h('div', { class: 'mcats' });
   const go = (p) => {
     place = p;
     found = null;
+    find.value = '';
     open = null;
     if (p && p.acct) cur = p.acct;
     msgs = [];
     drawList();
     load();
   };
-  const pickPlace = () => {
-    const mine = cur === 'all' ? accts : accts.filter((a) => a.id === cur);
-    const labels = (a) => (boxes[a.id] || []).filter((b) => !b.use).map((b) => [b.path, () => go({ name: b.path, acct: a.id, path: b.path })]);
-    const withLabels = mine.filter((a) => labels(a).length);
-    menu([
-      ...USES.filter(([u]) => u === '\\Inbox' || mine.some((a) => (boxes[a.id] || []).some((b) => b.use === u))).map(([u, n]) => [n, () => go(u === '\\Inbox' ? null : { name: n, use: u })]),
-      withLabels.length > 0 && '-',
-      ...(withLabels.length === 1 ? labels(withLabels[0]) : withLabels.map((a) => [show(a), labels(a)])),
-    ]);
-  };
+  // The side column's lower part: the inbox and, on Gmail, the tabs it is sorted into; the other folders; labels.
   const drawCats = () => {
-    const on = sorted();
+    const mine = cur === 'all' ? accts : accts.filter((a) => a.id === cur);
     const all = ofAcct();
-    const list = on ? Object.keys(CAT).filter((k) => k === 'primary' || all.some((m) => m.cat === k)) : [];
-    if (!list.includes(cat)) cat = 'primary';
+    const gm = mine.some((a) => a.kind === 'gmail');
+    if (!gm) cat = '';
+    const inbox = !place && !found;
+    const row = (label, on, fn, n, cls) => h('button', { class: 'srow' + (cls ? ' ' + cls : '') + (on ? ' sel' : ''), title: label, onclick: fn }, h('span', null, label), n > 0 && h('i', null, String(n)));
+    const unread = (k) => (inbox ? all.filter((m) => !m.seen && (!k || (m.cat || 'primary') === k)).length : 0);
+    const toInbox = (k) => () => {
+      cat = k;
+      if (!inbox) return go(null);
+      drawFlip();
+      drawList();
+    };
+    const has = (u) => mine.some((a) => (boxes[a.id] || []).some((b) => b.use === u));
+    const labelled = mine.map((a) => [a, (boxes[a.id] || []).filter((b) => !b.use)]).filter((x) => x[1].length);
     cats.replaceChildren(
-      h('button', { class: 'where', title: 'Another folder or label', onclick: pickPlace }, found ? 'Found' : place ? place.name : 'Inbox'),
-      ...list.map((k) => {
-        const n = all.filter((m) => !m.seen && (m.cat || 'primary') === k).length;
-        return h('button', { class: k === cat ? 'sel' : '', onclick: () => ((cat = k), drawCats(), drawList()) }, CAT[k], n > 0 && h('i', null, String(n)));
-      }),
+      row('Inbox', inbox && !cat, toInbox(''), unread('')),
+      ...(gm ? Object.keys(CAT).map((k) => row(CAT[k], inbox && cat === k, toInbox(k), unread(k), 'in')) : []),
+      ...USES.slice(1).filter(([u]) => has(u)).map(([u, n]) => row(n, !found && !!place && place.use === u, () => go({ name: n, use: u }))),
+      ...labelled.flatMap(([a, list]) => [
+        h('h3', null, (labelled.length > 1 || (cur === 'all' && accts.length > 1) ? show(a) + ' ' : '') + (a.kind === 'gmail' ? 'labels' : 'folders')),
+        ...list.map((b) => row(b.path, !found && !!place && place.acct === a.id && place.path === b.path, () => go({ name: b.path, acct: a.id, path: b.path }))),
+      ]),
     );
   };
   const starIcon = () => {
@@ -2006,8 +2011,21 @@ function buildMail(root) {
     }
     status.textContent = 'Checking mail.';
     const at = place;
-    const r = (await mail({ do: 'inbox', ...(place ? { use: place.use, acct: place.acct, path: place.path } : {}) })) || { messages: [], errors: ['Could not check mail.'] };
+    const ask = place ? { use: place.use, acct: place.acct, path: place.path } : {};
+    // what was here last time shows at once; the fresh answer replaces it
+    if (!msgs.length) {
+      const was = await mail({ do: 'inbox', cached: true, ...ask });
+      if (was && at === place && !msgs.length) {
+        msgs = was.messages;
+        if (was.folders) boxes = { ...boxes, ...was.folders };
+        drawFlip();
+        drawList();
+      }
+    }
+    const r = (await mail({ do: 'inbox', ...ask })) || { messages: [], errors: ['Could not check mail.'] };
     if (at !== place) return;
+    // the message being read stays the same row after a refresh
+    if (open) open = r.messages.find((m) => m.acct === open.acct && m.uid === open.uid && m.box === open.box) || open;
     msgs = r.messages;
     if (r.folders) boxes = { ...boxes, ...r.folders };
     loadPeople();
@@ -2510,7 +2528,7 @@ function buildMail(root) {
 
   root.replaceChildren(
     h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', title: 'Fetch new mail', onclick: () => load() }, 'Refresh'), h('button', { class: 'opt sel', title: 'New message', onclick: () => write() }, 'Compose')),
-    h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, cats, find, list), pane),
+    h('div', { class: 'mailbox' }, h('div', { class: 'mside' }, flip, cats), h('div', { class: 'left' }, find, list), pane),
   );
   load();
 }

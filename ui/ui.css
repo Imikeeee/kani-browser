@@ -257,18 +257,30 @@ button.feat:hover { background: var(--a2); }
 /* ---------- mail ---------- */
 
 .mail header p { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mailbox { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 40%) minmax(0, 1fr); }
+.mailbox { flex: 1; min-height: 0; display: grid; grid-template-columns: 176px minmax(250px, 36%) minmax(0, 1fr); }
+/* The side column: accounts, then where to look (inbox and Gmail's tabs, the other folders, labels). Rows of
+   words; the one you are in is set heavier on a quiet ground. */
+.mside { min-height: 0; overflow: hidden auto; padding: 0 8px 20px 18px; }
+.srow { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 6px 10px; border-radius: 7px; color: var(--b2); text-align: left; white-space: nowrap; }
+.srow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.srow i { flex: none; font-style: normal; font-size: 12px; font-variant-numeric: tabular-nums; }
+.srow:hover { background: var(--a2); color: var(--b); }
+.srow.sel { background: var(--a2); color: var(--b); font-weight: 700; }
+.srow.in { padding-left: 24px; }
+.srow.add { margin-top: 2px; font-size: 12.5px; }
+.srow .edit { width: 100%; }
+.mcats { display: flex; flex-direction: column; gap: 1px; }
+.mcats h3 { margin: 16px 10px 5px; font-size: 12px; font-weight: 400; color: var(--b2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mailbox .left { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--a3); }
-.flip { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px 28px; }
-.flip .opt { max-width: 100%; overflow: hidden; white-space: nowrap; }
+.flip { display: flex; flex-direction: column; gap: 1px; padding: 0 0 16px; }
 /* An account's own colour: a bar on its button and down the side of its mail. */
-.flip .opt[style*='--acct'] { box-shadow: inset 4px 0 0 var(--acct); padding-left: 16px; }
-.flip .swatches { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; background: var(--a2); }
+.flip .srow[style*='--acct'] { box-shadow: inset 3px 0 0 var(--acct); }
+.flip .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border-radius: 8px; background: var(--a2); }
 .flip .swatches button { width: 20px; height: 20px; border-radius: 50%; outline: 2px solid transparent; outline-offset: 2px; transition: transform .15s; }
 .flip .swatches button:hover { transform: scale(1.15); }
 .flip .swatches button.sel { outline-color: var(--b); }
 .flip .swatches .none { background: linear-gradient(135deg, transparent 45%, var(--b2) 45% 55%, transparent 55%), var(--a3); }
-.mlist { flex: 1; overflow: hidden auto; padding: 0 8px 20px 18px; }
+.mlist { flex: 1; overflow: hidden auto; padding: 0 8px 20px 8px; }
 /* A row reads top to bottom: who and when, what it is about and which address it came to, then its first
    words. Mail you have not read is set heavier and brighter; nothing else marks it. */
 .mrow { padding: 10px 12px 11px 14px; margin-bottom: 2px; border-radius: 8px; cursor: pointer; color: var(--b2); line-height: 1.4; box-shadow: inset 3px 0 0 var(--acct, transparent); }
@@ -286,14 +298,6 @@ button.feat:hover { background: var(--a2); }
 .mrow.sel { background: var(--c); color: var(--a); }
 .mrow.sel .top b, .mrow.sel .sub span, .mrow.sel time { color: var(--a); }
 .mrow .star { flex: none; align-self: center; width: 13px; height: 13px; fill: currentColor; }
-/* Where you are (Inbox, Sent, a label) and, on Gmail, the tabs its inbox is sorted into. Words, not buttons. */
-.mcats { flex: none; display: flex; align-items: baseline; gap: 18px; padding: 0 16px 12px 28px; white-space: nowrap; overflow: hidden; }
-.mcats button { padding: 2px 0 3px; color: var(--b2); border-bottom: 2px solid transparent; }
-.mcats button:hover { color: var(--b); }
-.mcats button.sel { color: var(--b); border-bottom-color: var(--c); }
-.mcats button i { margin-left: 6px; font-style: normal; font-size: 12px; font-variant-numeric: tabular-nums; }
-.mcats .where { margin-right: 8px; font-weight: 700; color: var(--b); }
-.mcats .where::after { content: ''; display: inline-block; margin-left: 7px; border: 4px solid transparent; border-top-color: var(--b2); border-bottom: 0; vertical-align: middle; }
 /* To, Cc, Bcc: the people picked sit in the field, the ones offered hang under it. */
 .field.ppl { position: relative; }
 .rcpt { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 41px; padding: 6px 8px; border-radius: 8px; background: var(--a2); cursor: text; }
@@ -586,7 +590,7 @@ html.tabout #tabs .tab.lift { opacity: .45; }
 
 /* ---------- mail: reading a message as it was made, and its files ---------- */
 
-.msearch { margin: 0 18px 8px; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--a2); color: var(--b); font: inherit; outline: none; }
+.msearch { margin: 0 8px 8px; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--a2); color: var(--b); font: inherit; outline: none; }
 .msearch:focus { background: var(--a3); }
 header > p a { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .mpane .acts { flex-wrap: wrap; row-gap: 8px; }

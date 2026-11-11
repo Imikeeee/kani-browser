@@ -318,7 +318,7 @@ const rowOf = (a, m, box, out) => {
     box,
     from: (out ? 'To ' : '') + text(f.name || f.address, 120),
     // Gmail: your own labels on it (its system ones, \\Inbox and the like, are left out)
-    labels: m.labels ? [...m.labels].filter((l) => l && l[0] !== '\\').map((l) => text(utf7(String(l)), 200)).slice(0, 20) : [],
+    labels: labelsOf(m),
     addr: text(f.address, 200),
     subject: text(env.subject, 300) || '(no subject)',
     date: +new Date(env.date || 0) || 0,
@@ -336,30 +336,67 @@ const hasFile = (n) => !!n && ((n.disposition === 'attachment' && true) || (Arra
 
 // Gmail sorts the inbox into these; a message in none of them is Primary.
 const CATS = ['social', 'promotions', 'updates', 'forums'];
+// What each folder's list held last time, so a refresh only asks for what changed: one light pass for read,
+// star and labels, and the full details only of mail that is new.
+const lists = new Map();
+const rowAt = (a, box, uid) => {
+  const L = lists.get(a.id + '|' + box);
+  return L && L.rows.get(+uid);
+};
+const labelsOf = (m) => (m.labels ? [...m.labels].filter((l) => l && l[0] !== '\\').map((l) => text(utf7(String(l)), 200)).slice(0, 20) : []);
 async function inboxOf(a, limit, box) {
-  folders.delete(a.id); // a refresh also picks up labels and folders made elsewhere
+  // labels and folders made elsewhere are picked up every few minutes, not on every refresh
+  if (folders.has(a.id) && Date.now() - (folders.get(a.id).at || 0) > 240000) folders.delete(a.id);
   return within(
     withBox(a, box || 'INBOX', async (c) => {
+      await c.noop().catch(() => {}); // lets the server say what arrived since this connection last looked
       const total = c.mailbox.exists;
       const path = c.mailbox.path;
       const gmail = c.capabilities.has('X-GM-EXT-1');
-      const use = ((await foldersOf(c, a)).find((b) => b.path === path) || {}).use || '';
-      const out = [];
+      const all = await foldersOf(c, a);
+      if (!all.at) all.at = Date.now();
+      const use = (all.find((b) => b.path === path) || {}).use || '';
+      const key = a.id + '|' + path;
+      const old = lists.get(key) || { rows: new Map(), cats: 0 };
+      if (!total) return lists.set(key, { rows: new Map(), cats: old.cats }), [];
+      const now = [];
+      for await (const m of c.fetch(`${Math.max(1, total - limit + 1)}:*`, { flags: true, uid: true, ...(gmail ? { labels: true } : {}) })) now.push(m);
+      const fresh = now.filter((m) => !old.rows.has(m.uid)).map((m) => m.uid);
       const rows = [];
-      if (!total) return out;
-      for await (const m of c.fetch(`${Math.max(1, total - limit + 1)}:*`, { envelope: true, flags: true, uid: true, bodyStructure: true, size: true, ...(gmail ? { labels: true } : {}) })) {
-        const row = rowOf(a, m, path, use === '\\Sent' || use === '\\Drafts');
-        out.push(row);
-        rows.push({ row, node: m.bodyStructure });
+      if (fresh.length) {
+        for await (const m of c.fetch(fresh, { envelope: true, flags: true, uid: true, bodyStructure: true, size: true, ...(gmail ? { labels: true } : {}) }, { uid: true })) {
+          const row = rowOf(a, m, path, use === '\\Sent' || use === '\\Drafts');
+          old.rows.set(m.uid, row);
+          rows.push({ row, node: m.bodyStructure });
+        }
       }
+      const out = [];
+      for (const m of now) {
+        const r = old.rows.get(m.uid);
+        if (!r) continue;
+        if (m.flags) ((r.seen = m.flags.has('\\Seen')), (r.star = m.flags.has('\\Flagged')));
+        if (m.labels) r.labels = labelsOf(m);
+        out.push(r);
+      }
+      const L = { rows: new Map(out.map((r) => [r.uid, r])), cats: old.cats };
+      lists.set(key, L);
       if (gmail && use === '\\Inbox' && out.length) {
-        const low = Math.min(...out.map((r) => r.uid));
-        for (const r of out) r.cat = 'primary';
-        for (const k of CATS) {
-          try {
-            const hit = new Set((await c.search({ gmraw: 'category:' + k, uid: low + ':*' }, { uid: true })) || []);
-            for (const r of out) if (hit.has(r.uid)) r.cat = k;
-          } catch {}
+        // which tab: asked for new mail only, and for all of it again every ten minutes (you may have moved some)
+        const stale = Date.now() - L.cats > 600000;
+        const ask = out.filter((r) => stale || !r.cat);
+        if (ask.length) {
+          const low = Math.min(...ask.map((r) => r.uid));
+          const got = new Map();
+          let ok = true;
+          for (const k of CATS) {
+            try {
+              for (const u of (await c.search({ gmraw: 'category:' + k, uid: low + ':*' }, { uid: true })) || []) got.set(u, k);
+            } catch {
+              ok = false;
+            }
+          }
+          for (const r of ask) r.cat = got.get(r.uid) || (ok || !r.cat ? 'primary' : r.cat);
+          if (stale && ok) L.cats = Date.now();
         }
       }
       await addPreviews(c, a, rows);
@@ -371,11 +408,26 @@ async function inboxOf(a, limit, box) {
 }
 
 // The inbox of every account; or, with op.use, that kind of folder in every account ("\\Sent"); or, with
-// op.acct and op.path, one folder or label of one account.
+// op.acct and op.path, one folder or label of one account. With op.cached, only what is already known is
+// answered, at once and without asking the provider, so the list is never blank while it refreshes.
 async function inbox(op) {
   const one = op.acct && op.path ? load().find((a) => a.id === op.acct) : null;
   const list = one ? [one] : load();
   const box = one ? text(op.path, 200) : /^\\[A-Za-z]{2,12}$/.test(op.use || '') ? op.use : 'INBOX';
+  const f = () => {
+    const out = {};
+    for (const a of load()) if (folders.has(a.id)) out[a.id] = folders.get(a.id);
+    return out;
+  };
+  if (op.cached) {
+    const sets = [];
+    for (const a of list) {
+      const path = box[0] === '\\' ? ((folders.get(a.id) || []).find((b) => b.use.toLowerCase() === box.toLowerCase()) || {}).path : box;
+      const L = path && lists.get(a.id + '|' + path);
+      if (L) sets.push([...L.rows.values()]);
+    }
+    return sets.length ? { messages: sets.flat().sort((x, y) => y.date - x.date), errors: [], folders: f() } : null;
+  }
   const errors = [];
   const sets = await Promise.all(
     list.map((a) =>
@@ -385,9 +437,7 @@ async function inbox(op) {
       }),
     ),
   );
-  const f = {};
-  for (const a of load()) if (folders.has(a.id)) f[a.id] = folders.get(a.id);
-  return { messages: sets.flat().sort((x, y) => y.date - x.date), errors, folders: f };
+  return { messages: sets.flat().sort((x, y) => y.date - x.date), errors, folders: f() };
 }
 
 // Read or unread, starred or not. The provider keeps it, so the phone shows the same.
@@ -398,6 +448,8 @@ async function flag(op) {
   const f = op.what === 'star' ? '\\Flagged' : '\\Seen';
   try {
     await within(withBox(a, text(op.box, 200) || 'INBOX', (c) => (op.on ? c.messageFlagsAdd(uid, [f], { uid: true }) : c.messageFlagsRemove(uid, [f], { uid: true }))), 30000, 'Marking the message');
+    const row = rowAt(a, text(op.box, 200) || 'INBOX', uid);
+    if (row) row[op.what === 'star' ? 'star' : 'seen'] = !!op.on;
     return { ok: true };
   } catch (e) {
     return { error: why(e) };
@@ -499,6 +551,7 @@ async function read(op) {
     const p = await fetchParsed(a, box, uid);
     if (!p) return { error: 'That message is gone.' };
     withBox(a, box, (c) => c.messageFlagsAdd(uid, ['\\Seen'], { uid: true })).catch(() => {});
+    if (rowAt(a, box, uid)) rowAt(a, box, uid).seen = true;
     const first = (p.from && p.from.value && p.from.value[0]) || {};
     const people = (v) => ((v && v.value) || []).map((x) => text(x.address, 200)).filter(Boolean);
     meet([...((p.from && p.from.value) || []), ...((p.to && p.to.value) || []), ...((p.cc && p.cc.value) || [])], false, p.date);
@@ -577,6 +630,8 @@ async function move(op) {
         if (!to) return { error: 'This account has no folder for that.' };
         if (to === from) return { error: 'It is already there.' };
         const r = await c.messageMove(uid, to, { uid: true });
+        const L = lists.get(a.id + '|' + c.mailbox.path);
+        if (L) L.rows.delete(+uid);
         const now = r && r.uidMap && r.uidMap.get(+uid);
         return { ok: true, box: to, uid: now || null, from };
       }),

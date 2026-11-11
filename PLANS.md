@@ -53,6 +53,8 @@ asks for something new. Order inside a section = build order.
 - [x] First version, unseen on real Gmail: categories as tabs, Inbox menu (Starred, Sent, Drafts, All mail, Spam, Trash,
       his labels), labels on rows, Move to and Label with Undo. Categories can only be read: Gmail gives IMAP no way
       to move a message between tabs (that needs the Gmail API and a Google sign-in).
+- [x] Side column (Sean, 11-11): accounts, Inbox with all five Gmail tabs, Starred, Sent, Drafts, All mail, Spam,
+      Trash, then each account's labels. Refresh asks only for what changed and the last list shows at once.
 - [ ] Gmail categories (Primary, Promotions, Social, Updates, Forums) as tabs above the list, and labels both
       ways: "Move to / Label" on a message changes Gmail, a refresh brings Gmail's changes back. Other providers:
       plain folders.
