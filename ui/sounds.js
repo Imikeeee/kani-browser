@@ -16,7 +16,7 @@ const Sound = (() => {
     return true;
   };
   // One note: starts at f, may glide to `to`, fades out over dur seconds.
-  const note = (f, dur, { to, type = 'triangle', gain = 0.5, at = 0 } = {}) => {
+  const note = (f, dur, { to, type = 'triangle', gain = 0.5, at = 0, lp, lpTo } = {}) => {
     const t = ctx.currentTime + at;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -26,7 +26,14 @@ const Sound = (() => {
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(gain, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(out);
+    if (lp) {
+      // a filter that closes as the note dies: plucked strings and soft bass
+      const fl = ctx.createBiquadFilter();
+      fl.type = 'lowpass';
+      fl.frequency.setValueAtTime(lp, t);
+      if (lpTo) fl.frequency.exponentialRampToValueAtTime(lpTo, t + dur);
+      o.connect(fl).connect(g).connect(out);
+    } else o.connect(g).connect(out);
     o.start(t);
     o.stop(t + dur + 0.02);
   };
@@ -89,6 +96,14 @@ const Sound = (() => {
     reload: () => (note(440, 0.05, { type: 'sine', gain: 0.2 }), note(440, 0.07, { type: 'sine', gain: 0.2, at: 0.07 })),
     // The loop pad on home: five notes of the scale (row 0 is the highest) and a knock on the bottom row.
     pad: (row) => (row >= 5 ? (noise(0.05, { f: 420, q: 4, gain: 0.7 }), note(120, 0.1, { type: 'sine', to: 70, gain: 0.6 })) : (note(pitch(4 - row) , 0.3, { gain: 0.32 }), note(pitch(4 - row) * 2, 0.18, { type: 'sine', gain: 0.08 }))),
+    // Loop pad instruments. f is the note's pitch; the drums ignore it.
+    bell: (f) => (note(f, 1.1, { type: 'sine', gain: 0.3 }), note(f * 2.76, 0.45, { type: 'sine', gain: 0.07 }), note(f * 5.4, 0.2, { type: 'sine', gain: 0.03 })),
+    keys: (f) => (note(f, 0.5, { gain: 0.24 }), note(f * 1.004, 0.5, { gain: 0.16 }), note(f * 2, 0.18, { type: 'sine', gain: 0.05 })),
+    pluck: (f) => note(f, 0.4, { type: 'sawtooth', gain: 0.22, lp: 5000, lpTo: f * 1.2 }),
+    bass: (f) => (note(f, 0.42, { type: 'sine', gain: 0.55 }), note(f, 0.28, { type: 'square', gain: 0.07, lp: 700, lpTo: 150 })),
+    clap: () => [0, 0.011, 0.022].forEach((at) => noise(0.02, { f: 1400, q: 1.4, gain: 0.5, at })) || noise(0.16, { f: 1300, q: 1.2, gain: 0.35, at: 0.033 }),
+    hat: () => noise(0.05, { f: 7500, q: 0.7, gain: 0.32, kind: 'highpass' }),
+    kick: () => (note(150, 0.3, { type: 'sine', to: 42, gain: 0.95 }), noise(0.012, { f: 2000, q: 1, gain: 0.3 })),
     nope: () => (note(196, 0.09, { type: 'square', gain: 0.15 }), note(165, 0.14, { type: 'square', gain: 0.15, at: 0.1 })),
   };
   return {

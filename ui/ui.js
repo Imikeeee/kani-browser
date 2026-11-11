@@ -2608,7 +2608,7 @@ api.on('state', (s) => {
   Sound.setLevel(S.settings.sound);
   if (first) {
     const p = padState();
-    if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start].cells, p.kept[p.start].bpm), 600);
+    if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start]), 600);
   }
   if (was) {
     const a0 = was.tabs.find((t) => t.id === was.activeId);
@@ -2682,54 +2682,124 @@ document.addEventListener('input', (e) => {
 
 /* ---------- the loop pad: something to play with on home ---------- */
 
-// Eight steps across, five notes and a knock down. Click or drag to fill squares, and it loops. What you make is
-// kept as you go; Keep puts it on the shelf under the pad, and a kept loop can be what Kani plays when it starts.
-const PAD_STEPS = 8;
-const PAD_ROWS = 6;
-const PAD_SPEEDS = [[84, 'Slow'], [108, 'Medium'], [138, 'Fast']];
-let padEl = null;
-let padTimer = 0;
+// A little step sequencer in home's left margin. Each row is one instrument note, each column one step; the
+// playhead runs left to right and loops. What you make is kept as you go; Keep puts it on the shelf under the
+// pad, and a kept loop can play when Kani starts.
+const PENTA = [0, 2, 4, 7, 9];
+const hz = (base, i) => base * 2 ** ((PENTA[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5)) / 12);
+const INSTS = {
+  bell: { name: 'Bell', say: 'high and ringing', col: '#ffd166', icon: 'M4 11h8l-1.2-2V6.5a2.8 2.8 0 0 0-5.6 0V9L4 11zM6.8 13.2h2.4' },
+  keys: { name: 'Keys', say: 'soft piano', col: '#f49ac1', icon: 'M2.5 3.5h11v9h-11zM6 3.5v5.5M10 3.5v5.5' },
+  pluck: { name: 'Pluck', say: 'a plucked string', col: '#6fd6e8', icon: 'M2 8c2-4 4 4 6 0s4 4 6 0' },
+  bass: { name: 'Bass', say: 'low and round', col: '#a596ff', icon: 'M2 8c2.4-6 3.6 6 6 0s3.6 6 6 0' },
+  clap: { name: 'Clap', say: 'hands', col: '#ff9a5c', icon: 'M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.6 1.6M10.4 10.4 12 12M12 4l-1.6 1.6M5.6 10.4 4 12' },
+  hat: { name: 'Hat', say: 'a quick tick', col: '#c3ec6e', icon: 'M2 7.5h12M8 7.5V14M4 5.5q4-3 8 0' },
+  kick: { name: 'Kick', say: 'the thump', col: '#ff5d7a', icon: 'M8 2.8a5.2 5.2 0 1 0 0 10.4A5.2 5.2 0 0 0 8 2.8zM8 6.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z' },
+};
+// Top to bottom: high notes first, drums at the bottom.
+const PAD_ROWS = [
+  ['bell', hz(392, 7)], ['bell', hz(392, 5)],
+  ['keys', hz(392, 4)], ['keys', hz(392, 2)], ['keys', hz(392, 0)],
+  ['pluck', hz(196, 4)], ['pluck', hz(196, 2)],
+  ['bass', hz(65.4, 2)], ['bass', hz(65.4, 0)],
+  ['clap', 0], ['hat', 0], ['kick', 0],
+];
+const NR = PAD_ROWS.length;
+const playRow = (r) => Sound.play(PAD_ROWS[r][0], PAD_ROWS[r][1]);
+const instSvg = (k) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', INSTS[k].icon);
+  svg.append(path);
+  return svg;
+};
 const padState = () => {
   const p = S.settings.pad || {};
-  return { cells: Array.isArray(p.cells) && p.cells.length === PAD_STEPS * PAD_ROWS ? p.cells.slice() : new Array(PAD_STEPS * PAD_ROWS).fill(0), bpm: p.bpm || 108, kept: Array.isArray(p.kept) ? p.kept : [], start: p.start ?? -1 };
+  const steps = p.steps === 8 ? 8 : 16;
+  const ok = (k) => k && Array.isArray(k.cells) && k.cells.length === NR * (k.steps || 8);
+  return {
+    steps,
+    cells: Array.isArray(p.cells) && p.cells.length === NR * steps ? p.cells.slice() : new Array(NR * steps).fill(0),
+    bpm: p.bpm || 108,
+    kept: Array.isArray(p.kept) ? p.kept.filter(ok) : [],
+    start: p.start ?? -1,
+  };
 };
-function padPlayOnce(cells, bpm) {
+function padPlayOnce(k) {
+  const n = k.steps || 8;
   let step = 0;
   const t = setInterval(() => {
-    for (let r = 0; r < PAD_ROWS; r++) if (cells[r * PAD_STEPS + step]) Sound.play('pad', r);
-    if (++step >= PAD_STEPS) clearInterval(t);
-  }, 30000 / bpm);
+    for (let r = 0; r < NR; r++) if (k.cells[r * n + step]) playRow(r);
+    if (++step >= n) clearInterval(t);
+  }, 30000 / k.bpm);
 }
+// A loop that sounds like something: four on the floor, hats between, a bass line and a few notes on top.
+function surprise(steps) {
+  const c = new Array(NR * steps).fill(0);
+  const at = (r, i) => (c[r * steps + i] = 1);
+  const row = (k) => PAD_ROWS.findIndex((x) => x[0] === k);
+  for (let i = 0; i < steps; i++) {
+    if (i % 4 === 0) at(row('kick'), i);
+    if (i % 4 === 2 || Math.random() < 0.15) at(row('hat'), i);
+    if (i % 8 === 4) at(row('clap'), i);
+    if (i % 4 === 0 && Math.random() < 0.7) at(row('bass') + (Math.random() < 0.5 ? 1 : 0), i);
+    if (Math.random() < 0.3) at(Math.floor(Math.random() * 7), i);
+  }
+  return c;
+}
+let padEl = null;
+let padTimer = 0;
 function padBox() {
   if (padEl) return padEl;
   const st = padState();
   let saveT = 0;
   const save = () => {
     clearTimeout(saveT);
-    saveT = setTimeout(() => api.send('settings:set', { pad: { cells: st.cells, bpm: st.bpm, kept: st.kept, start: st.start } }), 700);
+    saveT = setTimeout(() => api.send('settings:set', { pad: { steps: st.steps, cells: st.cells, bpm: st.bpm, kept: st.kept, start: st.start } }), 700);
   };
   const grid = h('div', { class: 'pgrid' });
-  const cells = st.cells.map((on, i) => {
-    const c = h('i', { class: on ? 'on' : '' });
-    c.dataset.i = i;
-    return c;
-  });
-  grid.append(...cells);
-  const paintCells = () => cells.forEach((c, i) => c.classList.toggle('on', !!st.cells[i]));
+  let cells = [];
+  const build = () => {
+    grid.style.setProperty('--steps', st.steps);
+    const out = [];
+    cells = [];
+    PAD_ROWS.forEach(([k], r) => {
+      const first = r === 0 || PAD_ROWS[r - 1][0] !== k;
+      // The row's instrument, shown once per instrument; resting on it plays it.
+      const lab = h('b', { class: 'lab', title: INSTS[k].name, style: `--ic:${INSTS[k].col}` }, first ? instSvg(k) : '');
+      lab.addEventListener('pointerenter', () => playRow(r));
+      out.push(lab);
+      for (let c = 0; c < st.steps; c++) {
+        const cell = h('i', { class: (st.cells[r * st.steps + c] ? 'on' : '') + (c % 4 === 0 ? ' beat' : ''), style: `--ic:${INSTS[k].col}` });
+        cell.dataset.r = r;
+        cell.dataset.c = c;
+        cells.push(cell);
+        out.push(cell);
+      }
+    });
+    grid.replaceChildren(...out);
+  };
+  build();
+  const idx = (cell) => +cell.dataset.r * st.steps + +cell.dataset.c;
+  const paintCells = () => cells.forEach((c) => c.classList.toggle('on', !!st.cells[idx(c)]));
   // Press a square to switch it; keep the button down and move to paint more of the same.
   let painting = -1;
-  const touch = (c) => {
-    const i = +c.dataset.i;
+  const touch = (cell) => {
+    const i = idx(cell);
     if (st.cells[i] === painting) return;
     st.cells[i] = painting;
-    c.classList.toggle('on', !!painting);
-    if (painting) Sound.play('pad', Math.floor(i / PAD_STEPS));
+    cell.classList.toggle('on', !!painting);
+    if (painting) {
+      playRow(+cell.dataset.r);
+      M.animate(cell, { scale: [0.6, 1] }, { type: 'spring', bounce: 0.5, visualDuration: 0.25 });
+    }
     save();
   };
   grid.addEventListener('pointerdown', (e) => {
     const c = e.target.closest('i');
     if (!c || e.button !== 0) return;
-    painting = st.cells[+c.dataset.i] ? 0 : 1;
+    painting = st.cells[idx(c)] ? 0 : 1;
     touch(c);
     if (!padTimer && st.cells.some(Boolean)) play();
   });
@@ -2741,42 +2811,92 @@ function padBox() {
 
   let step = -1;
   const tick = () => {
-    step = (step + 1) % PAD_STEPS;
-    cells.forEach((c, i) => c.classList.toggle('now', i % PAD_STEPS === step));
-    for (let r = 0; r < PAD_ROWS; r++) if (st.cells[r * PAD_STEPS + step]) Sound.play('pad', r);
+    step = (step + 1) % st.steps;
+    for (const c of cells) {
+      const now = +c.dataset.c === step;
+      c.classList.toggle('now', now);
+      if (now && st.cells[idx(c)]) {
+        playRow(+c.dataset.r);
+        M.animate(c, { scale: [1.35, 1] }, { type: 'spring', bounce: 0.45, visualDuration: 0.22 });
+      }
+    }
   };
-  const playBtn = h('button', { class: 'opt' }, 'Play');
+  const icon = (d) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+    return svg;
+  };
+  const PLAY = 'M5 3.5v9l7-4.5z';
+  const STOP = 'M4.5 4.5h7v7h-7z';
+  const playBtn = h('button', { class: 'opt big', title: 'Play or stop (the loop starts by itself when you place a note)' });
+  const drawPlay = () => playBtn.replaceChildren(icon(padTimer ? STOP : PLAY), padTimer ? 'Stop' : 'Play');
   const stop = () => {
     clearInterval(padTimer);
     padTimer = 0;
     step = -1;
     cells.forEach((c) => c.classList.remove('now'));
-    playBtn.textContent = 'Play';
+    drawPlay();
   };
   const play = () => {
-    stop();
+    clearInterval(padTimer);
+    step = -1;
     padTimer = setInterval(tick, 30000 / st.bpm);
-    playBtn.textContent = 'Stop';
+    drawPlay();
   };
+  drawPlay();
   playBtn.onclick = () => (padTimer ? stop() : play());
-  const speedBtn = h('button', { class: 'opt' }, (PAD_SPEEDS.find((x) => x[0] === st.bpm) || PAD_SPEEDS[1])[1]);
-  speedBtn.onclick = () => {
-    const n = (PAD_SPEEDS.findIndex((x) => x[0] === st.bpm) + 1) % PAD_SPEEDS.length;
-    st.bpm = PAD_SPEEDS[n][0];
-    speedBtn.textContent = PAD_SPEEDS[n][1];
+  const dice = h('button', { class: 'opt', title: 'A surprise loop' }, icon('M3 3h10v10H3zM6 6h.01M10 10h.01M10 6h.01M6 10h.01'), 'Surprise');
+  dice.onclick = () => {
+    st.cells = surprise(st.steps);
+    paintCells();
+    cells.forEach((c, i) => st.cells[idx(c)] && M.animate(c, { scale: [0.4, 1] }, { type: 'spring', bounce: 0.4, visualDuration: 0.3, delay: (+c.dataset.c) * 0.015 }));
+    play();
+    save();
+  };
+  const stepsBtn = h('button', { class: 'opt', title: 'How long the loop is' }, st.steps + ' steps');
+  stepsBtn.onclick = () => {
+    const old = st.steps;
+    const n = old === 8 ? 16 : 8;
+    const next = new Array(NR * n).fill(0);
+    // Going longer repeats what you made; going shorter keeps the first half.
+    for (let r = 0; r < NR; r++) for (let c = 0; c < n; c++) next[r * n + c] = st.cells[r * old + (c % old)] || 0;
+    st.steps = n;
+    st.cells = next;
+    stepsBtn.textContent = n + ' steps';
+    build();
     if (padTimer) play();
     save();
   };
+  const speed = h('input', { type: 'range', min: '70', max: '170', step: '1', value: String(st.bpm), title: 'Speed' });
+  speed.addEventListener('input', () => {
+    st.bpm = +speed.value;
+    if (padTimer) {
+      clearInterval(padTimer);
+      padTimer = setInterval(tick, 30000 / st.bpm);
+    }
+    save();
+  });
   const kept = h('div', { class: 'pkept' });
+  const thumb = (k) => {
+    const t = h('span', { class: 'pt', style: `--steps:${k.steps || 8}` });
+    const n = k.steps || 8;
+    for (let r = 0; r < NR; r++) for (let c = 0; c < n; c++) t.append(h('i', { style: k.cells[r * n + c] ? `background:${INSTS[PAD_ROWS[r][0]].col}` : '' }));
+    return t;
+  };
   const drawKept = () => {
     kept.replaceChildren(
       ...st.kept.map((k, n) => {
-        const b = h('button', { class: 'pk' + (st.start === n ? ' start' : ''), title: st.start === n ? 'Plays when Kani starts' : 'Kept loop ' + (n + 1) }, ...k.cells.map((on) => h('i', { class: on ? 'on' : '' })));
+        const b = h('button', { class: 'pk' + (st.start === n ? ' start' : ''), title: st.start === n ? 'Plays when Kani starts. Right-click for more' : 'Click to load it. Right-click for more' }, thumb(k));
         b.onclick = () => {
+          st.steps = k.steps || 8;
           st.cells = k.cells.slice();
           st.bpm = k.bpm;
-          speedBtn.textContent = (PAD_SPEEDS.find((x) => x[0] === st.bpm) || PAD_SPEEDS[1])[1];
-          paintCells();
+          speed.value = st.bpm;
+          stepsBtn.textContent = st.steps + ' steps';
+          build();
           play();
           save();
         };
@@ -2789,25 +2909,54 @@ function padBox() {
     );
   };
   drawKept();
-  const keep = h('button', { class: 'opt' }, 'Keep');
+  const keep = h('button', { class: 'opt', title: 'Put this loop on the shelf below' }, icon('M4 2.5h8v11l-4-3-4 3z'), 'Keep');
   keep.onclick = () => {
     if (!st.cells.some(Boolean)) return;
-    st.kept.push({ cells: st.cells.slice(), bpm: st.bpm });
+    st.kept.push({ steps: st.steps, cells: st.cells.slice(), bpm: st.bpm });
     if (st.kept.length > 12) {
       st.kept.shift();
       if (st.start >= 0) st.start--;
     }
     drawKept();
+    M.animate(kept.lastChild, { scale: [0.5, 1], opacity: [0, 1] }, SP);
     save();
   };
-  const clear = h('button', { class: 'opt' }, 'Clear');
+  const clear = h('button', { class: 'opt', title: 'Empty the pad' }, 'Clear');
   clear.onclick = () => {
     st.cells.fill(0);
     paintCells();
     stop();
     save();
   };
-  padEl = h('aside', { id: 'pad' }, grid, h('div', { class: 'pbtns' }, playBtn, speedBtn, keep, clear), kept);
+  // The ? opens a small key: every instrument with its colour and sound, and what each button does.
+  const help = h('div', { class: 'phelp', hidden: '' },
+    h('div', { class: 'insts' }, ...Object.entries(INSTS).map(([k, v]) => {
+      const row = h('button', { class: 'inst', style: `--ic:${v.col}` }, h('b', null, instSvg(k)), h('span', null, v.name), h('i', null, v.say));
+      row.onclick = () => playRow(PAD_ROWS.findIndex((x) => x[0] === k));
+      return row;
+    })),
+    h('ul', null,
+      h('li', null, 'Click a square to put a note there. Hold and drag to paint a row.'),
+      h('li', null, 'The light line runs left to right and plays what it meets, over and over.'),
+      h('li', null, 'Rest on an instrument at the left of a row to hear it.'),
+      h('li', null, 'Surprise makes a loop for you. The slider sets the speed.'),
+      h('li', null, 'Keep puts your loop on the shelf below. Click one to bring it back; right-click to have it play when Kani starts.'),
+    ),
+  );
+  const helpBtn = h('button', { class: 'opt q', title: 'What is this?' }, '?');
+  helpBtn.onclick = () => {
+    help.hidden = !help.hidden;
+    helpBtn.classList.toggle('sel', !help.hidden);
+    if (!help.hidden) M.animate(help, { opacity: [0, 1], y: [-6, 0] }, SP);
+  };
+  padEl = h('aside', { id: 'pad' },
+    h('div', { class: 'phead' }, h('h2', null, 'Loop'), helpBtn),
+    help,
+    grid,
+    h('div', { class: 'pbtns' }, playBtn, dice, stepsBtn, keep, clear),
+    h('label', { class: 'pspeed' }, h('span', null, 'Speed'), speed),
+    kept,
+  );
   // The loop stops when home goes away.
   new MutationObserver(() => homeEl.hidden && stop()).observe(homeEl, { attributes: true, attributeFilter: ['hidden'] });
   return padEl;

@@ -1598,9 +1598,9 @@ function createWindow() {
     }
     // --do=livehome: the home page over the tabs, so the big card plays live.
     else if (act === 'livehome') {
-      const demo = new Array(48).fill(0);
-      [0, 11, 18, 29, 36, 40, 44, 22, 5].forEach((i) => (demo[i] = 1));
-      settings.pad = { cells: demo, bpm: 108, kept: [{ cells: demo, bpm: 108 }, { cells: demo.slice().reverse(), bpm: 84 }], start: 0 };
+      win.setSize(2000, 1080);
+      if (arg('padhelp')) setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#pad .q').click()"), 7000);
+      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#pad .pbtns .opt:nth-child(2)').click(); document.querySelector('#pad .pbtns .opt:nth-child(4)').click()"), 6500);
       setTimeout(() => win.webContents.executeJavaScript("openBar('new')"), 5000);
       let n = 0;
       const count = () => n++;

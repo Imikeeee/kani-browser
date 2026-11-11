@@ -472,25 +472,47 @@ body:not(.docked) #dockgrip { display: none; }
 
 /* ---------- the loop pad on home ---------- */
 
-/* Sits in the empty margin left of the home column, and stays put while the shelves scroll. */
-#pad { position: fixed; left: 28px; top: 304px; width: clamp(140px, calc((100vw - 1136px) / 2 - 44px), 280px); }
-@media (max-width: 1300px) { #pad { display: none; } }
+/* Fills the empty margin left of the home column, and stays put while the shelves scroll. Each instrument has
+   its own colour: empty squares carry a trace of it, placed notes are the full colour. */
+#pad { position: fixed; left: 28px; top: 248px; bottom: 24px; overflow: hidden auto; width: min(440px, calc((100vw - 1136px) / 2 + 48px - 60px)); padding-right: 4px; }
+@media (max-width: 1480px) { #pad { display: none; } }
 #home.typing #pad { opacity: .18; }
-#pad .pgrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; touch-action: none; }
-#pad .pgrid i { aspect-ratio: 1; border-radius: 3px; background: var(--a2); transition: background .12s, transform .12s; }
-#pad .pgrid i:nth-child(n + 41) { border-radius: 50%; }
-#pad .pgrid i:hover { background: var(--a3); }
-#pad .pgrid i.on { background: var(--b2); }
-#pad .pgrid i.now { background: var(--a3); }
-#pad .pgrid i.on.now { background: var(--c); transform: scale(1.18); }
-#pad .pbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
-#pad .pbtns .opt { height: 26px; padding: 0 8px; font-size: 12px; }
+#pad .phead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+#pad .phead h2 { margin: 0; color: var(--b); }
+#pad .opt.q { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; font-weight: 700; }
+#pad .opt.sel { background: var(--c); color: var(--a); }
+#pad .pgrid { display: grid; grid-template-columns: 18px repeat(var(--steps), 1fr); gap: 3px; touch-action: none; max-width: calc(18px + var(--steps) * 27px); }
+#pad .pgrid .lab { display: grid; place-items: center; color: var(--ic); cursor: default; }
+#pad .pgrid .lab svg { width: 14px; height: 14px; }
+#pad .pgrid i { aspect-ratio: 1; border-radius: 4px; background: color-mix(in oklch, var(--ic) 12%, var(--a2)); transition: background .12s; cursor: pointer; }
+#pad .pgrid i.beat { background: color-mix(in oklch, var(--ic) 20%, var(--a2)); }
+#pad .pgrid i:hover { background: color-mix(in oklch, var(--ic) 45%, var(--a2)); }
+#pad .pgrid i.now { background: color-mix(in oklch, var(--ic) 30%, var(--a3)); }
+#pad .pgrid i.on { background: var(--ic); }
+#pad .pgrid i.on.now { background: color-mix(in oklch, var(--ic) 70%, white); box-shadow: 0 0 0 2px color-mix(in oklch, var(--ic) 50%, transparent); }
+#pad .pbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
+#pad .pbtns .opt { height: 28px; padding: 0 9px; font-size: 12px; gap: 5px; }
+#pad .pbtns .opt svg { width: 12px; height: 12px; }
+#pad .pbtns .opt.big { background: var(--c); color: var(--a); }
+#pad .pbtns .opt.big svg path { fill: currentColor; }
+#pad .pspeed { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--b2); }
+#pad .pspeed input { margin: 8px 0; height: 8px; }
+#pad .pspeed input::-webkit-slider-thumb { width: 16px; height: 16px; border-width: 2px; }
 #pad .pkept { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-#pad .pk { display: grid; grid-template-columns: repeat(8, 4px); gap: 1px; padding: 4px; border-radius: 5px; background: var(--a2); outline: 2px solid transparent; }
-#pad .pk:hover { background: var(--a3); }
+#pad .pk { padding: 4px; border-radius: 6px; background: var(--a2); outline: 2px solid transparent; transition: transform .15s; }
+#pad .pk:hover { background: var(--a3); transform: translateY(-2px); }
 #pad .pk.start { outline-color: var(--c); }
-#pad .pk i { width: 4px; height: 4px; border-radius: 1px; }
-#pad .pk i.on { background: var(--b); }
+#pad .pt { display: grid; grid-template-columns: repeat(var(--steps), 3px); gap: 1px; }
+#pad .pt i { width: 3px; height: 3px; border-radius: 1px; background: var(--a3); }
+#pad .phelp { margin: 0 0 14px; padding: 12px; border-radius: 10px; background: var(--a2); font-size: 12px; line-height: 1.45; }
+#pad .insts { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin-bottom: 10px; }
+#pad .inst { display: grid; grid-template-columns: 22px auto; grid-template-rows: auto auto; column-gap: 6px; text-align: left; padding: 4px; border-radius: 6px; }
+#pad .inst:hover { background: var(--a3); }
+#pad .inst b { grid-row: 1 / 3; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--ic); color: var(--a); }
+#pad .inst b svg { width: 14px; height: 14px; }
+#pad .inst span { font-weight: 600; }
+#pad .inst i { font-style: normal; color: var(--b2); }
+#pad .phelp ul { padding-left: 16px; color: var(--b2); display: grid; gap: 4px; }
 
 /* ---------- grabbing panels: resize cursors near any edge, and where a dragged panel will dock ---------- */
 
