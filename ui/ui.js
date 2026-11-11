@@ -1716,6 +1716,14 @@ function buildMail(root) {
           ['Rename (shown instead of the address)', rename],
           a.label && ['Show the address again', async () => (await mail({ do: 'rename', id: a.id, label: '' }), load())],
           ['Colour', () => pickColor(b, a)],
+          ['Add an address it can send as (you@yourdomain.com)', async () => {
+            const v = await editText(b, '');
+            if (!v) return load();
+            const r = await mail({ do: 'alias', id: a.id, email: v });
+            if (r && r.error) status.textContent = r.error;
+            load();
+          }],
+          ...(a.aliases || []).map((x) => ['Stop sending as ' + x.email, async () => (await mail({ do: 'alias', id: a.id, email: x.email, remove: true }), load())]),
           '-',
           ['Remove this account from Kani', async () => {
             await mail({ do: 'remove', id: a.id });
@@ -1897,8 +1905,8 @@ function buildMail(root) {
     if (r.error) return pane.replaceChildren(h('h2', null, m.subject), h('p', { class: 'meta' }, r.error));
     const re = /^re:/i.test(r.subject) ? r.subject : 'Re: ' + r.subject;
     openDo = {
-      r: () => write({ from: m.acct, to: r.replyTo, subject: re, inReplyTo: r.id, quote: r }),
-      a: () => write({ title: 'Reply to all', from: m.acct, to: r.replyTo, cc: r.others.join(', '), subject: re, inReplyTo: r.id, quote: r }),
+      r: () => write({ from: m.acct, as: r.sentTo, to: r.replyTo, subject: re, inReplyTo: r.id, quote: r }),
+      a: () => write({ title: 'Reply to all', from: m.acct, as: r.sentTo, to: r.replyTo, cc: r.others.join(', '), subject: re, inReplyTo: r.id, quote: r }),
       f: () => write({ title: 'Forward', from: m.acct, subject: /^fwd?:/i.test(r.subject) ? r.subject : 'Fwd: ' + r.subject, quote: r, fwd: { acct: m.acct, uid: m.uid, box: m.box }, fwdFiles: r.files }),
     };
     const note = h('span', { class: 'meta' });
@@ -1981,7 +1989,12 @@ function buildMail(root) {
     drawList();
     let from = d.from || (cur !== 'all' ? cur : accts[0].id);
     const seg = h('div', { class: 'seg' });
-    const drawSeg = () => seg.replaceChildren(...accts.map((a) => h('button', { class: 'opt' + (a.id === from ? ' sel' : ''), onclick: () => ((from = a.id), drawSeg()) }, show(a))));
+    // From: each account, and each address of your own that it can send as.
+    let as = d.as || '';
+    const drawSeg = () => seg.replaceChildren(...accts.flatMap((a) => [
+      h('button', { class: 'opt' + (a.id === from && !as ? ' sel' : ''), onclick: () => ((from = a.id), (as = ''), drawSeg()) }, show(a)),
+      ...(a.aliases || []).map((x) => h('button', { class: 'opt' + (a.id === from && as === x.email ? ' sel' : ''), title: 'Leaves through ' + a.email, onclick: () => ((from = a.id), (as = x.email), drawSeg()) }, x.email)),
+    ]));
     drawSeg();
     const to = field('To', { value: d.to || '' });
     const cc = field('Cc', { value: d.cc || '' });
@@ -2125,6 +2138,7 @@ function buildMail(root) {
         (await mail({
           do: 'send',
           from,
+          as,
           to: $('input', to).value,
           cc: $('input', cc).value,
           bcc: $('input', bcc).value,
@@ -2138,7 +2152,7 @@ function buildMail(root) {
       go.disabled = false;
       if (r.error) return (Sound.play('nope'), (note.textContent = r.error));
       Sound.play('sent');
-      pane.replaceChildren(h('p', { class: 'none' }, 'Sent from ' + nameOf(from) + '.'));
+      pane.replaceChildren(h('p', { class: 'none' }, 'Sent from ' + (as || nameOf(from)) + '.'));
     };
     const go = h('button', { class: 'opt sel', onclick: send }, 'Send');
     const keys = (e) => {

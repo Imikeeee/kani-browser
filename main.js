@@ -766,7 +766,7 @@ async function mailOp(op) {
   // --do=mailtest: a made-up account and message, so reading and files can be pictured without signing in.
   if (SHOT && arg('do') === 'mailtest' && op) {
     const px = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8Dwn4EIAAAxGgH/4x1q2QAAAABJRU5ErkJggg==';
-    if (op.do === 'accounts') return [{ id: 'a', email: 'sean@example.com', name: 'Sean', kind: 'gmail', label: 'Personal', color: '#4f7dff' }];
+    if (op.do === 'accounts') return [{ id: 'a', email: 'sean@example.com', name: 'Sean', kind: 'gmail', label: 'Personal', color: '#4f7dff', aliases: [{ email: 'sean@seankani.com' }] }];
     if (op.do === 'inbox') return { messages: [{ acct: 'a', uid: 1, box: 'INBOX', from: 'Ruffin Road Metalworks', addr: 'quotes@example.com', subject: 'Your quote, drawing and a walk-through', date: Date.now(), seen: false, clip: true }, { acct: 'a', uid: 2, box: 'INBOX', from: 'Maya', addr: 'maya@example.com', subject: 'Lunch Thursday?', date: Date.now() - 4e6, seen: true }], errors: [] };
     if (op.do === 'read') return { subject: 'Your quote, drawing and a walk-through', from: 'Ruffin Road Metalworks <quotes@example.com>', replyTo: 'quotes@example.com', to: 'sean@example.com', others: ['dana@example.com'], date: Date.now(), text: 'Hi Sean', remote: true, page: mailPage('<h2 style="font-family:Georgia">Quote 4127</h2><p>Hi Sean, the price for <b>50 brackets</b> is below. The drawing and a short video of the first piece are attached.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><td>Each</td><td>$7.24</td></tr><tr><td>Total</td><td>$362</td></tr></table><p><a href="https://example.com/">See it online</a></p><img src="https://example.com/track.png" width="1" height="1">'), files: [{ i: 0, name: 'first-piece.png', type: 'image/png', size: 482000, kind: 'image', src: 'data:image/png;base64,' + px }, { i: 1, name: 'bracket-drawing.pdf', type: 'application/pdf', size: 1240000, kind: 'pdf' }, { i: 2, name: 'walk-through.mp4', type: 'video/mp4', size: 18400000, kind: 'video' }, { i: 3, name: 'voice-note.m4a', type: 'audio/mp4', size: 640000, kind: 'audio' }, { i: 4, name: 'parts.step', type: 'application/octet-stream', size: 90000, kind: 'other' }], id: '<x@y>' };
     return null;
@@ -2254,6 +2254,7 @@ function shotRun() {
     if (act === 'mailtest') {
       setTimeout(() => cmd('mail'), 3500);
       setTimeout(() => win.webContents.executeJavaScript("document.querySelector('.mrow').click()"), 5500);
+      if (arg('compose')) setTimeout(() => win.webContents.executeJavaScript("[...document.querySelectorAll('header .opt')].find((b) => b.textContent === 'Compose').click()"), 6500);
     }
     // --do=space: tiles two tabs, keeps the window as a workspace, opens it again and prints both windows.
     if (act === 'space') {

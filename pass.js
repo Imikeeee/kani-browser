@@ -93,16 +93,26 @@ function openPopup(win, test) {
   if (!ext || !win) return;
   if (popup && !popup.isDestroyed()) return popup.close();
   const b = win.getContentBounds();
-  const width = 400;
-  const height = Math.min(620, b.height - 80);
+  // Wide enough for the list and the item side by side. Drag any edge to resize it; the size is remembered.
+  const sizeFile = path.join(app.getPath('userData'), 'pass-size.json');
+  let kept = {};
+  try {
+    kept = JSON.parse(fs.readFileSync(sizeFile, 'utf8'));
+  } catch {}
+  const width = Math.max(420, Math.min(+kept.width || 720, b.width - 40));
+  const height = Math.max(380, Math.min(+kept.height || 640, b.height - 70));
   popup = new BrowserWindow({
     parent: win,
-    x: b.x + b.width - width - 150,
+    x: Math.max(b.x + 10, b.x + b.width - width - 150),
     y: b.y + 50,
     width,
     height,
+    minWidth: 420,
+    minHeight: 380,
     frame: false,
-    resizable: false,
+    resizable: true,
+    maximizable: false,
+    minimizable: false,
     skipTaskbar: true,
     show: false,
     backgroundColor: '#16141c',
@@ -118,6 +128,11 @@ function openPopup(win, test) {
   wc.on('will-navigate', (e, url) => url.startsWith(`chrome-extension://${ID}/`) || e.preventDefault());
   wc.on('before-input-event', (_e, input) => input.type === 'keyDown' && input.key === 'Escape' && popup && popup.close());
   popup.once('ready-to-show', () => popup.show());
+  popup.on('resized', () => {
+    if (!popup || popup.isDestroyed()) return;
+    const [w, h] = popup.getSize();
+    fs.writeFile(sizeFile, JSON.stringify({ width: w, height: h }), () => {});
+  });
   popup.on('blur', () => !test && popup && !popup.isDestroyed() && !wc.isDevToolsOpened() && popup.close());
   if (test) {
     wc.on('console-message', (e) => console.log('pass popup:', e.level, e.message, e.sourceId || ''));

@@ -74,7 +74,7 @@ async function withBox(a, box, fn, pass) {
   }
 }
 
-const pub = (a) => ({ id: a.id, email: a.email, name: a.name, kind: a.kind, label: a.label || '', color: a.color || '' });
+const pub = (a) => ({ id: a.id, email: a.email, name: a.name, kind: a.kind, label: a.label || '', color: a.color || '', aliases: a.aliases || [] });
 
 async function add(op) {
   const email = text(op.email, 200).trim().toLowerCase();
@@ -195,7 +195,9 @@ async function read(op) {
       replyTo: text((p.replyTo && p.replyTo.value && p.replyTo.value[0] && p.replyTo.value[0].address) || first.address, 200),
       to: text(p.to && p.to.text, 300),
       // everyone else on it, for Reply all (never your own address)
-      others: [...new Set([...people(p.to), ...people(p.cc)])].filter((x) => x.toLowerCase() !== a.email && x !== first.address).slice(0, 40),
+      others: [...new Set([...people(p.to), ...people(p.cc)])].filter((x) => x.toLowerCase() !== a.email && !(a.aliases || []).some((y) => y.email === x.toLowerCase()) && x !== first.address).slice(0, 40),
+      // which of your own addresses it was sent to, so a reply leaves from the same one
+      sentTo: ((a.aliases || []).find((y) => [...people(p.to), ...people(p.cc)].some((x) => x.toLowerCase() === y.email)) || {}).email || '',
       date: +new Date(p.date || 0) || 0,
       text: text(p.text, 200000).replace(/\n{4,}/g, '\n\n\n'),
       // the message as its sender made it; only main sees this, the UI gets a page to show it in
@@ -316,7 +318,8 @@ async function send(op) {
     const t = nodemailer.createTransport({ host: a.smtp, port: a.port, secure: a.port === 465, auth: { user: a.email, pass: secret(a) } });
     await within(
       t.sendMail({
-        from: { name: a.name, address: a.email },
+        // an address of your own domain that this account is allowed to send as (set up once at the provider)
+        from: { name: a.name, address: ((a.aliases || []).find((y) => y.email === text(op.as, 200).toLowerCase()) || a).email },
         to,
         ...(text(op.cc, 2000).trim() ? { cc: text(op.cc, 2000).trim() } : {}),
         ...(text(op.bcc, 2000).trim() ? { bcc: text(op.bcc, 2000).trim() } : {}),
@@ -345,6 +348,18 @@ function rename(op) {
   const a = accounts.find((x) => x.id === op.id);
   if (!a) return { error: 'No such account.' };
   a.label = text(op.label, 60).trim();
+  save();
+  return { ok: true };
+}
+// Another address this account may send as (you@yourdomain.com, set up as "Send mail as" at the provider).
+function alias(op) {
+  load();
+  const a = accounts.find((x) => x.id === op.id);
+  if (!a) return { error: 'No such account.' };
+  const email = text(op.email, 200).trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: 'That does not look like an address.' };
+  a.aliases = (a.aliases || []).filter((y) => y.email !== email);
+  if (!op.remove) a.aliases.push({ email });
   save();
   return { ok: true };
 }
@@ -378,5 +393,6 @@ module.exports = function mail(op) {
   if (op.do === 'remove') return remove(op);
   if (op.do === 'rename') return rename(op);
   if (op.do === 'color') return recolor(op);
+  if (op.do === 'alias') return alias(op);
   return null;
 };
