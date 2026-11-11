@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -12,6 +12,8 @@ const read = require('./read.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
+// kani-mail: the page a mail message is shown in (see mailPage). Its own origin, so a message can never reach Kani's UI.
+protocol.registerSchemesAsPrivileged([{ scheme: 'kani-mail', privileges: { standard: true, secure: true } }]);
 // Thin scrollbars that sit over the page and widen when you point at them, instead of the wide grey Windows ones.
 app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
 // The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
@@ -721,6 +723,52 @@ function liveStart({ key, url, width } = {}) {
     to.webContents.send('live', key, 'data:image/jpeg;base64,' + jpg.toString('base64'));
   });
   wc.loadURL(url).catch(() => {});
+}
+
+/* ---------- mail, the parts that need the rest of Kani ---------- */
+
+// A message as its sender made it is shown in a frame of its own address (kani-mail://m/<key>), with scripts off
+// and nothing loaded from the internet: remote pictures are how senders see that you opened it, so they wait
+// until you ask (?img=1). The UI never gets the message's code, only the key.
+const mailPages = new Map();
+const mailSaved = new Set();
+function mailPage(html) {
+  const key = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  mailPages.set(key, html);
+  if (mailPages.size > 8) mailPages.delete(mailPages.keys().next().value);
+  return key;
+}
+function serveMail(req) {
+  const u = new URL(req.url);
+  const html = mailPages.get(u.pathname.slice(1));
+  if (html == null) return new Response('Gone', { status: 404 });
+  const img = u.searchParams.get('img') === '1';
+  const page = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>html{background:#fff;color:#111}body{margin:16px 18px;font:15px/1.5 'Segoe UI',Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}blockquote{margin:0 0 0 .8em;padding-left:.8em;border-left:2px solid #ccc;color:#555}</style>` + html;
+  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:${img ? ' https: http:' : ''}` } });
+}
+async function mailOp(op) {
+  // --do=mailtest: a made-up account and message, so reading and files can be pictured without signing in.
+  if (SHOT && arg('do') === 'mailtest' && op) {
+    const px = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8Dwn4EIAAAxGgH/4x1q2QAAAABJRU5ErkJggg==';
+    if (op.do === 'accounts') return [{ id: 'a', email: 'sean@example.com', name: 'Sean', kind: 'gmail', label: 'Personal', color: '#4f7dff' }];
+    if (op.do === 'inbox') return { messages: [{ acct: 'a', uid: 1, box: 'INBOX', from: 'Ruffin Road Metalworks', addr: 'quotes@example.com', subject: 'Your quote, drawing and a walk-through', date: Date.now(), seen: false, clip: true }, { acct: 'a', uid: 2, box: 'INBOX', from: 'Maya', addr: 'maya@example.com', subject: 'Lunch Thursday?', date: Date.now() - 4e6, seen: true }], errors: [] };
+    if (op.do === 'read') return { subject: 'Your quote, drawing and a walk-through', from: 'Ruffin Road Metalworks <quotes@example.com>', replyTo: 'quotes@example.com', to: 'sean@example.com', others: ['dana@example.com'], date: Date.now(), text: 'Hi Sean', remote: true, page: mailPage('<h2 style="font-family:Georgia">Quote 4127</h2><p>Hi Sean, the price for <b>50 brackets</b> is below. The drawing and a short video of the first piece are attached.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><td>Each</td><td>$7.24</td></tr><tr><td>Total</td><td>$362</td></tr></table><p><a href="https://example.com/">See it online</a></p><img src="https://example.com/track.png" width="1" height="1">'), files: [{ i: 0, name: 'first-piece.png', type: 'image/png', size: 482000, kind: 'image', src: 'data:image/png;base64,' + px }, { i: 1, name: 'bracket-drawing.pdf', type: 'application/pdf', size: 1240000, kind: 'pdf' }, { i: 2, name: 'walk-through.mp4', type: 'video/mp4', size: 18400000, kind: 'video' }, { i: 3, name: 'voice-note.m4a', type: 'audio/mp4', size: 640000, kind: 'audio' }, { i: 4, name: 'parts.step', type: 'application/octet-stream', size: 90000, kind: 'other' }], id: '<x@y>' };
+    return null;
+  }
+  if (op && op.do === 'reveal') return void (mailSaved.has(op.path) && shell.showItemInFolder(op.path));
+  const r = await mail(op);
+  if (!r || !op) return r;
+  if (op.do === 'read' && !r.error) {
+    r.remote = /<img[^>]+src\s*=\s*["']?https?:/i.test(r.html || '');
+    r.page = r.html ? mailPage(r.html) : '';
+    delete r.html;
+  }
+  if (op.do === 'file' && r.open) {
+    createTab(pathToFileURL(r.open).href, { at: order.indexOf(activeId) + 1 });
+    return { ok: true };
+  }
+  if (op.do === 'file' && r.saved) mailSaved.add(r.saved);
+  return r;
 }
 
 /* ---------- a page asks something ---------- */
@@ -1675,7 +1723,14 @@ function createWindow(init = {}) {
     enter(w);
     stripMenu();
   });
-  W.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  W.webContents.setWindowOpenHandler(({ url }) => {
+    // the only thing in the UI that opens a window is a link inside a mail message: it becomes a tab
+    if (isWeb(url)) {
+      enter(w);
+      createTab(url, { at: activeId ? order.indexOf(activeId) + 1 : order.length });
+    }
+    return { action: 'deny' };
+  });
   W.loadFile(path.join(__dirname, 'ui', 'index.html'));
   return w;
 }
@@ -2053,7 +2108,7 @@ function setupIpc() {
   });
   handle('marks:edit', (op) => editMarks(op));
   handle('menu', (items) => uiMenu(items));
-  handle('mail', (op) => mail(op));
+  handle('mail', (op) => mailOp(op));
   handle('shield', () => {
     const t = tabs.get(activeId);
     const host = t ? hostOf(t.url) : '';
@@ -2124,6 +2179,10 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    if (act === 'mailtest') {
+      setTimeout(() => cmd('mail'), 3500);
+      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('.mrow').click()"), 5500);
+    }
     // --do=space: tiles two tabs, keeps the window as a workspace, opens it again and prints both windows.
     if (act === 'space') {
       setTimeout(() => splitTile(order[1], order[0], 'right'), 3500);
@@ -2485,6 +2544,9 @@ app.whenReady().then(async () => {
     getWindow: () => win,
   });
   loadData();
+  protocol.handle('kani-mail', serveMail);
+  // files opened from mail last time
+  fs.rm(path.join(app.getPath('userData'), 'mailfiles'), { recursive: true, force: true }, () => {});
   read.open(app.getPath('userData'));
   setupIpc();
   const first = createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max });

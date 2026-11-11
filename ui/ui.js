@@ -1738,20 +1738,28 @@ function buildMail(root) {
     flip.querySelector('.swatches')?.remove();
     b.after(row);
   };
+  // What the list shows: the inbox, or what a search found.
+  let found = null;
+  const shownList = () => (found || msgs).filter((m) => cur === 'all' || m.acct === cur);
+  const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
   const drawList = () => {
-    const shown = msgs.filter((m) => cur === 'all' || m.acct === cur);
+    const shown = shownList();
     list.replaceChildren(
       ...shown.map((m) => {
         const row = h(
           'div',
           { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), style: accts.find((a) => a.id === m.acct)?.color ? `--acct:${accts.find((a) => a.id === m.acct).color}` : null, onclick: () => read(m) },
-          h('div', { class: 'top' }, h('b', null, m.from), h('i', null, when(m.date))),
+          h('div', { class: 'top' }, h('b', null, m.from), m.clip && h('u', { class: 'clip', title: 'Has files attached' }, 'file'), h('i', null, when(m.date))),
           h('div', { class: 'sub' }, m.subject),
           cur === 'all' && accts.length > 1 && h('div', { class: 'to' }, nameOf(m.acct)),
         );
         onMenu(row, () => [
           ['Open', () => read(m)],
           ['Reply', () => write({ from: m.acct, to: m.addr, subject: /^re:/i.test(m.subject) ? m.subject : 'Re: ' + m.subject })],
+          '-',
+          ['Archive', () => move(m, 'archive')],
+          ['Delete', () => move(m, 'trash')],
+          '-',
           ['Copy sender address', () => api.invoke('marks:edit', { do: 'copy', url: m.addr })],
         ]);
         return row;
@@ -1778,39 +1786,207 @@ function buildMail(root) {
     if (!pane.firstChild) pane.replaceChildren(h('p', { class: 'none' }, 'Pick a message, or write one.'));
   };
 
+  // Archive or delete: gone from the list at once, with a moment to take it back.
+  let undoT = 0;
+  const move = async (m, where) => {
+    const all = found || msgs;
+    const at = all.indexOf(m);
+    if (at < 0) return;
+    all.splice(at, 1);
+    if (open === m) {
+      open = null;
+      openDo = {};
+      pane.classList.remove('reading');
+      pane.replaceChildren(h('p', { class: 'none' }, where === 'trash' ? 'Deleted.' : 'Archived.'));
+    }
+    drawFlip();
+    drawList();
+    Sound.play('drop');
+    const r = (await mail({ do: 'move', acct: m.acct, uid: m.uid, box: m.box, where })) || { error: 'Could not move it.' };
+    if (r.error) {
+      all.splice(Math.min(at, all.length), 0, m);
+      drawFlip();
+      drawList();
+      return (status.textContent = r.error);
+    }
+    const undo = h('a', { onclick: async () => {
+      clearTimeout(undoT);
+      status.textContent = 'Putting it back.';
+      const back = r.uid ? await mail({ do: 'move', acct: m.acct, uid: r.uid, box: r.box, to: r.from }) : null;
+      if (!back || !back.ok) return (status.textContent = 'Could not put it back. It is in ' + r.box + '.');
+      if (back.uid) m.uid = back.uid;
+      all.splice(Math.min(at, all.length), 0, m);
+      drawFlip();
+      drawList();
+      status.textContent = 'Back where it was.';
+    } }, 'Undo');
+    status.replaceChildren(where === 'trash' ? 'Deleted. ' : 'Archived. ', undo);
+    clearTimeout(undoT);
+    undoT = setTimeout(() => status.contains(undo) && (status.textContent = ''), 9000);
+  };
+
+  // The files on a message. Pictures are shown (click one to see it large), sound and video play right here,
+  // PDFs and text open in a tab beside Mail, and anything saves to Downloads in one click.
+  const fileStrip = (m, r, note) => {
+    const ask = (f, how) => mail({ do: 'file', acct: m.acct, uid: m.uid, box: m.box, i: f.i, how });
+    const save = async (f) => {
+      note.textContent = 'Saving.';
+      const x = (await ask(f, 'save')) || { error: 'Could not save it.' };
+      if (x.error) return (note.textContent = x.error);
+      note.replaceChildren('Saved to Downloads as ' + x.name + '. ', h('a', { onclick: () => mail({ do: 'reveal', path: x.saved }) }, 'Show it'));
+      Sound.play('saved');
+    };
+    const openIt = async (f) => {
+      const x = await ask(f, 'open');
+      if (x && x.error) note.textContent = x.error;
+    };
+    const play = async (f, tile, btn) => {
+      btn.disabled = true;
+      btn.textContent = 'Loading';
+      const x = (await ask(f, 'data')) || { error: 'Could not load it.' };
+      if (x.error) {
+        btn.disabled = false;
+        btn.textContent = 'Play';
+        return (note.textContent = x.error);
+      }
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0))], { type: f.type }));
+      const el = document.createElement(f.kind);
+      el.controls = true;
+      el.autoplay = true;
+      el.src = url;
+      tile.classList.add('playing');
+      tile.prepend(el);
+      btn.remove();
+    };
+    const tiles = r.files.map((f) => {
+      const tile = h('div', { class: 'mf ' + f.kind });
+      const btns = h('div', { class: 'mfb' });
+      if (f.kind === 'image' && f.src) {
+        const img = h('img', { src: f.src, alt: f.name, title: 'Click to see it large' });
+        img.onclick = () => tile.classList.toggle('big');
+        tile.append(img);
+      }
+      if (f.kind === 'audio' || f.kind === 'video') {
+        const b = h('button', { class: 'opt' }, 'Play');
+        b.onclick = () => play(f, tile, b);
+        btns.append(b);
+      }
+      if (f.kind === 'pdf' || f.kind === 'text' || f.kind === 'image') btns.append(h('button', { class: 'opt', title: 'Open in a tab beside Mail', onclick: () => openIt(f) }, 'Open'));
+      btns.append(h('button', { class: 'opt', title: 'Save to Downloads', onclick: () => save(f) }, 'Save'));
+      tile.append(h('div', { class: 'mfn' }, h('b', { title: f.name }, f.name), h('i', null, size(f.size))), btns);
+      return tile;
+    });
+    if (r.files.length > 1) tiles.push(h('button', { class: 'opt', onclick: async () => {
+      for (const f of r.files) await save(f);
+      note.textContent = 'Saved ' + r.files.length + ' files to Downloads.';
+    } }, 'Save all'));
+    return h('div', { class: 'mfiles' }, ...tiles);
+  };
+
+  let openDo = {}; // what R, A and F do for the message that is open
   const read = async (m) => {
     open = m;
+    openDo = {};
     m.seen = true;
     drawFlip();
     drawList();
+    pane.classList.remove('reading');
     pane.replaceChildren(h('h2', null, m.subject), h('p', { class: 'meta' }, 'Opening.'));
-    const r = (await mail({ do: 'read', acct: m.acct, uid: m.uid })) || { error: 'Could not open it.' };
+    const r = (await mail({ do: 'read', acct: m.acct, uid: m.uid, box: m.box })) || { error: 'Could not open it.' };
     if (open !== m) return;
     if (r.error) return pane.replaceChildren(h('h2', null, m.subject), h('p', { class: 'meta' }, r.error));
+    const re = /^re:/i.test(r.subject) ? r.subject : 'Re: ' + r.subject;
+    openDo = {
+      r: () => write({ from: m.acct, to: r.replyTo, subject: re, inReplyTo: r.id, quote: r }),
+      a: () => write({ title: 'Reply to all', from: m.acct, to: r.replyTo, cc: r.others.join(', '), subject: re, inReplyTo: r.id, quote: r }),
+      f: () => write({ title: 'Forward', from: m.acct, subject: /^fwd?:/i.test(r.subject) ? r.subject : 'Fwd: ' + r.subject, quote: r, fwd: { acct: m.acct, uid: m.uid, box: m.box }, fwdFiles: r.files }),
+    };
+    const note = h('span', { class: 'meta' });
+    const acts = h('div', { class: 'acts' },
+      h('button', { class: 'opt', title: 'Reply (R)', onclick: openDo.r }, 'Reply'),
+      r.others.length > 0 && h('button', { class: 'opt', title: 'Reply to everyone on it (A)', onclick: openDo.a }, 'Reply all'),
+      h('button', { class: 'opt', title: 'Forward, with its files (F)', onclick: openDo.f }, 'Forward'),
+      h('button', { class: 'opt', title: 'Archive: out of the inbox, kept (E)', onclick: () => move(m, 'archive') }, 'Archive'),
+      h('button', { class: 'opt', title: 'Delete (Delete)', onclick: () => move(m, 'trash') }, 'Delete'),
+    );
+    let body;
+    if (r.page) {
+      // The message as its sender made it, in a frame of its own with scripts off.
+      body = h('iframe', { class: 'mframe', sandbox: 'allow-popups allow-popups-to-escape-sandbox', src: 'kani-mail://m/' + r.page, title: 'The message' });
+      if (r.remote) {
+        const pics = h('button', { class: 'opt', title: 'Pictures kept on the sender\'s server are held back: loading them can tell the sender you opened this' }, 'Show pictures');
+        pics.onclick = () => ((body.src = 'kani-mail://m/' + r.page + '?img=1'), pics.remove());
+        acts.append(pics);
+      }
+    } else body = h('div', { class: 'body' }, r.text || 'This message has no text.');
+    acts.append(note);
+    pane.classList.toggle('reading', !!r.page);
     pane.replaceChildren(
-      h('h2', null, r.subject),
-      h('p', { class: 'meta' }, `${r.from}, ${new Date(r.date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. To ${nameOf(m.acct)}.`),
-      h('div', { class: 'acts' }, h('button', { class: 'opt', onclick: () => write({ from: m.acct, to: r.replyTo, subject: /^re:/i.test(r.subject) ? r.subject : 'Re: ' + r.subject, inReplyTo: r.id, quote: r }) }, 'Reply')),
-      r.files.length > 0 && h('p', { class: 'meta' }, 'Attached, not shown yet: ' + r.files.join(', ')),
-      h('div', { class: 'body' }, r.text || 'This message has no text.'),
+      ...[
+        h('h2', null, r.subject),
+        h('p', { class: 'meta' }, `${r.from}, ${new Date(r.date).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}. To ${nameOf(m.acct)}.`),
+        acts,
+        r.files.length > 0 && fileStrip(m, r, note),
+        body,
+      ].filter(Boolean),
     );
     pane.scrollTop = 0;
   };
+
+  // Searching: Enter looks through every account; Esc or an empty box goes back to the inbox.
+  const find = h('input', { class: 'msearch', placeholder: 'Search all mail, then Enter', spellcheck: 'false' });
+  find.addEventListener('keydown', async (e) => {
+    if (e.key === 'Escape' || (e.key === 'Enter' && !find.value.trim())) {
+      find.value = '';
+      found = null;
+      status.textContent = '';
+      drawFlip();
+      return drawList();
+    }
+    if (e.key !== 'Enter') return;
+    status.textContent = 'Searching.';
+    const r = (await mail({ do: 'search', q: find.value })) || { messages: [], errors: ['Could not search.'] };
+    found = r.messages;
+    status.textContent = r.errors.length ? r.errors.join(' ') : found.length + (found.length === 1 ? ' message found.' : ' messages found.') + ' Esc for the inbox.';
+    drawFlip();
+    drawList();
+  });
+  // Keys, as in Gmail: J and K step through the list, E archives, Delete deletes, R A F reply, reply all and
+  // forward, C writes, / searches. Only while Mail is on screen and you are not typing.
+  document.addEventListener('keydown', (e) => {
+    if (!root.isConnected || root.offsetParent === null || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return;
+    const L = shownList();
+    const at = L.indexOf(open);
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k === 'j' || k === 'k') {
+      const n = L[at < 0 ? 0 : at + (k === 'j' ? 1 : -1)];
+      if (n) read(n);
+    } else if (k === 'e' && open) move(open, 'archive');
+    else if ((k === '#' || k === 'Delete') && open) move(open, 'trash');
+    else if (k === 'c') write();
+    else if (k === '/') find.focus();
+    else if (open && openDo[k]) openDo[k]();
+    else return;
+    e.preventDefault();
+  });
 
   // Writing: one sheet, and you pick which account it leaves from. The message is rich text (bold, lists,
   // links, quotes), with Cc, Bcc and attachments. Ctrl+Enter sends.
   const write = (d = {}) => {
     if (!accts.length) return addForm();
     open = null;
+    openDo = {};
+    pane.classList.remove('reading');
     drawList();
     let from = d.from || (cur !== 'all' ? cur : accts[0].id);
     const seg = h('div', { class: 'seg' });
     const drawSeg = () => seg.replaceChildren(...accts.map((a) => h('button', { class: 'opt' + (a.id === from ? ' sel' : ''), onclick: () => ((from = a.id), drawSeg()) }, show(a))));
     drawSeg();
     const to = field('To', { value: d.to || '' });
-    const cc = field('Cc', {});
+    const cc = field('Cc', { value: d.cc || '' });
     const bcc = field('Bcc', {});
-    cc.hidden = bcc.hidden = true;
+    cc.hidden = bcc.hidden = !d.cc;
     const ccBtn = h('a', { class: 'more', onclick: () => ((cc.hidden = bcc.hidden = false), ccBtn.remove(), $('input', cc).focus()) }, 'Cc and Bcc');
     const subject = field('Subject', { value: d.subject || '' });
 
@@ -1957,6 +2133,7 @@ function buildMail(root) {
           text: ed.innerText,
           files: parts,
           inReplyTo: d.inReplyTo,
+          fwd: d.fwd,
         })) || { error: 'Could not send.' };
       go.disabled = false;
       if (r.error) return (Sound.play('nope'), (note.textContent = r.error));
@@ -1969,20 +2146,22 @@ function buildMail(root) {
       else if (e.ctrlKey && (e.key === 'k' || e.key === 'K') && e.target === ed) (e.preventDefault(), btns.find(([c]) => c === 'link')[1].click());
     };
     pane.replaceChildren(
-      h('h2', null, d.to ? 'Reply' : 'New message'),
+      h('h2', null, d.title || (d.to ? 'Reply' : 'New message')),
       h('label', { class: 'field' }, h('span', null, 'From'), seg),
       to,
-      ccBtn,
+      ...(d.cc ? [] : [ccBtn]),
       cc,
       bcc,
       subject,
       h('label', { class: 'field' }, h('span', null, 'Message'), bar, ed),
       chips,
+      ...(d.fwd && d.fwdFiles && d.fwdFiles.length ? [h('p', { class: 'meta' }, 'Goes with its ' + (d.fwdFiles.length === 1 ? 'file' : d.fwdFiles.length + ' files') + ': ' + d.fwdFiles.map((f) => f.name).join(', ') + '.')] : []),
       h('div', { class: 'acts' }, go, attach, picker, note),
       h('p', { class: 'meta' }, 'Ctrl+Enter sends. Drop files on the message to attach them.'),
     );
     pane.addEventListener('keydown', keys);
     setTimeout(() => (d.to ? ed : $('input', to)).focus(), 30);
+    if (d.to) setTimeout(() => window.getSelection().collapse(ed, 0), 40);
   };
 
   const addForm = () => {
@@ -2043,7 +2222,7 @@ function buildMail(root) {
 
   root.replaceChildren(
     h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', title: 'Fetch new mail', onclick: () => load() }, 'Refresh'), h('button', { class: 'opt sel', title: 'New message', onclick: () => write() }, 'Compose')),
-    h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, list), pane),
+    h('div', { class: 'mailbox' }, h('div', { class: 'left' }, flip, find, list), pane),
   );
   load();
 }
