@@ -411,7 +411,9 @@ function renderTabs(anim) {
     }
     // The tab you're on says where you are; the others keep their titles.
     const at = t.id === S.activeId ? addr(t.url) : null;
-    if (at) $('.name', el).replaceChildren(at[0], h('span', { class: 'rest' }, at[1]));
+    if (el.dataset.editing) {
+      // its name is being typed
+    } else if (at) $('.name', el).replaceChildren(at[0], h('span', { class: 'rest' }, at[1]));
     else $('.name', el).textContent = t.title;
     $('.host', el).textContent = at ? '' : host;
     el.title = at ? t.title + '\n' + (/^file:/.test(t.url) ? winPath(t.url) : t.url) : t.title;
@@ -1856,6 +1858,17 @@ api.on('cmd', (name, a) => {
     about: () => openSheet('about'),
     mail: () => openMail(),
     shield: () => openSheet('shield'),
+    // Rename a bookmark right where you are: the tab's name turns into a text field.
+    markrename: async () => {
+      if (!a || !a.url) return;
+      const el = (tabEls.get(a.id) && !tabEls.get(a.id).classList.contains('tiny') && tabEls.get(a.id)) || tabEls.get(S.activeId);
+      if (!el) return;
+      el.dataset.editing = '1';
+      const v = await editText($('.name', el), a.title || '');
+      delete el.dataset.editing;
+      if (v) await api.invoke('marks:retitle', { url: a.url, title: v });
+      renderTabs();
+    },
     markmenu: () => {
       const el = tabEls.get(S.activeId);
       const r = el ? el.getBoundingClientRect() : null;

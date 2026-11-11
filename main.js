@@ -306,6 +306,13 @@ function markItems(t, said) {
   if (here) {
     return [
       { label: (said ? 'Saved in ' : 'Bookmarked in ') + name(here), head: true },
+      { label: 'Rename', click: () => {
+        let title = '';
+        const walk = (list) => list.forEach((n) => (n.children ? walk(n.children) : n.url === t.url && !title && (title = n.title)));
+        walk(marks);
+        const id = [...tabs].find(([, x]) => x === t);
+        cmd('markrename', { id: id ? id[0] : activeId, url: t.url, title: title || t.title });
+      } },
       places('Move to'),
       { label: 'Remove bookmark', click: () => toggleMark(t) },
     ];
@@ -1109,6 +1116,16 @@ function createWindow() {
     push();
   });
   on('marks:toggle', () => markKey());
+  // A new name for the bookmark of one address, wherever it is kept.
+  handle('marks:retitle', ({ url, title } = {}) => {
+    title = String(title || '').trim().slice(0, 200);
+    if (!title || !markSet.has(url)) return false;
+    const walk = (list) => list.forEach((n) => (n.children ? walk(n.children) : n.url === url && (n.title = title)));
+    walk(marks);
+    saveMarks();
+    push();
+    return true;
+  });
   // The UI says where the tab you're on sits, so the bookmark menu can open under it.
   on('marks:menu', (at) => {
     const t = tabs.get(activeId);
