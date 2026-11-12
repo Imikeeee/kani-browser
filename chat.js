@@ -88,9 +88,11 @@ function read(j) {
   }
 }
 
-function send(text) {
+// pics: [{ type: 'image/png', data: base64 }], sent as pictures Claude sees
+function send(text, pics) {
   if (!proc) start();
-  proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n');
+  const content = [...(pics || []).map((p) => ({ type: 'image', source: { type: 'base64', media_type: p.type, data: p.data } })), { type: 'text', text }];
+  proc.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
 }
 
 function stop() {

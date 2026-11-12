@@ -44,6 +44,7 @@ const ICONS = {
   shield: '<path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.2 5.2 6.4 3-1.2 5.2-3.4 5.2-6.4v-4z"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
+  clip: '<path d="M13 7.5 8 12.5a3 3 0 0 1-4.3-4.3l5.6-5.6a2 2 0 0 1 2.9 2.9L6.8 10.9a1 1 0 0 1-1.5-1.5l4.7-4.7"/>',
   emoji: '<circle cx="8" cy="8" r="5.5"/><path d="M5.7 9.3a2.7 2.7 0 0 0 4.6 0M6.2 6.5v.4M9.8 6.5v.4"/>',
   about: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.4v3.4M8 5.1v.3"/>',
   min: '<path d="M3 8h10"/>',
@@ -2978,14 +2979,51 @@ function mdNodes(text) {
   const fresh = h('button', { class: 'opt', title: 'Start a new conversation' }, 'New');
   const ask = async (text) => {
     text = text.trim();
-    if (!text || (talking && !where.project)) return;
+    if ((!text && !files.length) || (talking && !where.project)) return;
+    const going = files;
+    files = [];
+    drawTray();
+    let paths = [];
+    if (going.length) {
+      const saved = (await api.invoke('chat:files', await Promise.all(going.map(async (f) => ({ name: f.name, buf: await f.file.arrayBuffer() }))))) || [];
+      paths = saved.map((s) => s.path);
+      text = (text || 'See the attached.') + '\n\n' + saved.map((s, i) => '[Attached ' + kindOf(going[i]) + ' "' + s.name + '" is saved at: ' + s.path + ']').join('\n');
+    }
     // which account, model and effort it goes to; an existing T3 chat keeps its own, which shows once T3 has it
-    talk.push({ who: 'me', text, notes: [], by: where.thread ? null : now && { ...now } });
+    talk.push({ who: 'me', text, files: going, notes: [], by: where.thread ? null : now && { ...now } });
+  // Photos, videos and other files waiting to go with the next message: dropped on the panel, pasted, or picked.
+  let files = [];
+  const tray = h('div', { class: 'tray', hidden: '' });
+  const thumbOf = (f) => (f.type.startsWith('image/') ? h('img', { src: f.url, alt: '' }) : f.type.startsWith('video/') ? h('video', { src: f.url, muted: '', preload: 'metadata' }) : h('span', { class: 'ext' }, (f.name.split('.').pop() || 'file').slice(0, 4)));
+  const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+  const drawTray = () => {
+    tray.hidden = !files.length;
+    tray.replaceChildren(...files.map((f) => h('div', { class: 'chip', title: f.name + ', ' + size(f.file.size) }, thumbOf(f), h('button', { title: 'Take it off', onclick: () => ((files = files.filter((x) => x !== f)), URL.revokeObjectURL(f.url), drawTray()) }, ico('close')))));
+  };
+  const addFiles = (list) => {
+    for (const file of [...list].slice(0, 10 - files.length)) files.push({ file, name: file.name || 'pasted.png', type: file.type || '', url: URL.createObjectURL(file) });
+    drawTray();
+    box.focus();
+  };
+  const pickFile = h('input', { type: 'file', multiple: '', hidden: '' });
+  pickFile.onchange = () => (addFiles(pickFile.files), (pickFile.value = ''));
+  const clip = h('button', { class: 'clip', title: 'Add photos, videos or files (or drop them here, or paste)', onclick: () => pickFile.click() }, ico('clip'));
+  root.ondragover = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files') && (e.preventDefault(), root.classList.add('drop'));
+  root.ondragleave = (e) => !root.contains(e.relatedTarget) && root.classList.remove('drop');
+  root.ondrop = (e) => {
+    root.classList.remove('drop');
+    if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    addFiles(e.dataTransfer.files);
+  };
+  // The "[Attached … is saved at: …]" lines are for Claude; you see the pictures, or just the file's name.
+  const cleanSent = (m) => m.text.replace(/\n*\[Attached (image|video|file) "([^"]*)" is saved at: [^\]]*\]/g, (x, kind, name) => (m.files && m.files.length ? '' : '\n*' + kind + ': ' + name + '*')).trim();
+  const kindOf = (f) => (f && f.type.startsWith('image/') ? 'image' : f && f.type.startsWith('video/') ? 'video' : 'file');
     talking = true;
     box.value = '';
     fit();
     talkDraw();
-    if (!where.project) return api.send('chat:send', text);
+    if (!where.project) return api.send('chat:send', { text, files: paths });
     let r;
     if (where.thread) r = await api.invoke('t3', { do: 'send', thread: where.thread, text });
     else {
@@ -3014,6 +3052,10 @@ function mdNodes(text) {
   });
   fresh.onclick = () => {
     if (where.project) return choose(where.project, '');
+  box.addEventListener('paste', (e) => {
+    const got = e.clipboardData && e.clipboardData.files;
+    if (got && got.length) (e.preventDefault(), addFiles(got));
+  });
     talk.length = 0;
     talkFill = { used: 0, room: 0 };
     talking = false;
@@ -3032,7 +3074,8 @@ function mdNodes(text) {
           { class: 'say ' + m.who },
           m.who === 'claude' && m.notes.length ? h('p', { class: 'note' }, m.notes.join(', ') + (talking && i === talk.length - 1 && !m.text ? '…' : '')) : '',
           h('p', { class: 'name' }, m.who === 'me' ? 'You' : 'Claude'),
-          m.text ? h('div', { class: 'md' }, ...mdNodes(m.text)) : talking && i === talk.length - 1 && !m.notes.length ? h('p', { class: 'note' }, 'Thinking…') : '',
+          m.files && m.files.length ? h('div', { class: 'tray' }, ...m.files.map((f) => h('div', { class: 'chip', title: f.name }, thumbOf(f)))) : '',
+          m.text ? h('div', { class: 'md' }, ...mdNodes(m.who === 'me' ? cleanSent(m) : m.text)) : talking && i === talk.length - 1 && !m.notes.length ? h('p', { class: 'note' }, 'Thinking…') : '',
           m.who === 'me' && m.by ? sentBy(m.by) : '',
           m.error ? h('p', { class: 'note' }, m.error) : '',
         ),
@@ -3166,7 +3209,7 @@ function mdNodes(text) {
     talkDraw();
     loadLeft();
   });
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, placeBtn, openT3, placeList), log, h('div', { class: 'ask' }, picker, box, h('div', { class: 'under' }, pickBtn, fill)));
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, placeBtn, openT3, placeList), log, h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill)));
   talkDraw();
   if (where.thread) showT3();
   log.scrollTop = log.scrollHeight;

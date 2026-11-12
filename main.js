@@ -2323,11 +2323,38 @@ function setupIpc() {
     win.webContents.startDrag({ file: d.path, icon: dragIcon(d.path) });
   });
   // The Claude panel (chat.js): what Sean writes goes to Claude, what Claude says goes back to the window he wrote in.
-  on('chat:send', (text) => {
-    if (typeof text !== 'string' || !text.trim()) return;
+  on('chat:send', (m) => {
+    // a string, or { text, files: [paths chat:files gave] }: pictures among them go to Claude as pictures
+    const text = typeof m === 'string' ? m : m && typeof m.text === 'string' ? m.text : '';
+    if (!text.trim()) return;
     chatWin = here;
     if (SHOT) return shotChat(text);
-    chat.send(text.slice(0, 20000));
+    const pics = [];
+    const kinds = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+    for (const p of (m && Array.isArray(m.files) ? m.files : []).slice(0, 10)) {
+      const type = kinds[path.extname(String(p)).toLowerCase()];
+      try {
+        if (type && path.dirname(path.resolve(String(p))) === file('claude-files') && fs.statSync(p).size < 5e6) pics.push({ type, data: fs.readFileSync(p).toString('base64') });
+      } catch {}
+    }
+    chat.send(text.slice(0, 20000), pics);
+  });
+  // Files dropped or pasted into the Claude panel: kept in the profile folder, and the message names where they are.
+  handle('chat:files', async (list) => {
+    const dir = file('claude-files');
+    fs.mkdirSync(dir, { recursive: true });
+    const out = [];
+    for (const f of (Array.isArray(list) ? list : []).slice(0, 10)) {
+      try {
+        const buf = Buffer.from(f.buf);
+        if (!buf.length || buf.length > 300e6) continue;
+        const name = String(f.name || 'file').replace(/[^\w.\- ]/g, '_').slice(-80) || 'file';
+        const to = path.join(dir, Date.now().toString(36) + '-' + out.length + '-' + name);
+        await fs.promises.writeFile(to, buf);
+        out.push({ name: String(f.name || name), path: to });
+      } catch {}
+    }
+    return out;
   });
   on('chat:new', () => chat.fresh());
   on('chat:set', (p) => {
