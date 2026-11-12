@@ -632,7 +632,7 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 #pad .phead h2 { margin: 0; color: var(--b); }
 #pad .opt.q { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; font-weight: 700; }
 #pad .opt.sel { background: var(--c); color: var(--a); }
-#pad .pgrid { display: grid; grid-template-columns: 18px repeat(var(--steps), 1fr); gap: 3px; touch-action: none; max-width: calc(18px + var(--steps) * 27px); }
+#pad .pgrid { display: grid; grid-template-columns: 18px repeat(var(--steps), minmax(0, 1fr)); gap: 3px; touch-action: none; max-width: calc(18px + var(--steps) * 27px); }
 #pad .pgrid .lab { display: grid; place-items: center; color: var(--ic); cursor: default; }
 #pad .pgrid .lab svg { width: 14px; height: 14px; }
 #pad .pgrid i { aspect-ratio: 1; border-radius: 4px; background: color-mix(in oklch, var(--ic) 12%, var(--a2)); transition: background .12s; cursor: pointer; }
@@ -690,7 +690,7 @@ html.tabout #tabs .tab.lift { opacity: .45; }
 
 /* a note moved up or down the scale: a short line inside its square, higher for higher */
 #pad .pgrid i { position: relative; }
-#pad .pgrid i.on.bent::after { content: ''; position: absolute; left: 22%; right: 22%; height: 2px; border-radius: 1px; background: color-mix(in oklch, var(--ic) 30%, black); top: calc(50% - 1px - var(--o) * 4.4%); }
+#pad .pgrid i.on.bent::after { content: ''; position: absolute; left: 22%; right: 22%; height: 2px; border-radius: 1px; background: color-mix(in oklch, var(--ic) 30%, black); top: calc(50% - 1px - var(--o) * 3%); }
 
 /* a word from Kani, in the strip */
 #say { position: fixed; z-index: 30; top: 6px; left: 50%; translate: -50% 0; padding: 6px 14px; border-radius: 8px; background: var(--b); color: var(--a); font-size: 13px; pointer-events: none; }

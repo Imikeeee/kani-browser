@@ -5,6 +5,8 @@ const Sound = (() => {
   let out = null;
   let room = null; // a soft reverb the instruments can send to
   let level = 0.6;
+  let lag = 0; // seconds from now at which the sound being made starts: the loop pad plays a little ahead, on time
+  let held = null; // the bass note that is sounding
   const ready = () => {
     if (!level) return false;
     if (!ctx) {
@@ -25,7 +27,7 @@ const Sound = (() => {
       room = ctx.createConvolver();
       room.buffer = ir;
       const back = ctx.createGain();
-      back.gain.value = 0.55;
+      back.gain.value = 0.42;
       room.connect(back).connect(out);
     }
     if (ctx.state === 'suspended') ctx.resume();
@@ -48,13 +50,13 @@ const Sound = (() => {
       end.connect(w).connect(room);
     }
   };
-  const note = (f, dur, { to, type = 'triangle', gain = 0.5, at = 0, lp, lpTo, pan = 0, wet = 0, attack = 0.006 } = {}) => {
-    const t = ctx.currentTime + at;
+  const note = (f, dur, { to, glide, type = 'triangle', gain = 0.5, at = 0, lp, lpTo, pan = 0, wet = 0, attack = 0.006 } = {}) => {
+    const t = ctx.currentTime + lag + at;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = type;
     o.frequency.setValueAtTime(f, t);
-    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + (glide || dur));
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(gain, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -69,10 +71,11 @@ const Sound = (() => {
     route(g, pan, wet);
     o.start(t);
     o.stop(t + dur + 0.02);
+    return g;
   };
   // A bell: one sine wobbled by another at a non-whole ratio; the wobble dies faster than the note.
   const fm = (f, dur, { ratio = 3.5, depth = 2, gain = 0.3, pan = 0, wet = 0 } = {}) => {
-    const t = ctx.currentTime;
+    const t = ctx.currentTime + lag;
     const c = ctx.createOscillator();
     const m = ctx.createOscillator();
     const mg = ctx.createGain();
@@ -94,7 +97,7 @@ const Sound = (() => {
   };
   // A burst of noise through a filter: knocks, ticks and the whoosh of sent mail.
   const noise = (dur, { f = 800, to, q = 2, gain = 0.5, at = 0, kind = 'bandpass', pan = 0, wet = 0 } = {}) => {
-    const t = ctx.currentTime + at;
+    const t = ctx.currentTime + lag + at;
     const n = Math.ceil(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, n, ctx.sampleRate);
     const d = buf.getChannelData(0);
@@ -153,24 +156,34 @@ const Sound = (() => {
     // The loop pad on home: five notes of the scale (row 0 is the highest) and a knock on the bottom row.
     pad: (row) => (row >= 5 ? (noise(0.05, { f: 420, q: 4, gain: 0.7 }), note(120, 0.1, { type: 'sine', to: 70, gain: 0.6 })) : (note(pitch(4 - row) , 0.3, { gain: 0.32 }), note(pitch(4 - row) * 2, 0.18, { type: 'sine', gain: 0.08 }))),
     // Loop pad instruments. f is the note's pitch; the drums ignore it.
-    bell: (f) => (fm(f, 1.4, { ratio: 3.51, depth: 1.6, gain: 0.22, pan: 0.3, wet: 0.45 }), note(f * 2, 0.5, { type: 'sine', gain: 0.04, pan: 0.3, wet: 0.3 })),
-    keys: (f) => (note(f, 0.7, { gain: 0.2, lp: 3200, lpTo: f * 2, wet: 0.25, pan: -0.1 }), note(f * 1.005, 0.7, { gain: 0.13, lp: 2600, lpTo: f * 2, wet: 0.25, pan: 0.1 }), note(f * 2, 0.2, { type: 'sine', gain: 0.04, wet: 0.2 })),
-    pluck: (f) => (note(f, 0.45, { type: 'sawtooth', gain: 0.17, lp: 4200, lpTo: f * 1.1, pan: -0.35, wet: 0.3 }), note(f * 0.998, 0.45, { type: 'square', gain: 0.05, lp: 2400, lpTo: f, pan: -0.35, wet: 0.2 })),
-    bass: (f) => (note(f, 0.45, { type: 'sine', gain: 0.55 }), note(f * 2, 0.3, { type: 'sine', gain: 0.16 }), note(f, 0.3, { type: 'square', gain: 0.06, lp: 900, lpTo: 140 })),
-    clap: () => [0, 0.011, 0.022].forEach((at) => noise(0.02, { f: 1400, q: 1.4, gain: 0.45, at, wet: 0.35 })) || noise(0.16, { f: 1300, q: 1.2, gain: 0.32, at: 0.033, wet: 0.4 }),
-    hat: () => noise(0.05, { f: 7500, q: 0.7, gain: 0.26, kind: 'highpass', pan: 0.25 }),
-    kick: () => (note(150, 0.32, { type: 'sine', to: 42, gain: 0.95 }), noise(0.012, { f: 2000, q: 1, gain: 0.28 })),
+    bell: (f) => (fm(f, 1.1, { ratio: 3.51, depth: 1.4, gain: 0.2, pan: 0.3, wet: 0.35 }), note(f * 2, 0.4, { type: 'sine', gain: 0.035, pan: 0.3, wet: 0.25 })),
+    // an electric piano: each sine bent by another at its own pitch, bright when struck and mellow as it rings
+    keys: (f) => (fm(f, 1.3, { ratio: 1, depth: 0.75, gain: 0.15, pan: -0.15, wet: 0.2 }), fm(f * 1.004, 1, { ratio: 1, depth: 0.35, gain: 0.07, pan: 0.2, wet: 0.2 }), fm(f, 0.1, { ratio: 14, depth: 0.3, gain: 0.025 })),
+    pluck: (f) => (note(f, 0.34, { type: 'sawtooth', gain: 0.13, lp: 3800, lpTo: f * 1.1, pan: -0.35, wet: 0.28 }), note(f * 0.998, 0.34, { type: 'square', gain: 0.04, lp: 2200, lpTo: f, pan: -0.35, wet: 0.2 })),
+    // the bass plays one note at a time: a new one cuts the last off, so low notes never pile up into mud
+    bass: (f) => {
+      const t = ctx.currentTime + lag;
+      if (held) for (const g of held) (g.gain.cancelAndHoldAtTime(t), g.gain.setTargetAtTime(0.0001, t, 0.012));
+      held = [note(f, 0.7, { type: 'sine', gain: 0.46 }), note(f, 0.5, { type: 'sawtooth', gain: 0.2, lp: 900, lpTo: 170 }), note(f * 2, 0.3, { type: 'triangle', gain: 0.09, lp: 1400, lpTo: 300 })];
+    },
+    clap: () => [0, 0.011, 0.022].forEach((at) => noise(0.02, { f: 1400, q: 1.4, gain: 0.42, at, wet: 0.3 })) || noise(0.16, { f: 1300, q: 1.2, gain: 0.3, at: 0.033, wet: 0.35 }),
+    hat: () => noise(0.045, { f: 7500, q: 0.7, gain: 0.17 + Math.random() * 0.08, kind: 'highpass', pan: 0.25 }),
+    // the pitch drops fast at the start, which is the thump, then the low note rings out
+    kick: () => (note(165, 0.34, { type: 'sine', to: 46, glide: 0.08, gain: 0.95 }), noise(0.012, { f: 2000, q: 1, gain: 0.25 })),
     nope: () => (note(196, 0.09, { type: 'square', gain: 0.15 }), note(165, 0.14, { type: 'square', gain: 0.15, at: 0.1 })),
   };
   return {
     setLevel: (v) => (level = Math.max(0, Math.min(100, v ?? 60)) / 100),
     // Test hook: plays one without swallowing errors.
-    raw: (name, arg) => (ready(), S[name](arg), ctx.state),
+    raw: (name, arg) => (ready(), (lag = 0), S[name](arg), ctx.state),
     names: () => Object.keys(S),
-    play: (name, arg) => {
+    // late: seconds from now (the loop pad gives each step its exact time, so a slow timer does not shake the beat)
+    play: (name, arg, late = 0) => {
       try {
+        lag = late > 0 ? late : 0;
         if (S[name] && ready()) S[name](arg);
       } catch {}
+      lag = 0;
     },
   };
 })();

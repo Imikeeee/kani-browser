@@ -3882,17 +3882,19 @@ document.addEventListener('input', (e) => {
 // A little step sequencer in home's left margin. Each row is one instrument note, each column one step; the
 // playhead runs left to right and loops. What you make is kept as you go; Keep puts it on the shelf under the
 // pad, and a kept loop can play when Kani starts.
-// Every note comes from one five-note scale (the mood) in one key, so whatever meets sounds right together.
+// Every note comes from one seven-note scale (the mood) in one key. The rows are the notes of its home chord, so
+// whatever you place by hand sounds right together; a square can be moved to any other note of the scale.
 const MOODS = [
-  { name: 'Sunny', s: [0, 2, 4, 7, 9] },
-  { name: 'Night', s: [0, 3, 5, 7, 10] },
-  { name: 'Dream', s: [0, 4, 6, 7, 11] },
-  { name: 'Far', s: [0, 2, 3, 7, 8] },
-  { name: 'Lofi', s: [0, 2, 3, 7, 10] },
+  { name: 'Sunny', s: [0, 2, 4, 5, 7, 9, 11] },
+  { name: 'Night', s: [0, 2, 3, 5, 7, 8, 10] },
+  { name: 'Dream', s: [0, 2, 4, 6, 7, 9, 11] },
+  { name: 'Far', s: [0, 2, 3, 5, 7, 8, 11] },
+  { name: 'Lofi', s: [0, 2, 3, 5, 7, 9, 10] },
+  { name: 'Warm', s: [0, 2, 4, 5, 7, 9, 10] },
 ];
 const INSTS = {
   bell: { name: 'Bell', say: 'high and ringing', col: '#ffd166', icon: 'M4 11h8l-1.2-2V6.5a2.8 2.8 0 0 0-5.6 0V9L4 11zM6.8 13.2h2.4' },
-  keys: { name: 'Keys', say: 'soft piano', col: '#f49ac1', icon: 'M2.5 3.5h11v9h-11zM6 3.5v5.5M10 3.5v5.5' },
+  keys: { name: 'Keys', say: 'electric piano', col: '#f49ac1', icon: 'M2.5 3.5h11v9h-11zM6 3.5v5.5M10 3.5v5.5' },
   pluck: { name: 'Pluck', say: 'a plucked string', col: '#6fd6e8', icon: 'M2 8c2-4 4 4 6 0s4 4 6 0' },
   bass: { name: 'Bass', say: 'low and round', col: '#a596ff', icon: 'M2 8c2.4-6 3.6 6 6 0s3.6 6 6 0' },
   clap: { name: 'Clap', say: 'hands', col: '#ff9a5c', icon: 'M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.6 1.6M10.4 10.4 12 12M12 4l-1.6 1.6M5.6 10.4 4 12' },
@@ -3901,15 +3903,15 @@ const INSTS = {
 };
 // Top to bottom: high notes first, drums at the bottom. [instrument, octave, step of the scale]
 const PAD_ROWS = [
-  ['bell', 1, 7], ['bell', 1, 5],
-  ['keys', 1, 4], ['keys', 1, 2], ['keys', 1, 0],
-  ['pluck', 0, 4], ['pluck', 0, 2],
-  ['bass', -2, 2], ['bass', -2, 0],
+  ['bell', 1, 7], ['bell', 1, 4],
+  ['keys', 0, 4], ['keys', 0, 2], ['keys', 0, 0],
+  ['pluck', 0, 7], ['pluck', 0, 4],
+  ['bass', -2, 4], ['bass', -2, 0],
   ['clap'], ['hat'], ['kick'],
 ];
 const NR = PAD_ROWS.length;
 const DRUM = (r) => PAD_ROWS[r].length === 1;
-// A square holds 0 (empty), 1 (the row's own note) or 20 + n: moved n steps up or down the scale.
+// A square holds 0 (empty), 1 (the row's own note) or 20 + n: moved n steps up or down the scale (14 at most).
 const offOf = (v) => (v && v !== 1 ? v - 20 : 0);
 const cellOf = (off) => (off ? 20 + off : 1);
 const padKey = { mood: 0, root: 0 };
@@ -3917,10 +3919,33 @@ function rowHz(r, off = 0, key = padKey) {
   const [, oct, deg] = PAD_ROWS[r];
   const sc = (MOODS[key.mood] || MOODS[0]).s;
   const d = deg + off;
-  const i = ((d % 5) + 5) % 5;
-  return 196 * 2 ** ((key.root || 0) / 12 + oct + (sc[i] + 12 * Math.floor(d / 5)) / 12);
+  const i = ((d % 7) + 7) % 7;
+  return 196 * 2 ** ((key.root || 0) / 12 + oct + (sc[i] + 12 * Math.floor(d / 7)) / 12);
 }
-const playRow = (r, off = 0, key = padKey) => Sound.play(PAD_ROWS[r][0], DRUM(r) ? 0 : rowHz(r, off, key));
+// late: seconds from now, for notes the loop plays at their exact time
+const playRow = (r, off = 0, key = padKey, late = 0) => Sound.play(PAD_ROWS[r][0], DRUM(r) ? 0 : rowHz(r, off, key), late);
+// Loops made before the moods had seven notes used five-note scales and other rows. Every one of their notes is
+// in the new scale of the same mood, so each is moved to the square that plays the same pitch.
+const OLD_SCALES = [[0, 2, 4, 7, 9], [0, 3, 5, 7, 10], [0, 4, 6, 7, 11], [0, 2, 3, 7, 8], [0, 2, 3, 7, 10]];
+const OLD_ROWS = [[1, 7], [1, 5], [1, 4], [1, 2], [1, 0], [0, 4], [0, 2], [-2, 2], [-2, 0]];
+function padNew(k) {
+  if (!k || k.v === 2 || !Array.isArray(k.cells)) return k;
+  const n = k.cells.length / NR;
+  const old = OLD_SCALES[k.mood] || OLD_SCALES[0];
+  const sc = (MOODS[k.mood] || MOODS[0]).s;
+  const cells = k.cells.map((v, i) => {
+    const r = Math.floor(i / n);
+    if (!v || DRUM(r)) return v ? 1 : 0;
+    const d = OLD_ROWS[r][1] + offOf(v);
+    const semis = 12 * OLD_ROWS[r][0] + old[((d % 5) + 5) % 5] + 12 * Math.floor(d / 5);
+    const pc = ((semis % 12) + 12) % 12;
+    let off = Math.max(0, sc.indexOf(pc)) + 7 * ((semis - pc) / 12 - PAD_ROWS[r][1]) - PAD_ROWS[r][2];
+    while (off > 14) off -= 7;
+    while (off < -14) off += 7;
+    return cellOf(off);
+  });
+  return { ...k, cells, v: 2 };
+}
 const instSvg = (k) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 16 16');
@@ -3933,176 +3958,221 @@ const padState = () => {
   const p = S.settings.pad || {};
   const steps = p.steps === 8 ? 8 : 16;
   const ok = (k) => k && Array.isArray(k.cells) && k.cells.length === NR * (k.steps || 8);
+  const cells = Array.isArray(p.cells) && p.cells.length === NR * steps ? p.cells.slice() : new Array(NR * steps).fill(0);
   return {
     steps,
-    cells: Array.isArray(p.cells) && p.cells.length === NR * steps ? p.cells.slice() : new Array(NR * steps).fill(0),
-    bpm: p.bpm || 108,
+    cells: padNew({ cells, mood: p.mood, v: p.v }).cells,
+    bpm: Math.max(60, Math.min(170, p.bpm || 108)),
     mood: MOODS[p.mood] ? p.mood : 0,
     root: Number.isInteger(p.root) ? p.root : 0,
     swing: +p.swing || 0,
-    kept: Array.isArray(p.kept) ? p.kept.filter(ok) : [],
+    kept: Array.isArray(p.kept) ? p.kept.filter(ok).map(padNew) : [],
     start: p.start ?? -1,
   };
 };
+// A step is a sixteenth note: four to a beat, so the speed is in beats a minute.
+const stepMs = (bpm) => 15000 / bpm;
 // Plays one bar of a loop: the start-up loop, and a kept loop when it is clicked.
 function padPlayOnce(k) {
+  k = padNew(k);
   const n = k.steps || 8;
   const key = { mood: k.mood || 0, root: k.root || 0 };
-  const ms = 30000 / k.bpm;
+  const ms = stepMs(k.bpm);
   for (let step = 0; step < n; step++) {
-    const at = step * ms + (step % 2 ? (k.swing || 0) * ms : 0);
-    setTimeout(() => {
-      for (let r = 0; r < NR; r++) if (k.cells[r * n + step]) playRow(r, offOf(k.cells[r * n + step]), key);
-    }, at);
+    const at = (step * ms + (step % 2 ? (k.swing || 0) * ms : 0)) / 1000 + 0.05;
+    for (let r = 0; r < NR; r++) if (k.cells[r * n + step]) playRow(r, offOf(k.cells[r * n + step]), key, at);
   }
 }
 
-// Surprise: never the same shape twice. Each part (drums, bass, chords, plucks, tune) picks one of several ways
-// to play, or sits out; rhythms come from spreading hits evenly and then turning them, as well as from real
-// beat styles; a "wild" amount decides how far it strays. All of it stays in the scale, so it still sounds right.
-const GROOVES = [
-  { k: 'x...x...x...x...', c: '....x.......x...', h: '..x...x...x...x.', swing: 0, bpm: [118, 126] },
-  { k: 'x......xx.x.....', c: '....x.......x...', h: 'x.x.x.x.x.x.x.x.', swing: 0.16, bpm: [86, 96] },
-  { k: 'x.........x.....', c: '........x.......', h: 'x.x.x.x.x.x.x.xx', swing: 0.06, bpm: [140, 156] },
-  { k: 'x...x...x...x...', c: '...x..x....x..x.', h: '..x...x...x...x.', swing: 0, bpm: [92, 100] },
-  { k: 'x.....x...x.....', c: '....x.......x..x', h: 'x.xxx.x.x.xxx.x.', swing: 0.05, bpm: [102, 122] },
-  { k: 'x.......x.x.....', c: '....x.......x...', h: 'x.x.x.x.x.x.x.x.', swing: 0.22, bpm: [74, 86] },
-  { k: 'x..x..x...x..x..', c: '....x.......x...', h: 'xxxxxxxxxxxxxxxx', swing: 0, bpm: [124, 136] },
-  { k: 'x..x....x..x....', c: '......x.......x.', h: '..x..x..x.x..x..', swing: 0.1, bpm: [96, 110] },
+// Surprise writes a loop the way a band would. It picks a style (a beat with its own speed and feel), a mood and a
+// key; then chords that come home, a bass that plays with the kick, the chords on the keys, sometimes a running
+// line on the plucks, and a short tune on the bell that is said twice, the second time a little changed.
+// Chords for each mood, as steps of its scale: pairs for a slow change, fours for a quick one. All lead back to the first.
+const PROGS = [
+  [[0, 3], [0, 4], [0, 5, 3, 4], [0, 4, 5, 3], [5, 3, 0, 4], [0, 3, 4, 3], [1, 4, 0, 0], [0, 2, 3, 4]],
+  [[0, 5], [0, 6], [0, 5, 2, 6], [0, 6, 5, 6], [0, 3, 5, 6], [0, 5, 6, 0], [0, 2, 6, 3]],
+  [[0, 1], [0, 5], [0, 1, 5, 1], [0, 1, 0, 4], [0, 5, 1, 0], [0, 6, 1, 0]],
+  [[0, 4], [0, 3], [0, 3, 4, 0], [0, 5, 4, 0], [0, 5, 3, 4], [3, 0, 4, 0]],
+  [[0, 3], [0, 6], [0, 3, 6, 3], [0, 6, 3, 0], [0, 2, 3, 6], [1, 4, 0, 3]],
+  [[0, 6], [0, 3], [0, 6, 3, 0], [0, 3, 6, 3], [0, 4, 6, 3], [0, 0, 6, 3]],
 ];
+// bpm: beats a minute. swing: how late every other step comes. four: how often the chords change four times.
+// drums: [kick, clap, hat]. bass: how it plays. parts: [keys, plucks]. tune: how often the bell has one.
+// sev: the keys play the upper three notes of a four-note chord, as jazz and lo-fi do.
+const STYLES = [
+  // house: a kick on every beat, the hat and the bass between the kicks
+  { bpm: [118, 126], moods: [1, 4, 0, 5], four: 0, bass: ['off', 'octave', 'kick'], tune: 0.7,
+    drums: [['x...x...x...x...', '....x.......x...', '..x...x...x...x.'], ['x...x...x...x...', '....x.......x...', 'x.xxx.xxx.xxx.xx'], ['x...x...x...x...', '....x..x....x...', '..x...x...x...x.']],
+    parts: [['stab', 'none'], ['stab', 'arp16'], ['pad', 'arp16'], ['skank', 'echo'], ['stab', 'echo']] },
+  // boom bap: a slow swung beat with a kick that comes early and late
+  { bpm: [84, 96], swing: [0.14, 0.24], moods: [4, 1], four: 0.5, sev: true, bass: ['kick'], tune: 0.85,
+    drums: [['x......x..x.....', '....x.......x...', 'x.x.x.x.x.x.x.x.'], ['x..x......x..x..', '....x.......x...', 'x.x.x.x.x.x.x.x.'], ['x.....x...x.....', '....x.......x..x', 'x.x.x.x.x.x.x.xx']],
+    parts: [['pad', 'none'], ['pad', 'echo'], ['stab', 'none'], ['pad', 'arp8']] },
+  // lo-fi: slower still, lazy swing, soft chords
+  { bpm: [70, 82], swing: [0.18, 0.28], moods: [4, 0, 2], four: 0.6, sev: true, bass: ['kick', 'long'], tune: 0.8,
+    drums: [['x.....x...x.....', '....x.......x...', 'x.x.x.x.x.x.x.x.'], ['x.......x.x.....', '....x.......x...', '..x...x...x...x.'], ['x......x..x.....', '....x.......x...', 'x.x.x.x.x...x.x.']],
+    parts: [['pad', 'none'], ['pad', 'arp8'], ['arp', 'none']] },
+  // synthwave: a straight beat, a bass that drives on every half beat, plucks running up the chord
+  { bpm: [100, 112], moods: [1, 0, 2, 3], four: 0, bass: ['eighth', 'octave'], tune: 0.8,
+    drums: [['x...x...x...x...', '....x.......x...', 'x.x.x.x.x.x.x.x.'], ['x.......x.......', '....x.......x...', 'x.x.x.x.x.x.x.x.'], ['x.....x.x.......', '....x.......x...', 'x.x.x.x.x.x.x.x.']],
+    parts: [['pad', 'arp16'], ['pad', 'arp8'], ['none', 'arp16'], ['stab', 'arp8']] },
+  // half time: fast steps, one clap in the middle of the bar, hats that roll
+  { bpm: [132, 148], moods: [1, 3], four: 0, bass: ['kick'], tune: 0.95,
+    drums: [['x.....x...x.....', '........x.......', 'x.x.x.x.x.xxx.x.'], ['x..x......x.....', '........x.......', 'x.x.xxx.x.x.x.xx'], ['x.........x..x..', '........x.......', 'x.x.x.x.xxx.x.x.']],
+    parts: [['pad', 'none'], ['none', 'arp8'], ['pad', 'echo']] },
+  // two-step: fast and skipping, the kick leaves out beats
+  { bpm: [126, 134], swing: [0.1, 0.16], moods: [4, 1, 5], four: 0, sev: true, bass: ['kick', 'tres'], tune: 0.7,
+    drums: [['x.........x.....', '....x.......x...', '..x...x...x...x.'], ['x......x..x.....', '....x.......x...', 'x.x.x.x.x.x.x.x.'], ['x..x......x.....', '....x.......x...', '..x...x...x...x.']],
+    parts: [['stab', 'none'], ['stab', 'echo'], ['pad', 'arp8']] },
+  // dembow: a kick on every beat and the clap answering in threes
+  { bpm: [92, 104], moods: [1, 0, 5, 3], four: 0, bass: ['tres', 'kick'], tune: 0.85,
+    drums: [['x...x...x...x...', '...x..x....x..x.', 'x.x.x.x.x.x.x.x.'], ['x...x...x...x...', '...x..x....x..x.', '..x...x...x...x.']],
+    parts: [['skank', 'none'], ['stab', 'arp8'], ['pad', 'echo']] },
+  // pop: the sixteen steps are two bars of a band's beat, with four chords
+  { bpm: [66, 80], moods: [0, 5, 1, 2], four: 1, bass: ['kick', 'every'], tune: 0.9,
+    drums: [['x...x...x...x...', '..x...x...x...x.', 'xxxxxxxxxxxxxxxx'], ['x..xx...x..xx...', '..x...x...x...x.', 'xxxxxxxxxxxxxxxx'], ['x...x..xx...x...', '..x...x...x...x.', 'x.x.x.x.x.x.x.x.']],
+    parts: [['pad', 'none'], ['pad', 'arp16'], ['stab', 'none']] },
+  // still: hardly any drums, broken chords and a tune
+  { bpm: [60, 72], moods: [2, 0, 4], four: 0.5, sev: true, bass: ['long'], tune: 1,
+    drums: [['x...............', '................', '..x...x...x...x.'], ['................', '................', '................'], ['x.........x.....', '................', '....x.......x...'], ['x.......x.......', '............x...', '..x...x...x...x.']],
+    parts: [['arp', 'none'], ['pad', 'arp8'], ['arp', 'echo'], ['pad', 'arp16']] },
+];
+// where in half a bar the tune's notes fall
+const TUNES = ['x..x..x.', 'x.x...x.', 'x..x.x..', '..x.x.x.', 'x.xx..x.', 'x...x.x.', 'x.x.x...', 'x..xx.x.', 'x.....x.', '..x...x.', 'x..x....'];
+let lastStyle = -1;
 function surprise(steps) {
   const R = (n) => Math.floor(Math.random() * n);
   const chance = (p) => Math.random() < p;
   const pick = (list) => list[R(list.length)];
-  const wild = Math.random();
+  // never the same style twice running
+  let si = R(STYLES.length);
+  if (si === lastStyle) si = (si + 1 + R(STYLES.length - 1)) % STYLES.length;
+  lastStyle = si;
+  const st = STYLES[si];
+  const mood = pick(st.moods);
+  const root = R(12) - 5;
+  const sc = MOODS[mood].s;
+  const semi = (n) => sc[((n % 7) + 7) % 7] + 12 * Math.floor(n / 7);
   const c = new Array(NR * steps).fill(0);
-  const wrap = (i) => ((i % steps) + steps) % steps;
   const rows = (k) => PAD_ROWS.map((x, r) => (x[0] === k ? r : -1)).filter((r) => r >= 0);
-  const put = (r, i, off = 0) => (c[r * steps + wrap(i)] = cellOf(Math.max(-9, Math.min(9, off))));
-  // a note of the scale (n counts scale steps up from the key note) on an instrument: the free row closest to it
+  const hit = (kind, i) => (c[rows(kind)[0] * steps + (((i % steps) + steps) % steps)] = 1);
+  // a note of the scale (n counts scale steps up from the key note, in the instrument's own octave): the free row closest to it
   const tone = (kind, i, n) => {
-    const free = rows(kind).filter((r) => !c[r * steps + wrap(i)]);
-    if (!free.length) return;
+    const free = rows(kind).filter((r) => !c[r * steps + i]);
+    if (i < 0 || i >= steps || !free.length) return;
     const r = free.sort((x, y) => Math.abs(n - PAD_ROWS[x][2]) - Math.abs(n - PAD_ROWS[y][2]))[0];
-    put(r, i, n - PAD_ROWS[r][2]);
+    if (Math.abs(n - PAD_ROWS[r][2]) <= 14) c[r * steps + i] = cellOf(n - PAD_ROWS[r][2]);
   };
-  // n hits spread as evenly as they go over the loop, then turned by a few steps
-  const spread = (n, turn = 0) => Array.from({ length: steps }, (_, i) => (((i + turn) % steps) * n) % steps < n);
-  const fromText = (t) => Array.from({ length: steps }, (_, i) => t[i % t.length] === 'x');
+  const at = (text, i) => text[i % text.length] === 'x';
+  // the note called pc (any octave of it) that lies closest to mid
+  const near = (pc, mid) => pc + 7 * Math.round((mid - pc) / 7);
 
-  // ----- drums
-  const g = pick(GROOVES);
-  let bpm = g.bpm[0] + R(g.bpm[1] - g.bpm[0] + 1);
-  let swing = g.swing;
-  const drums = Math.random();
-  let kicks = fromText(g.k);
-  if (drums < 0.1) kicks = kicks.map(() => false); // no drums at all: just the notes
-  else {
-    let claps = fromText(g.c);
-    let hats = fromText(g.h);
-    if (drums > 0.55) {
-      // made up on the spot
-      kicks = spread(2 + R(4), R(3));
-      kicks[0] = kicks[0] || chance(0.8);
-      claps = chance(0.6) ? fromText('....x.......x...') : spread(1 + R(3), 2 + R(5));
-      hats = chance(0.3) ? fromText('..x.') : spread(5 + R(8), R(4));
-      bpm = 72 + R(86);
-      swing = chance(0.4) ? 0.06 + Math.random() * 0.18 : 0;
-    }
-    const [kick] = rows('kick');
-    const [clap] = rows('clap');
-    const [hat] = rows('hat');
-    for (let i = 0; i < steps; i++) {
-      // a few hits go missing or turn up, more of them the wilder it is
-      if (kicks[i] !== (i > 0 && chance(0.05 + wild * 0.08))) put(kick, i);
-      if (claps[i] !== chance(wild * 0.06)) put(clap, i);
-      if (hats[i] !== chance(0.05 + wild * 0.12)) put(hat, i);
-    }
-    if (chance(0.3)) put(clap, steps - 1 - R(2)); // a pickup into the next bar
-  }
+  // ----- the chords
+  const four = steps === 16 && chance(st.four);
+  const prog = pick(PROGS[mood].filter((p) => p.length === (four ? 4 : 2)));
+  const seg = steps / prog.length;
+  const chordAt = (i) => prog[Math.floor((((i % steps) + steps) % steps) / seg)];
 
-  // ----- the chords: where they change is not always every four steps
-  const cuts = steps === 8 ? pick([[0, 4], [0, 3], [0, 5], [0]]) : pick([[0, 4, 8, 12], [0, 8], [0, 6, 12], [0, 3, 6, 10], [0, 8, 12], [0, 4, 8, 14], [0, 10], [0]]);
-  let root = pick([0, 0, 0, 2, 3]);
-  const roots = cuts.map((_, n) => (n ? (root = pick([root + 1, root - 1, root + 2, root - 2, root + 3, 0, 3, 4])) : root)).map((x) => ((x % 5) + 5) % 5);
-  const chordAt = (i) => roots[Math.max(1, cuts.filter((x) => x <= wrap(i)).length) - 1];
-  const shape = pick([[0, 2, 4], [0, 2, 4], [0, 2, 5], [0, 1, 4], [0, 3, 4], [0, 4, 7]]); // the notes of a chord, in scale steps
-
-  // ----- bass
-  const bassHow = pick(['kick', 'kick', 'off', 'walk', 'spread', 'long', 'bounce', 'none']);
-  const low = (i, n) => tone('bass', i, n);
+  // ----- drums: the style's beat as it is, sometimes with one more hat near the end
+  const [K, C, H] = pick(st.drums);
   for (let i = 0; i < steps; i++) {
-    const d = chordAt(i);
-    if (bassHow === 'kick' && (kicks[i] || cuts.includes(i))) low(i, d + (chance(0.15) ? 2 : 0));
-    if (bassHow === 'off' && i % 4 === 2) low(i, d + (chance(0.25) ? 5 : 0));
-    if (bassHow === 'walk' && i % 2 === 0) low(i, d + [0, 1, 2, 1, 0, -1, 2, 4][(i / 2) % 8]);
-    if (bassHow === 'long' && cuts.includes(i)) low(i, d);
-    if (bassHow === 'bounce' && i % 2 === 0) low(i, d + ((i / 2) % 2 ? 5 : 0));
+    if (at(K, i)) hit('kick', i);
+    if (at(C, i)) hit('clap', i);
+    if (at(H, i)) hit('hat', i);
   }
-  if (bassHow === 'spread') spread(3 + R(4), R(4)).forEach((on, i) => on && low(i, chordAt(i) + (chance(0.2) ? pick([2, 4, 5]) : 0)));
+  if (H.includes('x') && chance(0.3)) hit('hat', steps - pick([1, 3]));
 
-  // ----- chords on the keys: stabs, rolled, broken, one long one, two notes, or nothing
-  const keysHow = pick(['stab', 'stab', 'arp', 'arp', 'roll', 'long', 'two', 'none']);
-  const lift = pick([0, 0, 5]); // sometimes the whole part an octave up
-  const chord = (i, notes = shape) => notes.forEach((n) => tone('keys', i, chordAt(i) + n + lift));
-  if (keysHow === 'stab') spread(2 + R(5), R(6)).forEach((on, i) => on && chord(i, chance(0.3) ? shape.slice(0, 2) : shape));
-  if (keysHow === 'long') cuts.forEach((i) => chord(i));
-  if (keysHow === 'two') spread(3 + R(3), R(5)).forEach((on, i) => on && chord(i, [shape[R(3)], shape[R(3)] + (chance(0.5) ? 5 : 0)]));
-  if (keysHow === 'roll') cuts.forEach((i) => shape.forEach((n, j) => tone('keys', i + j, chordAt(i) + n + lift)));
+  // ----- bass: the chord's own note, kept low, with the kick or between the kicks as the style has it
+  const low = (d) => {
+    let n = ((d % 7) + 7) % 7;
+    while (root + semi(n) >= 10) n -= 7;
+    while (root + semi(n) < -2) n += 7;
+    return n;
+  };
+  const bassHow = pick(st.bass);
+  const walk = chance(0.5); // a note that leads into the next chord
+  for (let i = 0; i < steps; i++) {
+    const d = low(chordAt(i));
+    const s = i % seg;
+    let n = null;
+    if (bassHow === 'kick' && (at(K, i) || s === 0)) n = d;
+    if (bassHow === 'long' && s === 0) n = d;
+    if (bassHow === 'off' && i % 4 === 2) n = d;
+    if (bassHow === 'eighth' && i % 2 === 0) n = d;
+    if (bassHow === 'every') n = d;
+    if (bassHow === 'octave' && i % 2 === 0) n = d + (i % 4 === 2 ? 7 : 0);
+    if (bassHow === 'tres' && [0, 3, 6].includes(i % 8)) n = d;
+    if (walk && s === seg - 2 && chordAt(i + 2) !== chordAt(i) && bassHow !== 'off' && bassHow !== 'octave') n = pick([d + 4, low(chordAt(i + 2)) - 1, low(chordAt(i + 2)) + 1]);
+    if (n !== null) tone('bass', i, n);
+  }
+
+  // ----- keys: the chord, its notes kept close to one place so one chord moves smoothly into the next
+  const [keysHow, pluckHow] = pick(st.parts);
+  const mid = 2 + R(3);
+  const voice = (d) => (st.sev ? [2, 4, 6] : [0, 2, 4]).map((x) => near(d + x, mid)).sort((a, b) => a - b);
+  const wide = seg >= 8;
+  const beat = { pad: wide ? ['x.......', 'x.....x.', 'x..x....'] : ['x...', 'x..x'], stab: wide ? ['..x...x.', 'x..x..x.', '..x..x..', 'x..x....', '...x..x.'] : ['..x.', 'x.x.', 'x..x'], skank: ['..x.'] }[keysHow];
+  if (beat) {
+    const t = pick(beat);
+    for (let i = 0; i < steps; i++) if (at(t, i)) voice(chordAt(i)).forEach((n) => tone('keys', i, n));
+  }
   if (keysHow === 'arp') {
-    const order = pick([[0, 1, 2], [2, 1, 0], [0, 1, 2, 1], [0, 2, 1, 2], [0, 1, 2, 3], [0, 2, 0, 1]]);
-    const every = pick([1, 2, 2]);
-    for (let i = 0, j = 0; i < steps; i += every, j++) {
-      if (chance(0.12 + wild * 0.15)) continue;
-      const o = order[j % order.length];
-      tone('keys', i, chordAt(i) + (o === 3 ? shape[0] + 5 : shape[o]) + lift);
-    }
+    const order = pick([[0, 1, 2, 1], [0, 2, 1, 2], [2, 1, 0, 1], [0, 1, 2, 2]]);
+    for (let i = 0; i < steps; i += 2) tone('keys', i, voice(chordAt(i))[order[((i % seg) / 2) % 4]]);
   }
 
-  // ----- the tune on the bell: a short idea, then said again changed, moved, or answered
-  const bellHow = pick(['tune', 'tune', 'tune', 'sparse', 'none']);
+  // ----- the tune on the bell: a few notes that move by step and land on notes of the chord, said twice
   const tune = [];
-  if (bellHow !== 'none') {
-    const half = steps / 2;
-    const beat = bellHow === 'sparse' ? spread(2 + R(2), R(half)) : chance(0.5) ? spread(3 + R(4), R(4)) : Array.from({ length: steps }, (_, i) => chance(i % 2 ? 0.22 + wild * 0.2 : 0.5));
-    let at = 5 + pick(shape);
-    const idea = [];
-    for (let i = 0; i < half; i++) {
-      if (!beat[i]) continue;
-      at += chance(0.18 + wild * 0.2) ? pick([-4, -3, 3, 4, 5]) : pick([-2, -1, -1, 1, 1, 2, 0]);
-      at = Math.max(0, Math.min(14, at));
-      idea.push([i, at]);
-    }
-    const second = pick(['same', 'ending', 'up', 'down', 'mirror', 'answer']);
-    const again = idea.map(([i, n], j) => {
-      if (second === 'up') return [i, n + 2];
-      if (second === 'down') return [i, n - 2];
-      if (second === 'mirror') return [i, idea[idea.length - 1 - j][1]];
-      if (second === 'answer') return [(i + pick([0, 0, 1, half - 1])) % half, 14 - n];
-      if (second === 'ending' && j >= idea.length - 2) return [i, 5 + chordAt(i + half) + pick([0, 2])];
+  if (chance(st.tune)) {
+    const bound = (n) => Math.max(1, Math.min(9, n));
+    const up = root <= -4 ? 7 : 0; // in a low key the tune goes up an octave, so the bell stays a bell
+    const snap = (n, d) => [0, -1, 1].map((x) => n + x).find((x) => [0, 2, 4].includes((((x - d) % 7) + 7) % 7));
+    const t = pick(TUNES);
+    const hits = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => at(t, i));
+    let n = near(chordAt(hits[0]) + pick([0, 2, 4]), 5 + R(3));
+    const first = hits.map((i, j) => {
+      if (j) n = bound(n + (chance(0.18) ? pick([-4, -3, 3, 4]) : pick([-2, -1, -1, 1, 1, 2])));
+      if (!j || i % 4 === 0 || j === hits.length - 1) n = snap(n, chordAt(i));
       return [i, n];
     });
-    idea.forEach(([i, n]) => (tone('bell', i, n), tune.push([i, n])));
-    again.forEach(([i, n]) => (tone('bell', i + half, Math.max(0, Math.min(14, n))), tune.push([i + half, n])));
+    first.forEach(([i, m]) => tune.push([i, m]));
+    if (steps === 16) {
+      // the second time: the same with a new ending, moved up or down a little, or its second half turned over
+      const how = pick(['end', 'end', 'answer', 'shift']);
+      const shift = pick([-2, -1, 1, 2]);
+      const turn = Math.floor((first.length - 1) / 2);
+      let was = 99;
+      const second = first.map(([i, m], j) => {
+        const last = j === first.length - 1;
+        let x = how === 'shift' ? m + shift : how === 'answer' && j > turn ? 2 * first[turn][1] - m : m;
+        x = bound(x);
+        // it fits the chord that is playing now, unless it only passes by step from the note before
+        if (i % 4 === 0 || last || Math.abs(x - was) !== 1) x = snap(x, chordAt(i + 8));
+        was = x;
+        // it ends on the chord's own note or the one that names it major or minor
+        if (last) x = near(chordAt(i + 8) + pick([0, 2]), x);
+        return [i + 8, x];
+      });
+      // sometimes one more note that leads back to the start
+      if (chance(0.3) && !at(t, 7)) second.push([15, bound(second[second.length - 1][1] + pick([-1, 1]))]);
+      second.forEach((x) => tune.push(x));
+    }
+    tune.forEach((x) => (x[1] += up, tone('bell', x[0], x[1])));
   }
 
-  // ----- plucks: an echo of the tune, their own running line, a note that stays, a few hits, or nothing
-  const pluckHow = pick(['echo', 'run', 'run', 'pedal', 'hits', 'none', 'none']);
-  if (pluckHow === 'echo' && tune.length) {
-    const late = pick([2, 3, 4]);
-    tune.forEach(([i, n]) => tone('pluck', i + late, n - 5));
+  // ----- plucks: the tune again three steps later and an octave down, or a line running through the chord
+  if (pluckHow === 'echo' && tune.length) tune.forEach(([i, m]) => tone('pluck', (i + 3) % steps, m));
+  else if (pluckHow !== 'none') {
+    const order = pick([[0, 1, 2, 3], [0, 2, 1, 3], [3, 2, 1, 0], [0, 1, 2, 1], [0, 1, 2, 3, 2, 1]]);
+    const gap = pluckHow === 'arp16' ? 1 : 2;
+    const lo = 3 + R(3);
+    for (let i = 0; i < steps; i += gap) {
+      const b = near(chordAt(i), lo);
+      tone('pluck', i, [b, b + 2, b + 4, b + 7][order[((i % seg) / gap) % order.length]]);
+    }
   }
-  if (pluckHow === 'run') {
-    const order = pick([[0, 2, 4, 2], [0, 4, 2, 5], [4, 2, 0, 2], [0, 1, 2, 4, 5, 4, 2, 1]]);
-    const gap = spread(pick([steps, steps - 2, steps / 2, 6, 5]), R(3));
-    for (let i = 0, j = 0; i < steps; i++) if (gap[i]) tone('pluck', i, chordAt(i) + order[j++ % order.length]);
-  }
-  if (pluckHow === 'pedal') for (let i = 0; i < steps; i += 2) if (!chance(0.2)) tone('pluck', i + 1, 4 + (chance(0.25) ? 1 : 0));
-  if (pluckHow === 'hits') spread(2 + R(4), R(7)).forEach((on, i) => on && tone('pluck', i, chordAt(i) + pick(shape)));
-
-  // never an empty loop, and never just one part by itself
-  if ([bassHow, keysHow, bellHow, pluckHow].filter((x) => x !== 'none').length < 2) return surprise(steps);
-  return { cells: c, bpm, swing };
+  const swing = st.swing ? Math.round((st.swing[0] + Math.random() * (st.swing[1] - st.swing[0])) * 100) / 100 : 0;
+  return { cells: c, bpm: st.bpm[0] + R(st.bpm[1] - st.bpm[0] + 1), swing, mood, root };
 }
 let padEl = null;
 let padTimer = 0;
@@ -4112,7 +4182,7 @@ function padBox() {
   let saveT = 0;
   const save = () => {
     clearTimeout(saveT);
-    saveT = setTimeout(() => api.send('settings:set', { pad: { steps: st.steps, cells: st.cells, bpm: st.bpm, mood: st.mood, root: st.root, swing: st.swing, kept: st.kept, start: st.start } }), 700);
+    saveT = setTimeout(() => api.send('settings:set', { pad: { v: 2, steps: st.steps, cells: st.cells, bpm: st.bpm, mood: st.mood, root: st.root, swing: st.swing, kept: st.kept, start: st.start } }), 700);
   };
   padKey.mood = st.mood;
   padKey.root = st.root;
@@ -4173,12 +4243,12 @@ function padBox() {
     if (c && painting >= 0 && e.buttons === 1) touch(c);
   });
   window.addEventListener('pointerup', () => (painting = -1));
-  // Scroll on a lit square to move its note up or down the scale (about three octaves for every row).
+  // Scroll on a lit square to move its note up or down the scale (two octaves each way).
   grid.addEventListener('wheel', (e) => {
     const c = e.target.closest('i');
     if (!c || !st.cells[idx(c)] || DRUM(+c.dataset.r)) return;
     e.preventDefault();
-    const o = Math.max(-9, Math.min(9, offOf(st.cells[idx(c)]) + (e.deltaY < 0 ? 1 : -1)));
+    const o = Math.max(-14, Math.min(14, offOf(st.cells[idx(c)]) + (e.deltaY < 0 ? 1 : -1)));
     st.cells[idx(c)] = cellOf(o);
     bend(c);
     playRow(+c.dataset.r, o);
@@ -4187,20 +4257,27 @@ function padBox() {
   }, { passive: false });
 
   let step = -1;
+  let due = 0; // when the step being played should sound, on the page's clock
   const tick = () => {
+    const now = performance.now();
+    if (due < now - 250) due = now; // the timer slept (window in the background): carry on from here
     step = (step + 1) % st.steps;
+    const ms = stepMs(st.bpm);
+    // Every note is handed to the synth with its exact time, a moment ahead, so a late timer never shakes the beat.
     // swing: every other step comes a little late, which is what makes a beat roll
-    const late = step % 2 ? st.swing * (30000 / st.bpm) : 0;
+    const late = Math.max(0, due + 60 - now + (step % 2 ? st.swing * ms : 0)) / 1000;
     for (const c of cells) {
       const now = +c.dataset.c === step;
       c.classList.toggle('now', now);
       if (now && st.cells[idx(c)]) {
         const r = +c.dataset.r;
         const o = offOf(st.cells[idx(c)]);
-        late ? setTimeout(() => playRow(r, o), late) : playRow(r, o);
+        playRow(r, o, padKey, late);
         M.animate(c, { scale: [1.35, 1] }, { type: 'spring', bounce: 0.45, visualDuration: 0.22 });
       }
     }
+    due += ms;
+    padTimer = setTimeout(tick, Math.max(0, due - performance.now()));
   };
   const icon = (d) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -4215,16 +4292,17 @@ function padBox() {
   const playBtn = h('button', { class: 'opt big', title: 'Play or stop (the loop starts by itself when you place a note)' });
   const drawPlay = () => playBtn.replaceChildren(icon(padTimer ? STOP : PLAY), padTimer ? 'Stop' : 'Play');
   const stop = () => {
-    clearInterval(padTimer);
+    clearTimeout(padTimer);
     padTimer = 0;
     step = -1;
     cells.forEach((c) => c.classList.remove('now'));
     drawPlay();
   };
   const play = () => {
-    clearInterval(padTimer);
+    clearTimeout(padTimer);
     step = -1;
-    padTimer = setInterval(tick, 30000 / st.bpm);
+    due = performance.now() + stepMs(st.bpm);
+    padTimer = setTimeout(tick, stepMs(st.bpm));
     drawPlay();
   };
   drawPlay();
@@ -4235,9 +4313,9 @@ function padBox() {
     st.cells = made.cells;
     st.bpm = made.bpm;
     st.swing = made.swing;
-    // a new key every time, and a new mood more often than not
-    if (Math.random() < 0.65) st.mood = Math.floor(Math.random() * MOODS.length);
-    st.root = Math.floor(Math.random() * 7) - 2;
+    // a new key every time, and the mood the style asks for
+    st.mood = made.mood;
+    st.root = made.root;
     padKey.mood = st.mood;
     padKey.root = st.root;
     moodBtn.textContent = MOODS[st.mood].name;
@@ -4269,13 +4347,9 @@ function padBox() {
     if (padTimer) play();
     save();
   };
-  const speed = h('input', { type: 'range', min: '70', max: '170', step: '1', value: String(st.bpm), title: 'Speed' });
+  const speed = h('input', { type: 'range', min: '60', max: '170', step: '1', value: String(st.bpm), title: 'Speed' });
   speed.addEventListener('input', () => {
     st.bpm = +speed.value;
-    if (padTimer) {
-      clearInterval(padTimer);
-      padTimer = setInterval(tick, 30000 / st.bpm);
-    }
     save();
   });
   const kept = h('div', { class: 'pkept' });
@@ -4345,8 +4419,8 @@ function padBox() {
       h('li', null, 'The light line runs left to right and plays what it meets, over and over.'),
       h('li', null, 'Rest on an instrument at the left of a row to hear it.'),
       h('li', null, 'Scroll on a lit square to move its note up or down. A small line shows where it went.'),
-      h('li', null, 'Mood changes the scale every note uses: Sunny, Night, Dream, Far, Lofi.'),
-      h('li', null, 'Surprise makes a whole loop: a beat in some style, chords, a bass line and a tune, in a new key. The slider sets the speed.'),
+      h('li', null, 'Mood changes the scale every note uses: Sunny, Night, Dream, Far, Lofi, Warm.'),
+      h('li', null, 'Surprise writes a whole loop in a style of its own (house, hip hop, lo-fi, pop and more): a beat, chords, a bass with the kick and a short tune, in a new key and speed. The slider sets the speed.'),
       h('li', null, 'Keep puts your loop on the shelf below. Click one to bring it back; right-click to have it play when Kani starts.'),
     ),
   );
@@ -4364,6 +4438,17 @@ function padBox() {
     h('label', { class: 'pspeed' }, h('span', null, 'Speed'), speed),
     kept,
   );
+  // The pad takes the room between home's left edge and its column, measured from where they really are, so every
+  // step is in view at any window width.
+  const fit = () => {
+    const col = homeEl.querySelector('.col');
+    if (!col || homeEl.hidden) return;
+    const hb = homeEl.getBoundingClientRect();
+    const room = col.getBoundingClientRect().left + parseFloat(getComputedStyle(col).paddingLeft) - hb.left - 60;
+    padEl.style.left = Math.round(hb.left + 28) + 'px';
+    padEl.style.width = Math.max(0, Math.min(440, Math.floor(room))) + 'px';
+  };
+  new ResizeObserver(fit).observe(homeEl);
   // The loop stops when home goes away.
   new MutationObserver(() => homeEl.hidden && stop()).observe(homeEl, { attributes: true, attributeFilter: ['hidden'] });
   return padEl;
