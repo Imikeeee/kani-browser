@@ -227,8 +227,16 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 .look h2 { font-size: 15px; font-weight: 600; color: var(--b2); margin: 26px 0 12px; }
 .look h2:first-child { margin-top: 4px; }
 .look { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 0 56px; align-content: start; }
-/* docked beside the pages, Look is one column: colours, then the rest */
-.dock .look { grid-template-columns: minmax(0, 1fr); }
+/* Narrow (docked, or a small floating panel), Look is one column, and two tabs pick Colours or Settings. */
+.lktabs { display: none; gap: 16px; align-self: center; }
+.lktabs button { border: 0; background: none; padding: 4px 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--b2); border-bottom: 2px solid transparent; cursor: pointer; }
+.lktabs button:hover { color: var(--b); }
+.lktabs button.on { color: var(--b); border-bottom-color: var(--c); }
+@container (max-width: 760px) {
+  .lktabs { display: flex; }
+  .look { grid-template-columns: minmax(0, 1fr); }
+  .look[data-tab=colours] > .lk-set, .look[data-tab=settings] > .lk-col { display: none; }
+}
 .look h3 { font-size: 13px; font-weight: 600; color: var(--b2); margin: 18px 0 8px; }
 .pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .pair { text-align: left; border-radius: 8px; padding: 10px 10px 8px; height: 68px; display: grid; align-content: space-between; outline: 2px solid transparent; outline-offset: 2px; transition: transform .2s cubic-bezier(.2, .8, .2, 1), outline-color .15s; }

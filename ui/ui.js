@@ -3087,6 +3087,7 @@ let claudeAsk = () => {};
 let claudePick = () => {};
 let claudePop = () => {};
 
+let lookTab = 'colours'; // narrow, Look shows one of its two halves
 function buildLook() {
   const set = (patch) => api.send('settings:set', patch);
   const s = S.settings;
@@ -3171,14 +3172,29 @@ function buildLook() {
     return b;
   };
   const pass = S.pass.state === 'ready' ? `Loaded, version ${S.pass.version}. Sign in once and it stays signed in.` : S.pass.state === 'error' ? 'Could not load: ' + S.pass.error : 'Not found. It is copied from Vivaldi when Vivaldi has it installed.';
+  // Wide, Colours and Settings sit side by side; narrow (docked, or a small floating panel), two tabs pick one.
+  const lookTabs = h('div', { class: 'lktabs' });
+  const lookBody = h('div', { class: 'scroll look', 'data-tab': lookTab }, ...lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys));
   (paneRoot || sheet).replaceChildren(
-    h('header', null, h('h1', null, 'Look')),
-    h(
-      'div',
-      { class: 'scroll look' },
+    h('header', null, h('h1', null, 'Look'), lookTabs),
+    lookBody,
+  );
+  lookTabs.append(
+    ...[['colours', 'Colours'], ['settings', 'Settings']].map(([k, label]) =>
+      h('button', { class: k === lookTab ? 'on' : '', onclick: (e) => {
+        lookTab = lookBody.dataset.tab = k;
+        for (const b of lookTabs.children) b.classList.toggle('on', b === e.currentTarget);
+        lookBody.scrollTop = 0;
+      } }, label),
+    ),
+  );
+}
+// (the two halves of Look, built below and placed above)
+function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
+  return [
       h(
         'div',
-        null,
+        { class: 'lk-col' },
         // The two sliders stay in view while the looks scroll under them, so you can pick one and tune it at once.
         h('div', { class: 'pin' },
         h('h2', null, 'Colours'),
@@ -3189,7 +3205,7 @@ function buildLook() {
       ),
       h(
         'div',
-        null,
+        { class: 'lk-set' },
       h('h2', null, 'Sounds'),
       h('p', null, 'Made by Kani itself: tabs, tiles, panels, bookmarks, sent mail, and a note for every look.'),
       seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']]),
@@ -3213,8 +3229,7 @@ function buildLook() {
       h('h2', null, 'Keys'),
       h('div', { class: 'keys' }, keys.flatMap(([a, b]) => [h('span', null, a), h('span', null, b)])),
       ),
-    ),
-  );
+  ];
 }
 
 // A sheet can be dragged by its top and resized from any edge, so what is behind it stays in view.
