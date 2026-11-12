@@ -58,6 +58,8 @@ svg .fill { fill: currentColor; stroke: none; }
 .tab .x svg { width: 12px; height: 12px; }
 .tab:hover .x, .tab.on .x { opacity: .6; }
 .tab .x:hover { opacity: 1; background: color-mix(in oklch, currentColor 18%, transparent); }
+/* a tab dragged and held over a tiled set's tab: that set is about to open */
+.tab.spring { background: color-mix(in oklch, var(--c) 22%, transparent); transition: background .45s; }
 .tab.seen::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: currentColor; }
 .tab.loading::after { content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: 36%; background: currentColor; animation: sweep 1s linear infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(380%); } }

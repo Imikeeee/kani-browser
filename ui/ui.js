@@ -599,6 +599,30 @@ async function tabDragMove(e) {
   if (!d.on && !below && (d.re || Math.abs(e.clientX - d.x) > 10)) {
     d.re = true;
     d.el.classList.add('lift');
+    // Held over a tab of a tiled set that is not on screen: after a moment that set opens, so the tab can be
+    // taken down into it. The tab does not move in among the set's tabs.
+    const me = S.tabs.find((t) => t.id === d.id);
+    const over = S.tabs.find((t) => {
+      if (t.id === d.id) return false;
+      const r = tabEls.get(t.id).getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX <= r.right;
+    });
+    const set = over && over.group && (!me || over.group !== me.group) && !S.shown.includes(over.id) ? over : null;
+    if ((set && set.id) !== d.spring) {
+      clearTimeout(d.springT);
+      if (d.spring && tabEls.get(d.spring)) tabEls.get(d.spring).classList.remove('spring');
+      d.spring = set && set.id;
+      if (set) {
+        tabEls.get(set.id).classList.add('spring');
+        d.springT = setTimeout(() => {
+          if (tabDrag !== d || d.spring !== set.id) return;
+          tabEls.get(set.id).classList.remove('spring');
+          Sound.play('lift');
+          api.send('tab:activate', set.id);
+        }, 450);
+      }
+    }
+    if (set) return;
     if (Date.now() - d.at < 140) return;
     const ids = S.tabs.map((t) => t.id);
     const to = ids.filter((id) => {
@@ -614,6 +638,7 @@ async function tabDragMove(e) {
   }
   if (!d.on) {
     if (!below || Math.abs(e.clientY - d.y) < 12 || !active()) return;
+    clearTimeout(d.springT);
     // an empty new tab has no page to tile
     const me = S.tabs.find((t) => t.id === d.id);
     if (!me || !me.url) return;
@@ -668,6 +693,8 @@ function tabDragEnd(e, cancel) {
   if (!d || (e && e.pointerId !== d.ptr)) return;
   tabDrag = null;
   d.el.classList.remove('lift');
+  clearTimeout(d.springT);
+  if (d.spring && tabEls.get(d.spring)) tabEls.get(d.spring).classList.remove('spring');
   document.documentElement.classList.remove('tabout');
   // Let go outside the window: the tab goes to its own window there (or into the Kani window under it).
   if (e && !cancel && isOut(e)) {

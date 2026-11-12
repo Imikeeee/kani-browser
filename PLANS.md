@@ -39,7 +39,7 @@ asks for something new. Order inside a section = build order.
 
 - [x] Lanes like T3: drop on an edge to split, middle to replace. Layout picks itself (no setting).
 - [x] Ctrl+T or + while in tiles: what you open joins them as a tile beside the one you are on (Ctrl+Enter: own tab).
-- [ ] Drop a tab on a tiled set's tab in the strip to add it, without going into the set first.
+- [x] Drag a tab and hold it over a tiled set's tab in the strip: the set opens, then take the tab down into it.
 - [x] Emoji picker on Ctrl+.: search by name, groups along the bottom, frequently used first; typed where your cursor is (page or Kani field).
 - [ ] Drag the gap between tiles to resize them; double-click the gap to make them equal again.
 - [ ] Save a tiled set under a name and reopen it later (a workspace).
