@@ -2811,7 +2811,7 @@ function shotT3(op) {
   const back = (min) => new Date(Date.now() - min * 60000).toISOString();
   if (op.do === 'projects') return [{ id: 'p1', title: 'Prettier Web', count: 3 }, { id: 'p2', title: 'Daygo City', count: 12 }, { id: 'p3', title: 'kani-browser', count: 1 }, { id: 'p4', title: 'making money', count: 2 }, { id: 'p5', title: 'paddock', count: 0 }];
   if (op.do === 'threads') return [{ id: 't3', title: 'Booking form for the izakaya', status: 'running', at: back(1) }, { id: 't1', title: 'Client site for Sakura', status: 'completed', at: back(55) }, { id: 't2', title: 'Pricing page', status: 'completed', at: back(60 * 26) }];
-  if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Is the menu page done?' }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
+  if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Is the menu page done?', by: { acct: 'claudeAccount2', model: 'claude-fable-5-2', effort: 'medium' } }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
   return { ok: true };
 }
 // --do=chat: a made-up answer, to picture the panel without asking Claude

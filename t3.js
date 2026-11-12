@@ -60,6 +60,28 @@ function projects() {
   }
 }
 
+// Which account, model and effort each run of a chat used, from T3's store, read-only: run id -> { acct, model, effort }
+function runs(thread) {
+  const out = new Map();
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(HOME, 'userdata', 'statev2.sqlite'), { readOnly: true });
+    try {
+      for (const r of db.prepare('select run_id, payload_json from orchestration_v2_projection_runs where thread_id = ?').all(thread)) {
+        try {
+          const p = JSON.parse(r.payload_json);
+          const m = p.modelSelection || {};
+          const effort = ((m.options || []).find((o) => o.id === 'effort') || {}).value || '';
+          out.set(r.run_id, { acct: m.instanceId || p.providerInstanceId || '', model: m.model || '', effort: String(effort) });
+        } catch {}
+      }
+    } finally {
+      db.close();
+    }
+  } catch {}
+  return out;
+}
+
 async function threads(project) {
   const list = json(await cli(['thread', 'list', '--project', project, '--json'])) || [];
   return list
@@ -71,11 +93,12 @@ async function threads(project) {
 async function show(thread) {
   const j = json(await cli(['thread', 'show', thread, '--messages', '40', '--json']));
   if (!j || !j.thread) return { error: 'That chat could not be read.' };
+  const by = runs(thread);
   return {
     title: j.thread.title,
     busy: !!j.thread.activeRunId || j.thread.status === 'running',
     link: j.thread.link,
-    messages: (j.messages || []).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ who: m.role === 'user' ? 'me' : 'claude', text: String(m.text || '') })),
+    messages: (j.messages || []).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ who: m.role === 'user' ? 'me' : 'claude', text: String(m.text || ''), by: (m.role === 'user' && by.get(m.runId)) || null })),
   };
 }
 

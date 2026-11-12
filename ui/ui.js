@@ -2804,7 +2804,7 @@ function buildClaude(root) {
     const r = await api.invoke('t3', { do: 'show', thread: where.thread });
     if (!r || r.error || !where.thread) return;
     talk.length = 0;
-    talk.push(...r.messages.map((m) => ({ who: m.who, text: m.text, notes: [] })));
+    talk.push(...r.messages.map((m) => ({ who: m.who, text: m.text, notes: [], by: m.by })));
     talking = r.busy;
     if (r.title) where.title = r.title;
     drawPlace();
@@ -2841,7 +2841,8 @@ function buildClaude(root) {
   const ask = async (text) => {
     text = text.trim();
     if (!text || (talking && !where.project)) return;
-    talk.push({ who: 'me', text, notes: [] });
+    // which account, model and effort it goes to; an existing T3 chat keeps its own, which shows once T3 has it
+    talk.push({ who: 'me', text, notes: [], by: where.thread ? null : now && { ...now } });
     talking = true;
     box.value = '';
     fit();
@@ -2893,6 +2894,7 @@ function buildClaude(root) {
           { class: 'say ' + m.who },
           m.who === 'claude' && m.notes.length ? h('p', { class: 'note' }, m.notes.join(', ') + (talking && i === talk.length - 1 && !m.text ? '…' : '')) : '',
           m.text ? h('p', null, m.text) : talking && i === talk.length - 1 && !m.notes.length ? h('p', { class: 'note' }, 'Thinking…') : '',
+          m.who === 'me' && m.by ? sentBy(m.by) : '',
           m.error ? h('p', { class: 'note' }, m.error) : '',
         ),
       ),
@@ -2912,6 +2914,12 @@ function buildClaude(root) {
     }
   };
   const fill = h('span', { class: 'fill', hidden: '' });
+  // Under each message you sent: the account it went from, the model and the effort.
+  const sentBy = (by) => {
+    const a = known && known.accounts.find((x) => x.id === by.acct);
+    const e = (EFFORT.find(([v]) => v === by.effort) || [])[1];
+    return h('p', { class: 'by' }, monogram(a ? a.name : by.acct === 'claudeAccount2' ? 'SK' : 'KS'), h('span', null, known && by.model ? modelName(by.model) : by.model), e ? h('span', null, e) : '');
+  };
   // One button under the field, as in T3: account, model, effort. It opens the three columns T3's picker has,
   // and under them what each account has left, in words.
   const EFFORT = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra High'], ['max', 'Max']];

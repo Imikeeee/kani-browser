@@ -478,6 +478,8 @@ body:not(.docked) #dockgrip { display: none; }
 .claude .say p { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; font-weight: 400; }
 .claude .say.me p { color: var(--b2); }
 .claude .say.me { padding-left: 10px; border-left: 2px solid var(--a3); }
+.claude .say .by { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--b2); opacity: .8; white-space: nowrap; }
+.claude .say .by .mono { width: 16px; height: 16px; border-radius: 50%; font-size: 8px; }
 .claude .note, .claude .hint { color: var(--b2); font-size: 12px; }
 .claude .note + p { margin-top: 4px; }
 .claude .ask { padding: 10px var(--side) 16px; border-top: 1px solid var(--a3); }
