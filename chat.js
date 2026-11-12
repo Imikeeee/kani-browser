@@ -18,6 +18,7 @@ let tell = () => {};
 let dir = '';
 let pick = { home: '', model: '', effort: '' }; // which account (its Claude Code folder), model and effort
 let session = ''; // the conversation, so a new model or effort carries on with it
+let room = 1000000; // the model's context window, as Claude Code reports it
 
 function exe() {
   const own = path.join(os.homedir(), '.local', 'bin', 'claude.exe');
@@ -76,7 +77,15 @@ function read(j) {
   if (e && e.type === 'content_block_delta' && e.delta && e.delta.type === 'text_delta') tell({ t: 'text', s: e.delta.text });
   else if (e && e.type === 'content_block_start' && e.content_block && e.content_block.type === 'tool_use') tell({ t: 'tool', s: TOOL_SAY[e.content_block.name] || 'Working' });
   else if (e && e.type === 'message_start') tell({ t: 'turn' });
-  else if (j.type === 'result') tell({ t: 'done', error: j.is_error ? String(j.result || 'Something went wrong.') : '' });
+  // how full the conversation is: everything the last message carried, against the model's window
+  else if (e && e.type === 'message_delta' && e.usage) {
+    const u = e.usage;
+    tell({ t: 'usage', used: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.output_tokens || 0), room });
+  } else if (j.type === 'result') {
+    const m = Object.values(j.modelUsage || {})[0];
+    if (m && m.contextWindow) room = m.contextWindow;
+    tell({ t: 'done', error: j.is_error ? String(j.result || 'Something went wrong.') : '', room });
+  }
 }
 
 function send(text) {

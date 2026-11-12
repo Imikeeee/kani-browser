@@ -2651,7 +2651,10 @@ async function buildDownloads() {
 const talk = []; // { who: 'me' | 'claude', text, notes: [] }
 let talking = false;
 let talkDraw = () => {};
+let talkFill = { used: 0, room: 0 }; // how much of Claude's context the conversation takes
 api.on('chat', (ev) => {
+  if (ev.t === 'usage') return ((talkFill = { used: ev.used, room: ev.room }), talkDraw());
+  if (ev.room && talkFill.used) talkFill.room = ev.room;
   let last = talk[talk.length - 1];
   if (!last || last.who !== 'claude') talk.push((last = { who: 'claude', text: '', notes: [] }));
   if (ev.t === 'text') last.text += ev.s;
@@ -2689,6 +2692,7 @@ function buildClaude(root) {
   });
   fresh.onclick = () => {
     talk.length = 0;
+    talkFill = { used: 0, room: 0 };
     talking = false;
     api.send('chat:new');
     talkDraw();
@@ -2712,8 +2716,15 @@ function buildClaude(root) {
     );
     if (end) log.scrollTop = log.scrollHeight;
     fresh.hidden = !talk.length;
+    const { used, room } = talkFill;
+    fill.hidden = !used;
+    if (used) {
+      fill.textContent = (used >= 1000 ? Math.round(used / 1000) + 'k' : used) + ' · ' + Math.max(1, Math.round((used / room) * 100)) + '%';
+      fill.title = `The conversation takes ${used.toLocaleString()} of ${room.toLocaleString()} tokens Claude can hold. New starts empty.`;
+    }
   };
   const opts = h('div', { class: 'opts' });
+  const fill = h('span', { class: 'fill', hidden: '' });
   const EFFORT = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
   api.invoke('chat:opts').then((o) => {
     if (!o) return;
@@ -2737,7 +2748,7 @@ function buildClaude(root) {
       choose('effort', EFFORT, 'How hard it thinks'),
     );
   });
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), log, h('div', { class: 'ask' }, box, opts));
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), log, h('div', { class: 'ask' }, box, h('div', { class: 'under' }, opts, fill)));
   talkDraw();
   log.scrollTop = log.scrollHeight;
   setTimeout(() => box.focus(), 60);

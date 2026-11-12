@@ -2779,7 +2779,7 @@ function shotChat(text) {
   const parts = [{ t: 'turn' }, { t: 'tool', s: 'Reading the page' }, { t: 'turn' }];
   const say = 'Your keys are under Environment Variables in the left column, two below Firewall. I ringed it on the page. Pick Production, then Add New.';
   say.split(/(?<= )/).forEach((s) => parts.push({ t: 'text', s }));
-  parts.push({ t: 'done', error: '' });
+  parts.push({ t: 'usage', used: 175400, room: 1000000 }, { t: 'done', error: '', room: 1000000 });
   parts.forEach((p, i) => setTimeout(() => chatTell(p), 300 + i * 25));
   console.log('chat asked:', text);
 }
