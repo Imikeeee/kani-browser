@@ -478,6 +478,11 @@ body:not(.docked) #dockgrip { display: none; }
 .claude .note, .claude .hint { color: var(--b2); font-size: 12px; }
 .claude .note + p { margin-top: 4px; }
 .claude .ask { padding: 10px 18px 16px; border-top: 1px solid var(--a3); }
+.claude .where { display: flex; gap: 4px; padding: 0 18px 12px; align-items: center; min-width: 0; }
+.claude .where select { appearance: none; border: 0; background: var(--a2); color: var(--b); font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; cursor: pointer; min-width: 0; max-width: 60%; text-overflow: ellipsis; }
+.claude .where select:hover { background: var(--a3); }
+.claude .where option { background: var(--a); color: var(--b); }
+.claude .where .opt { margin-left: auto; font-size: 12px; }
 .claude .under { display: flex; align-items: center; margin-top: 6px; }
 .claude .opts { display: flex; gap: 4px; margin-left: -6px; }
 .claude .fill { margin-left: auto; color: var(--b2); font-size: 12px; font-variant-numeric: tabular-nums; }

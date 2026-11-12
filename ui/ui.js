@@ -2653,6 +2653,7 @@ let talking = false;
 let talkDraw = () => {};
 let talkFill = { used: 0, room: 0 }; // how much of Claude's context the conversation takes
 api.on('chat', (ev) => {
+  if (where.project) return;
   if (ev.t === 'usage') return ((talkFill = { used: ev.used, room: ev.room }), talkDraw());
   if (ev.room && talkFill.used) talkFill.room = ev.room;
   let last = talk[talk.length - 1];
@@ -2668,19 +2669,86 @@ api.on('chat', (ev) => {
   talkDraw();
 });
 
+const where = { project: '', thread: '', title: '' };
+let t3Poll = 0;
 function buildClaude(root) {
   const log = h('div', { class: 'talk' });
+  const projSel = h('select', { title: 'Talk about this page, or in one of your T3 projects' });
+  const threadSel = h('select', { title: 'A chat in that project, the same one T3 shows', hidden: '' });
+  const openT3 = h('a', { class: 'opt', title: 'This chat in T3', hidden: '' }, 'T3');
+  let quick = []; // the page chat, kept while a T3 chat is shown
+  const showT3 = async (keepScroll) => {
+    if (!where.thread) return;
+    const r = await api.invoke('t3', { do: 'show', thread: where.thread });
+    if (!r || r.error || !where.thread) return;
+    talk.length = 0;
+    talk.push(...r.messages.map((m) => ({ who: m.who, text: m.text, notes: [] })));
+    talking = r.busy;
+    openT3.hidden = !r.link;
+    openT3.onclick = () => (api.send('nav:go', { text: r.link, tab: true }));
+    talkDraw();
+    if (!keepScroll) log.scrollTop = log.scrollHeight;
+    clearTimeout(t3Poll);
+    // while T3 is working on it, the answer is fetched again every few seconds
+    if (r.busy) t3Poll = setTimeout(() => (log.isConnected ? showT3(true) : 0), 3000);
+  };
+  const loadThreads = async (pick) => {
+    threadSel.replaceChildren(h('option', { value: '' }, 'New chat'));
+    threadSel.hidden = !where.project;
+    if (!where.project) return;
+    const list = (await api.invoke('t3', { do: 'threads', project: where.project })) || [];
+    threadSel.replaceChildren(h('option', { value: '' }, 'New chat'), ...list.map((t) => h('option', { value: t.id }, (t.status === 'running' ? 'Working: ' : '') + t.title)));
+    threadSel.value = pick !== undefined ? pick : where.thread;
+  };
+  const choose = async (project, thread) => {
+    if (!where.project && project) quick = talk.splice(0);
+    clearTimeout(t3Poll);
+    where.project = project;
+    where.thread = thread || '';
+    projSel.value = project;
+    talk.length = 0;
+    talking = false;
+    openT3.hidden = true;
+    if (!project) talk.push(...quick);
+    await loadThreads(where.thread);
+    if (where.thread) await showT3();
+    talkDraw();
+  };
+  claudePick = (p) => choose(p.project || '', p.thread || '');
+  projSel.onchange = () => choose(projSel.value, '');
+  threadSel.onchange = () => choose(where.project, threadSel.value);
+  api.invoke('t3', { do: 'projects' }).then((list) => {
+    projSel.replaceChildren(h('option', { value: '' }, 'This page'), ...(list || []).map((p) => h('option', { value: p.id }, p.title)));
+    projSel.value = where.project;
+    if (where.project) loadThreads();
+  });
   const box = h('textarea', { rows: 1, placeholder: 'Ask about this page' });
   const fresh = h('button', { class: 'opt', title: 'Start a new conversation' }, 'New');
-  const ask = (text) => {
+  const ask = async (text) => {
     text = text.trim();
-    if (!text || talking) return;
-    talk.push({ who: 'me', text });
+    if (!text || (talking && !where.project)) return;
+    talk.push({ who: 'me', text, notes: [] });
     talking = true;
-    api.send('chat:send', text);
     box.value = '';
     fit();
     talkDraw();
+    if (!where.project) return api.send('chat:send', text);
+    let r;
+    if (where.thread) r = await api.invoke('t3', { do: 'send', thread: where.thread, text });
+    else {
+      const c = S.settings.claude || {};
+      r = await api.invoke('t3', { do: 'start', project: where.project, text, provider: c.acct, model: c.model });
+      if (r && r.id) {
+        where.thread = r.id;
+        await loadThreads(r.id);
+      }
+    }
+    if (!r || r.error) {
+      talking = false;
+      talk.push({ who: 'claude', text: '', notes: [], error: (r && r.error) || 'T3 is not open.' });
+      return talkDraw();
+    }
+    setTimeout(() => showT3(), 1500);
   };
   const fit = () => {
     box.style.height = 'auto';
@@ -2691,6 +2759,7 @@ function buildClaude(root) {
     if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), ask(box.value));
   });
   fresh.onclick = () => {
+    if (where.project) return choose(where.project, '');
     talk.length = 0;
     talkFill = { used: 0, room: 0 };
     talking = false;
@@ -2702,7 +2771,7 @@ function buildClaude(root) {
     if (!log.isConnected && ui !== 'claude' && dock !== 'claude') return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
-      ...(talk.length ? [] : [h('p', { class: 'hint' }, 'Claude sees the tab you are on when you ask about it, and can ring the thing to press. It cannot click or type for you.')]),
+      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it, and can ring the thing to press. It cannot click or type for you.')]),
       ...talk.map((m, i) =>
         h(
           'div',
@@ -2712,12 +2781,16 @@ function buildClaude(root) {
           m.error ? h('p', { class: 'note' }, m.error) : '',
         ),
       ),
-      talking && talk[talk.length - 1].who === 'me' ? h('div', { class: 'say claude' }, h('p', { class: 'note' }, 'Thinking…')) : '',
+      talking && talk[talk.length - 1].who === 'me' ? h('div', { class: 'say claude' }, h('p', { class: 'note' }, where.project ? 'Working in T3…' : 'Thinking…')) : '',
+      talking && where.project && talk[talk.length - 1].who === 'claude' ? h('p', { class: 'note' }, 'Still working…') : '',
     );
     if (end) log.scrollTop = log.scrollHeight;
     fresh.hidden = !talk.length;
+    box.placeholder = !where.project ? 'Ask about this page' : where.thread ? 'Write in this chat (T3 has it too)' : 'Start a chat in ' + (projSel.selectedOptions[0] || {}).textContent;
+    // an existing T3 chat keeps its own account and model
+    opts.hidden = !!where.thread;
     const { used, room } = talkFill;
-    fill.hidden = !used;
+    fill.hidden = !used || !!where.project;
     if (used) {
       fill.textContent = (used >= 1000 ? Math.round(used / 1000) + 'k' : used) + ' · ' + Math.max(1, Math.round((used / room) * 100)) + '%';
       fill.title = `The conversation takes ${used.toLocaleString()} of ${room.toLocaleString()} tokens Claude can hold. New starts empty.`;
@@ -2748,13 +2821,15 @@ function buildClaude(root) {
       choose('effort', EFFORT, 'How hard it thinks'),
     );
   });
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), log, h('div', { class: 'ask' }, box, h('div', { class: 'under' }, opts, fill)));
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, projSel, threadSel), log, h('div', { class: 'ask' }, box, h('div', { class: 'under' }, opts, fill)));
   talkDraw();
+  if (where.thread) showT3();
   log.scrollTop = log.scrollHeight;
   setTimeout(() => box.focus(), 60);
   claudeAsk = ask;
 }
 let claudeAsk = () => {};
+let claudePick = () => {};
 
 function buildLook() {
   const set = (patch) => api.send('settings:set', patch);
@@ -3228,6 +3303,7 @@ api.on('cmd', (name, a) => {
     marks: () => openSheet('marks'),
     claude: () => openSheet('claude'),
     chatask: () => claudeAsk(a || ''),
+    chatpick: () => claudePick(a || {}),
     look: () => openSheet('look'),
     about: () => openSheet('about'),
     mail: () => openMail(),

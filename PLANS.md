@@ -167,6 +167,8 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       label ("1. Billing", "2. Change plan"); Esc or any click clears it. For when it should show, not do.
 - [x] Step 3, a Claude panel (Ctrl+E; chat.js) beside the page, like Mail's panel: ask about this page without leaving it.
       Runs Claude Code underneath, so it is the same Claude as the chats.
+- [x] Step 3b, the panel talks through T3 (t3.js): pick a T3 project and one of its chats, or start one; it is the
+      same chat in T3. Account, model, effort and how full the page chat is sit under the field.
 - [ ] Step 4, Claude does it. `click`, `type`, `scroll` inside a Kani tab only (never Windows input). Each step
       asks first in a bar at the top of the tab ("Click Change plan?" Allow / Stop); "allow for this page" skips
       asking until the tab changes site. Esc stops everything.

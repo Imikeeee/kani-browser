@@ -12,6 +12,7 @@ const read = require('./read.js');
 const tip = require('./tip.js');
 const claude = require('./claude.js');
 const chat = require('./chat.js');
+const t3 = require('./t3.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -2203,6 +2204,17 @@ function setupIpc() {
     return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
   });
   handle('chat:opts', () => chat.options());
+  // T3's projects and chats for the Claude panel (t3.js)
+  handle('t3', (op = {}) => {
+    if (SHOT) return shotT3(op);
+    const s = (v, n = 200) => String(v || '').slice(0, n);
+    if (op.do === 'projects') return t3.projects();
+    if (op.do === 'threads') return t3.threads(s(op.project));
+    if (op.do === 'show') return t3.show(s(op.thread));
+    if (op.do === 'send') return t3.send(s(op.thread), s(op.text, 20000));
+    if (op.do === 'start') return t3.start(s(op.project), s(op.text, 20000), s(op.provider), s(op.model));
+    return null;
+  });
   handle('downloads', () => {
     for (const d of dls) if (d.state === 'done') dragIcon(d.path);
     return dls;
@@ -2300,7 +2312,8 @@ function shotRun() {
     // what was downloaded and how many tabs are left.
     if (act === 'chat') {
       setTimeout(() => cmd('claude'), 3000);
-      setTimeout(() => win.webContents.send('cmd', 'chatask', 'Where do I set my API keys on this page?'), 3800);
+      if (arg('t3')) setTimeout(() => win.webContents.send('cmd', 'chatpick', { project: 'p1', thread: 't1' }), 3800);
+      else setTimeout(() => win.webContents.send('cmd', 'chatask', 'Where do I set my API keys on this page?'), 3800);
     }
     if (act === 'formfile') {
       setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript('document.forms[0].submit()', true), 4000);
@@ -2774,6 +2787,13 @@ app.whenReady().then(() => {
   chat.set({ home: acct.home, model: c.model || known.models[0].id, effort: c.effort || 'medium' });
 });
 app.on('will-quit', () => chat.stop());
+// --do=chat: made-up T3 projects and chats too
+function shotT3(op) {
+  if (op.do === 'projects') return [{ id: 'p1', title: 'Prettier Web' }, { id: 'p2', title: 'Daygo City' }, { id: 'p3', title: 'kani-browser' }];
+  if (op.do === 'threads') return [{ id: 't1', title: 'Client site for Sakura', status: 'completed' }, { id: 't2', title: 'Pricing page', status: 'completed' }];
+  if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Is the menu page done?' }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
+  return { ok: true };
+}
 // --do=chat: a made-up answer, to picture the panel without asking Claude
 function shotChat(text) {
   const parts = [{ t: 'turn' }, { t: 'tool', s: 'Reading the page' }, { t: 'turn' }];
