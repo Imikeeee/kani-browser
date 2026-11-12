@@ -227,6 +227,8 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 .look h2 { font-size: 15px; font-weight: 600; color: var(--b2); margin: 26px 0 12px; }
 .look h2:first-child { margin-top: 4px; }
 .look { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 0 56px; align-content: start; }
+/* docked beside the pages, Look is one column: colours, then the rest */
+.dock .look { grid-template-columns: minmax(0, 1fr); }
 .look h3 { font-size: 13px; font-weight: 600; color: var(--b2); margin: 18px 0 8px; }
 .pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .pair { text-align: left; border-radius: 8px; padding: 10px 10px 8px; height: 68px; display: grid; align-content: space-between; outline: 2px solid transparent; outline-offset: 2px; transition: transform .2s cubic-bezier(.2, .8, .2, 1), outline-color .15s; }
@@ -455,26 +457,25 @@ button:disabled { opacity: .5; }
 .tab.gl::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: color-mix(in oklch, var(--c) 55%, transparent); }
 
 /* ---------- docked panel ---------- */
-#dock { position: fixed; z-index: 5; top: 44px; bottom: 8px; width: var(--dockw, 380px); border-radius: 10px; background: var(--a); border: 1px solid var(--a3); display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
-body.dock-left #dock { left: 8px; }
-body.dock-right #dock { right: 8px; }
+.dock { position: fixed; z-index: 5; top: 44px; bottom: 8px; width: var(--dockw, 380px); border-radius: 10px; background: var(--a); border: 1px solid var(--a3); display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
+.dock[data-side=left] { left: 8px; }
+.dock[data-side=right] { right: 8px; }
 body.dock-left #stage { left: calc(var(--dockw, 380px) + 16px); }
 body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
-#dockgrip { position: fixed; z-index: 6; top: 44px; bottom: 8px; width: 8px; cursor: ew-resize; }
-body.dock-left #dockgrip { left: calc(var(--dockw, 380px) + 6px); }
-body.dock-right #dockgrip { right: calc(var(--dockw, 380px) + 6px); }
-body:not(.docked) #dockgrip { display: none; }
-#dock header { padding: 18px 18px 12px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-#dock h1 { font-size: 24px; font-weight: 700; font-stretch: 75%; }
-#dock header p { color: var(--b2); font-size: 12px; flex-basis: 100%; order: 3; }
-#dock .scroll { flex: 1; overflow: hidden auto; padding: 0 18px 18px; }
-#dock #filter { margin: 0 18px 12px; }
-#dock .board { columns: 1; padding: 0 18px 18px; }
-#dock .hist { padding: 0 18px 18px; }
+.dockgrip { position: fixed; z-index: 6; top: 44px; bottom: 8px; width: 8px; cursor: ew-resize; }
+.dockgrip[data-side=left] { left: calc(var(--dockw, 380px) + 6px); }
+.dockgrip[data-side=right] { right: calc(var(--dockw, 380px) + 6px); }
+.dock header { padding: 18px 18px 12px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.dock h1 { font-size: 24px; font-weight: 700; font-stretch: 75%; }
+.dock header p { color: var(--b2); font-size: 12px; flex-basis: 100%; order: 3; }
+.dock .scroll { flex: 1; overflow: hidden auto; padding: 0 18px 18px; }
+.dock #filter { margin: 0 18px 12px; }
+.dock .board { columns: 1; padding: 0 18px 18px; }
+.dock .hist { padding: 0 18px 18px; }
 .claude { display: flex; flex-direction: column; --pad: 18px; --side: max(var(--pad), calc((100% - 760px) / 2)); }
 #sheet.claude { --pad: 28px; }
 /* wide (floating, full page): the talk stays a reading column in the middle, header and pickers lined up with it */
-#sheet.claude > header, #dock.claude > header { padding-inline: var(--side); }
+#sheet.claude > header, .dock.claude > header { padding-inline: var(--side); }
 .claude header .opt { margin-left: 0; }
 .claude .talk { flex: 1; overflow: hidden auto; padding: 0 var(--side) 12px; display: flex; flex-direction: column; gap: 14px; }
 .claude .say p { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; font-weight: 400; }
@@ -585,7 +586,7 @@ body:not(.docked) #dockgrip { display: none; }
 /* ---------- tiles setting as pictures ---------- */
 
 /* ---------- writing mail ---------- */
-.mail .edbar, #dock .edbar, #sheet .edbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border-radius: 8px 8px 0 0; background: var(--a3); }
+.mail .edbar, .dock .edbar, #sheet .edbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border-radius: 8px 8px 0 0; background: var(--a3); }
 .edbar .eb { height: 26px; min-width: 28px; padding: 0 8px; border-radius: 6px; color: var(--b2); font-weight: 600; font-size: 12px; }
 .edbar .eb:hover { background: var(--a2); color: var(--b); }
 .edbar .eb.on { background: var(--c); color: var(--a); }
@@ -608,8 +609,8 @@ body:not(.docked) #dockgrip { display: none; }
 .files .file button { width: 20px; height: 20px; border-radius: 5px; color: var(--b2); }
 .files .file button:hover { background: var(--a3); color: var(--b); }
 /* Mail as a panel */
-#sheet.mail, #dock.mail { display: flex; flex-direction: column; }
-#sheet.mail .mailbox, #dock.mail .mailbox { flex: 1; min-height: 0; }
+#sheet.mail, .dock.mail { display: flex; flex-direction: column; }
+#sheet.mail .mailbox, .dock.mail .mailbox { flex: 1; min-height: 0; }
 
 /* ---------- the loop pad on home ---------- */
 
@@ -665,7 +666,7 @@ html.rs-nw *, html.rs-se * { cursor: nwse-resize !important; }
 #dockhint.left { left: 8px; }
 #dockhint.right { right: 8px; }
 #dockhint.full { left: 8px; right: 8px; width: auto; }
-#dock > header { cursor: grab; user-select: none; }
+.dock > header { cursor: grab; user-select: none; }
 
 /* A tab pulled out past the window's edge: it will open as a window of its own where you let go. */
 html.tabout * { cursor: copy !important; }

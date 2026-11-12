@@ -2349,6 +2349,8 @@ function shotRun() {
       // --out=1: the first account with Fable picked, which the made-up numbers say has run out
       if (arg('out')) settings.claude = { acct: 'claudeAgent', model: 'claude-fable-5-2', effort: 'high' };
       if (arg('pop')) setTimeout(() => win.webContents.send('cmd', 'chatpop', arg('pop')), 4800);
+      // --also=look:left: a second panel put somewhere while Claude is open, to see two at once
+      if (arg('also')) setTimeout(() => win.webContents.executeJavaScript(`movePanel(${JSON.stringify(arg('also').split(':')[0])}, ${JSON.stringify(arg('also').split(':')[1] || 'left')})`), 5200);
     }
     // --do=emoji: the emoji picker over the page (opened by the line that runs any --do); --q= types a search into it
     if (act === 'emoji') {
@@ -2465,7 +2467,7 @@ function shotRun() {
     else if (act === 'maildock') {
       settings.places = { mail: 'right' };
       setTimeout(() => cmd('mail'), 4500);
-      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#dock .flip .opt:last-child').click()"), 6500);
+      setTimeout(() => win.webContents.executeJavaScript("document.querySelector('.dock .flip .opt:last-child').click()"), 6500);
     }
     else if (act === 'dock') {
       settings.places = { marks: 'left' };

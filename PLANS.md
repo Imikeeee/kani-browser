@@ -132,6 +132,7 @@ asks for something new. Order inside a section = build order.
 
 - [x] Drag a floating panel by its top to the left/right edge to dock it, to the top for full page; a docked
       panel pulls off by its top and floats. Resize grab zone is wide and reaches outside the panel.
+- [x] One panel docked on each side at once (Claude right, Look left); opening one never closes the other. Look places like the rest.
 - [ ] Two panels docked on the same side stack (split) and share the height; drag the line between them.
 - [ ] Dock a panel inside a tile set as a lane of its own.
 

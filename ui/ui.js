@@ -557,10 +557,10 @@ function renderTabs(anim) {
   $('#reload').disabled = !a;
   $('#b-pass').hidden = S.pass.state !== 'ready';
   $('#b-over').classList.toggle('live', ui === 'over');
-  $('#b-marks').classList.toggle('live', ui === 'marks' || dock === 'marks');
-  $('#b-look').classList.toggle('live', ui === 'look');
-  $('#b-claude').classList.toggle('live', ui === 'claude' || dock === 'claude');
-  $('#b-mail').classList.toggle('live', (!!a && a.url === 'kani://mail') || ui === 'mail' || dock === 'mail');
+  $('#b-marks').classList.toggle('live', ui === 'marks' || isDocked('marks'));
+  $('#b-look').classList.toggle('live', ui === 'look' || isDocked('look'));
+  $('#b-claude').classList.toggle('live', ui === 'claude' || isDocked('claude'));
+  $('#b-mail').classList.toggle('live', (!!a && a.url === 'kani://mail') || ui === 'mail' || isDocked('mail'));
 }
 
 /* ---------- dragging a tab: along the strip to move it, down onto a page to tile it ---------- */
@@ -1357,24 +1357,29 @@ async function openSite(card, url, e) {
 
 /* ---------- panels you can put anywhere: floating, docked left or right, or the full page ---------- */
 
-// Bookmarks, History and Downloads each remember where you last put them. Docked, the panel sits beside
-// the pages (they make room for it), stays open while you browse, and its inner edge drags to resize it.
-const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', mail: 'Mail', claude: 'Claude' };
-const dockEl = h('aside', { id: 'dock', hidden: '' });
-const dockGrip = h('div', { id: 'dockgrip', title: 'Drag to resize' });
-document.body.append(dockEl, dockGrip);
-let dock = null; // which panel is docked
+// Bookmarks, History, Downloads, Mail, Claude and Look each remember where you last put them. Docked, the panel
+// sits beside the pages (they make room for it), stays open while you browse, and its inner edge drags to resize
+// it. One panel can be docked on each side, so two stay open at once (Claude on the right, Look on the left).
+const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', mail: 'Mail', claude: 'Claude', look: 'Look' };
+const dockEls = { left: h('aside', { class: 'dock', 'data-side': 'left', hidden: '' }), right: h('aside', { class: 'dock', 'data-side': 'right', hidden: '' }) };
+const dockGrips = { left: h('div', { class: 'dockgrip', 'data-side': 'left', title: 'Drag to resize', hidden: '' }), right: h('div', { class: 'dockgrip', 'data-side': 'right', title: 'Drag to resize', hidden: '' }) };
+document.body.append(dockEls.left, dockEls.right, dockGrips.left, dockGrips.right);
+const docks = { left: null, right: null }; // which panel is docked on each side
+const dockSide = (kind) => (!kind ? '' : docks.left === kind ? 'left' : docks.right === kind ? 'right' : '');
+const isDocked = (kind) => !!dockSide(kind);
+const isDockEl = (el) => el === dockEls.left || el === dockEls.right;
 const placeOf = (kind) => ((S.settings.places || {})[kind]) || (kind === 'mail' ? 'tab' : kind === 'claude' ? 'right' : 'float');
 let paneRoot = null; // where a panel's builder draws: the floating sheet, or the dock
 
 async function buildPanel(kind, root, arg) {
   paneRoot = root;
-  root.className = kind + (root === sheet && placeOf(kind) === 'full' ? ' full' : '');
+  root.className = (isDockEl(root) ? 'dock ' : '') + kind + (root === sheet && placeOf(kind) === 'full' ? ' full' : '');
   if (kind === 'marks') await buildMarks(arg);
   else if (kind === 'history') await buildHistory();
   else if (kind === 'downloads') await buildDownloads();
   else if (kind === 'mail') buildMail(root);
   else if (kind === 'claude') buildClaude(root);
+  else if (kind === 'look') buildLook();
   placeButtons(kind, root);
 }
 
@@ -1382,7 +1387,7 @@ async function buildPanel(kind, root, arg) {
 function placeButtons(kind, root) {
   const head = $('header', root);
   if (!head || $('.places', head)) return;
-  const now = root === dockEl ? (document.body.classList.contains('dock-right') ? 'right' : 'left') : root.closest && root.closest('.pane') ? 'tab' : placeOf(kind);
+  const now = isDockEl(root) ? root.dataset.side : root.closest && root.closest('.pane') ? 'tab' : placeOf(kind);
   const btn = (where, icon, say) => {
     const b = h('button', { class: 'place' + (where === now ? ' on' : ''), title: say }, ico(icon));
     b.onclick = () => movePanel(kind, where);
@@ -1397,7 +1402,7 @@ function placeButtons(kind, root) {
       btn('full', 'full', 'Full page'),
       btn('right', 'dockr', 'Dock on the right'),
       kind === 'mail' && btn('tab', 'tabicon', 'As a tab'),
-      root === dockEl && h('button', { class: 'place', title: 'Close', onclick: () => closeDock() }, ico('close')),
+      isDockEl(root) && h('button', { class: 'place', title: 'Close', onclick: () => closeDock(root.dataset.side) }, ico('close')),
     ),
   );
 }
@@ -1405,7 +1410,7 @@ function placeButtons(kind, root) {
 async function movePanel(kind, where) {
   api.send('settings:set', { places: { ...(S.settings.places || {}), [kind]: where } });
   S.settings.places = { ...(S.settings.places || {}), [kind]: where };
-  if (dock === kind) closeDock();
+  if (isDocked(kind)) closeDock(dockSide(kind));
   if (ui === kind) await closeUi(true);
   // Mail moving out of its tab closes the tab; moving into one opens it.
   const mailTab = kind === 'mail' && S.tabs.find((t) => t.url === 'kani://mail');
@@ -1415,43 +1420,52 @@ async function movePanel(kind, where) {
 }
 
 async function openDock(kind, side, arg) {
-  if (ui) await closeUi(true);
-  dock = kind;
-  document.body.classList.remove('dock-left', 'dock-right');
+  // Another panel floating or docked on the other side stays open; only this panel moves, and the bar or the
+  // step-back view closes.
+  if (ui === kind || ui === 'bar' || ui === 'over') await closeUi(true);
+  const other = side === 'left' ? 'right' : 'left';
+  if (docks[other] === kind) closeDock(other, true);
+  if (docks[side] && docks[side] !== kind) closeDock(side, true);
+  docks[side] = kind;
   document.body.classList.add('docked', 'dock-' + side);
   document.documentElement.style.setProperty('--dockw', (S.settings.dockW || 380) + 'px');
-  dockEl.hidden = false;
-  dockGrip.hidden = false;
+  dockEls[side].hidden = false;
+  dockGrips[side].hidden = false;
   Sound.play('panelOpen');
-  await buildPanel(kind, dockEl, arg);
+  await buildPanel(kind, dockEls[side], arg);
   renderTabs();
 }
-function closeDock() {
-  if (!dock) return;
-  dock = null;
-  Sound.play('panelClose');
-  dockEl.hidden = true;
-  dockGrip.hidden = true;
-  dockEl.replaceChildren();
-  document.body.classList.remove('docked', 'dock-left', 'dock-right');
+// side: 'left' or 'right' (or the panel's name); quiet: another panel is taking its place
+function closeDock(side, quiet) {
+  if (side !== 'left' && side !== 'right') side = dockSide(side) || (docks.right ? 'right' : docks.left ? 'left' : '');
+  if (!side || !docks[side]) return;
+  docks[side] = null;
+  if (!quiet) Sound.play('panelClose');
+  dockEls[side].hidden = true;
+  dockGrips[side].hidden = true;
+  dockEls[side].replaceChildren();
+  document.body.classList.remove('dock-' + side);
+  if (!docks.left && !docks.right) document.body.classList.remove('docked');
   renderTabs();
 }
-// Resize a docked panel by dragging its inner edge.
-dockGrip.addEventListener('pointerdown', (e) => {
-  dockGrip.setPointerCapture(e.pointerId);
-  const right = document.body.classList.contains('dock-right');
-  const move = (ev) => {
-    const w = Math.round(Math.max(260, Math.min(window.innerWidth * 0.6, right ? window.innerWidth - ev.clientX - 8 : ev.clientX - 8)));
-    document.documentElement.style.setProperty('--dockw', w + 'px');
-    dockGrip.dataset.w = w;
-  };
-  const up = () => {
-    dockGrip.removeEventListener('pointermove', move);
-    if (dockGrip.dataset.w) api.send('settings:set', { dockW: +dockGrip.dataset.w });
-  };
-  dockGrip.addEventListener('pointermove', move);
-  dockGrip.addEventListener('pointerup', up, { once: true });
-});
+// Resize a docked panel by dragging its inner edge (both sides share one width).
+for (const grip of Object.values(dockGrips)) {
+  grip.addEventListener('pointerdown', (e) => {
+    grip.setPointerCapture(e.pointerId);
+    const right = grip.dataset.side === 'right';
+    const move = (ev) => {
+      const w = Math.round(Math.max(260, Math.min(window.innerWidth * 0.45, right ? window.innerWidth - ev.clientX - 8 : ev.clientX - 8)));
+      document.documentElement.style.setProperty('--dockw', w + 'px');
+      grip.dataset.w = w;
+    };
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      if (grip.dataset.w) api.send('settings:set', { dockW: +grip.dataset.w });
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
+  });
+}
 
 /* ---------- sheets ---------- */
 
@@ -1468,7 +1482,7 @@ function fromButton(kind) {
 }
 
 async function openSheet(kind, arg) {
-  if (dock === kind) return closeDock();
+  if (isDocked(kind)) return closeDock(dockSide(kind));
   if (PLACEABLE[kind] && (placeOf(kind) === 'left' || placeOf(kind) === 'right')) {
     if (ui === kind) await closeUi(true);
     return openDock(kind, placeOf(kind), arg);
@@ -2650,7 +2664,7 @@ async function buildDownloads() {
     busy = true;
     const all = (await api.invoke('downloads')) || [];
     busy = false;
-    if (ui !== 'downloads' && dock !== 'downloads') return;
+    if (ui !== 'downloads' && !isDocked('downloads')) return;
     clear.hidden = !all.some((d) => d.state !== 'going');
     if (!all.length) return list.replaceChildren(h('p', null, 'Nothing downloaded yet. Files go to your Downloads folder.'));
     list.replaceChildren(
@@ -2919,7 +2933,7 @@ function buildClaude(root) {
     box.focus();
   };
   talkDraw = () => {
-    if (!log.isConnected && ui !== 'claude' && dock !== 'claude') return;
+    if (!log.isConnected && ui !== 'claude' && !isDocked('claude')) return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
       ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it, and can ring the thing to press. It cannot click or type for you.')]),
@@ -3157,7 +3171,7 @@ function buildLook() {
     return b;
   };
   const pass = S.pass.state === 'ready' ? `Loaded, version ${S.pass.version}. Sign in once and it stays signed in.` : S.pass.state === 'error' ? 'Could not load: ' + S.pass.error : 'Not found. It is copied from Vivaldi when Vivaldi has it installed.';
-  sheet.replaceChildren(
+  (paneRoot || sheet).replaceChildren(
     h('header', null, h('h1', null, 'Look')),
     h(
       'div',
@@ -3324,9 +3338,9 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 
 // A docked panel pulls off its edge the same way: drag its top away and it floats under the pointer.
-dockEl.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || !dock || !e.target.closest('#dock > header') || e.target.closest('button, input, a')) return;
-  const kind = dock;
+for (const dockEl of Object.values(dockEls)) dockEl.addEventListener('pointerdown', (e) => {
+  const kind = docks[dockEl.dataset.side];
+  if (e.button !== 0 || !kind || !e.target.closest('.dock > header') || e.target.closest('button, input, a')) return;
   const x0 = e.clientX;
   const y0 = e.clientY;
   const move = (m) => {
@@ -3710,7 +3724,7 @@ api.on('cmd', (name, a) => {
     },
     downloads: () => openSheet('downloads'),
     history: () => openSheet('history'),
-    'downloads:show': () => ui !== 'downloads' && dock !== 'downloads' && openSheet('downloads'),
+    'downloads:show': () => ui !== 'downloads' && !isDocked('downloads') && openSheet('downloads'),
     find: async () => {
       if (ui) await closeUi();
       openFind();
@@ -3760,7 +3774,7 @@ api.on('state', (s) => {
   else if (!blankActive() && ui === 'bar' && bar.mode === 'new' && bar.blank && S.tabs.length) closeUi();
   if (ui === 'over') markPick();
   if (ui === 'shield' && shieldDraw) shieldDraw();
-  if ((ui === 'downloads' || dock === 'downloads') && downDraw) downDraw();
+  if ((ui === 'downloads' || isDocked('downloads')) && downDraw) downDraw();
   const dn = $('#b-down');
   const dl = S.downloads || { n: 0, active: 0, pct: -1 };
   dn.hidden = !dl.n;
