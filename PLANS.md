@@ -38,6 +38,9 @@ asks for something new. Order inside a section = build order.
 ## Tiling
 
 - [x] Lanes like T3: drop on an edge to split, middle to replace. Layout picks itself (no setting).
+- [x] Ctrl+T or + while in tiles: what you open joins them as a tile beside the one you are on (Ctrl+Enter: own tab).
+- [ ] Drop a tab on a tiled set's tab in the strip to add it, without going into the set first.
+- [ ] Emoji picker on Ctrl+. (started: ui/emoji.js holds the list, not wired yet).
 - [ ] Drag the gap between tiles to resize them; double-click the gap to make them equal again.
 - [ ] Save a tiled set under a name and reopen it later (a workspace).
 - [ ] Maximise one tile for a moment (and back) without untiling.
