@@ -1163,7 +1163,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     push();
   });
   on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
-  on('before-input-event', onKey);
+  on('before-input-event', (e, input) => onKey(e, input, t));
   // Pages may only go to web addresses. No file:, no custom app launchers.
   const local = (target) => isFile(target) && isFile(wc.getURL());
   const guard = (e, target) => mayNavigate(target) || local(target) || e.preventDefault();
@@ -1431,7 +1431,8 @@ const activeWc = () => {
 /* ---------- keys and menus ---------- */
 
 let switching = false;
-function onKey(e, input) {
+let emojiTab = 0; // the page Ctrl+. was pressed in: the emoji picked is typed there
+function onKey(e, input, tab) {
   // Letting go of Ctrl ends the Ctrl+Tab switcher, wherever the keyboard is.
   if (input.type === 'keyUp' && input.key === 'Control' && switching) {
     switching = false;
@@ -1459,6 +1460,10 @@ function onKey(e, input) {
   else if (c && !s && k === 'e') cmd('claude');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
+  else if (c && !s && k === '.') {
+    emojiTab = tab && tab.url ? tab.id : 0;
+    cmd('emoji', { page: !!emojiTab });
+  }
   // Ctrl+Tab: straight to the next tab along the strip; with Shift, the one before. (Ctrl+PageDown and
   // Ctrl+PageUp do the same.) No waiting, nothing to hold.
   else if (c && (k === 'tab' || k === 'pagedown' || k === 'pageup')) step(k === 'pageup' || (k === 'tab' && s) ? -1 : 1);
@@ -2122,6 +2127,13 @@ function setupIpc() {
     importVivaldi();
     push();
   });
+  // The emoji picked in the picker, typed into the page Ctrl+. was pressed in, where its cursor is.
+  on('emoji:put', (s) => {
+    const t = tabs.get(emojiTab) || tabs.get(activeId);
+    if (!t || !t.url || typeof s !== 'string' || !s || s.length > 32) return;
+    t.view.webContents.focus();
+    t.view.webContents.insertText(s);
+  });
   on('find', (text, forward) => {
     const wc = activeWc();
     if (wc && text) wc.findInPage(String(text), { forward: forward !== false, findNext: true });
@@ -2337,6 +2349,10 @@ function shotRun() {
       // --out=1: the first account with Fable picked, which the made-up numbers say has run out
       if (arg('out')) settings.claude = { acct: 'claudeAgent', model: 'claude-fable-5-2', effort: 'high' };
       if (arg('pop')) setTimeout(() => win.webContents.send('cmd', 'chatpop', arg('pop')), 4800);
+    }
+    // --do=emoji: the emoji picker over the page (opened by the line that runs any --do); --q= types a search into it
+    if (act === 'emoji') {
+      if (arg('q')) setTimeout(() => win.webContents.executeJavaScript(`(() => { const q = document.querySelector('#emoji input'); q.value = ${JSON.stringify(arg('q'))}; q.dispatchEvent(new Event('input')); })()`), 5300);
     }
     if (act === 'formfile') {
       setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript('document.forms[0].submit()', true), 4000);

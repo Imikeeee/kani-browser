@@ -57,6 +57,7 @@ const ICONS = {
   chev: '<path d="m6 4 4 4-4 4"/>',
   check: '<path d="m3.5 8.5 3 3 6-7"/>',
   search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>',
+  clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/>',
 };
 const ico = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -875,6 +876,7 @@ function actions() {
   add('Look and settings', 'Ctrl+,', () => openSheet('look'), { stay: true });
   if (S.pass.state === 'ready') add('Proton Pass', 'Ctrl+Shift+X', () => api.send('pass:open'));
   if (t) add('Find on this page', 'Ctrl+F', () => openFind());
+  if (t && t.url) add('Emoji', 'Ctrl+.', () => setTimeout(() => openEmoji({ page: true }), 250));
   if (t) add('Close tab', 'Ctrl+W', () => api.send('tab:close', t.id));
   add('Reopen closed tab', 'Ctrl+Shift+T', () => api.send('tab:reopen'));
   PAIRS.forEach((p, i) => add('Colour: ' + p.name, '', () => api.send('settings:set', { pair: i, swap: false, hue: 0 }), { pair: p }));
@@ -3106,7 +3108,7 @@ function buildLook() {
     ['Tile a tab beside this one', 'Shift+click it'], ['Open a link behind this tab', 'Middle click'],
     ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+N'],
     ['Look and settings (this panel)', 'Ctrl+,'], ['Mail', 'Ctrl+M'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
-    ['Downloads', 'Ctrl+J'], ['Ask Claude about this page', 'Ctrl+E'], ['Proton Pass', 'Ctrl+Shift+X'],
+    ['Downloads', 'Ctrl+J'], ['Ask Claude about this page', 'Ctrl+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
     ['Find on page', 'Ctrl+F'], ['Reload', 'Ctrl+R'], ['Back, forward', 'Alt+Left, Alt+Right'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
     ['Whole screen', 'F11'], ['View as a phone', 'Ctrl+Shift+M'], ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
   ];
@@ -3417,6 +3419,143 @@ async function closeUi(keep) {
   }
 }
 
+/* ---------- emoji ---------- */
+
+// Ctrl+. anywhere: every emoji, as an iPhone keyboard lays them out, searchable by name. The one you pick is
+// typed where your cursor was, in the page or in one of Kani's own fields.
+const emojiEl = $('#emoji');
+let emojiNow = null; // { page, target } while the picker is open
+let emojiBuilt = false;
+const emojiQ = h('input', { placeholder: 'Search emoji', spellcheck: 'false', 'aria-label': 'Search emoji' });
+const emojiList = h('div', { class: 'list' });
+const emojiGroups = h('nav', { class: 'groups' });
+const emojiAll = () => (window.EMOJI || []).map(([name, s]) => [name, s.split('\n').map((x) => x.split('\t'))]);
+const emojiRecent = () => {
+  try {
+    return JSON.parse(localStorage.getItem('kani.emoji') || '[]').slice(0, 32);
+  } catch {
+    return [];
+  }
+};
+const emojiKeep = (ch) => {
+  try {
+    localStorage.setItem('kani.emoji', JSON.stringify([ch, ...emojiRecent().filter((x) => x !== ch)].slice(0, 32)));
+  } catch {}
+};
+const emojiCell = ([ch, name]) => h('button', { class: 'e', title: name, 'data-e': ch, onclick: () => emojiPut(ch) }, ch);
+function emojiDraw() {
+  const q = emojiQ.value.trim().toLowerCase();
+  const all = emojiAll();
+  if (q) {
+    const words = q.split(/\s+/);
+    const hits = all.flatMap(([, list]) => list).filter(([, name]) => words.every((w) => name.includes(w)));
+    emojiList.replaceChildren(hits.length ? h('div', { class: 'cells' }, hits.slice(0, 240).map(emojiCell)) : h('p', { class: 'none' }, 'No emoji by that name.'));
+    emojiGroups.hidden = true;
+    emojiList.scrollTop = 0;
+    return;
+  }
+  emojiGroups.hidden = false;
+  const names = new Map(all.flatMap(([, list]) => list).map(([ch, name]) => [ch, name]));
+  const recent = emojiRecent().filter((ch) => names.has(ch));
+  const sections = [...(recent.length ? [['Frequently used', recent.map((ch) => [ch, names.get(ch)])]] : []), ...all];
+  emojiList.replaceChildren(...sections.map(([name, list]) => h('section', { 'data-g': name }, h('h3', null, name), h('div', { class: 'cells' }, list.map(emojiCell)))));
+  emojiGroups.replaceChildren(
+    ...sections.map(([name, list]) =>
+      h('button', { title: name, 'data-g': name, onclick: () => emojiList.querySelector(`section[data-g="${name}"]`).scrollIntoView({ block: 'start' }) }, name === 'Frequently used' ? ico('clock') : list[0][0]),
+    ),
+  );
+  emojiSpy();
+}
+// the group you are scrolled to is the one lit along the bottom
+function emojiSpy() {
+  const top = emojiList.getBoundingClientRect().top + 8;
+  let on = '';
+  for (const s of emojiList.querySelectorAll('section')) if (s.getBoundingClientRect().top <= top) on = s.dataset.g;
+  on = on || (emojiList.querySelector('section') || { dataset: {} }).dataset.g;
+  for (const b of emojiGroups.children) b.classList.toggle('on', b.dataset.g === on);
+}
+emojiList.addEventListener('scroll', emojiSpy, { passive: true });
+emojiQ.addEventListener('input', emojiDraw);
+emojiQ.addEventListener('keydown', (e) => {
+  const first = emojiList.querySelector('.e');
+  if (e.key === 'Enter' && first) (e.preventDefault(), first.click());
+  if (e.key === 'ArrowDown' && first) (e.preventDefault(), first.focus());
+});
+// arrows move across the grid, a row is eight
+emojiList.addEventListener('keydown', (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 8, ArrowUp: -8 }[e.key];
+  if (!step || !e.target.matches('.e')) return;
+  e.preventDefault();
+  const cells = [...emojiList.querySelectorAll('.e')];
+  const at = cells.indexOf(e.target) + step;
+  if (at < 0) return emojiQ.focus();
+  const to = cells[Math.min(at, cells.length - 1)];
+  to.focus();
+  to.scrollIntoView({ block: 'nearest' });
+});
+const emojiOut = (e) => emojiNow && !emojiEl.contains(e.target) && closeEmoji();
+const emojiEsc = (e) => emojiNow && e.key === 'Escape' && (e.stopPropagation(), e.preventDefault(), closeEmoji(true));
+async function openEmoji(a) {
+  if (emojiNow) return closeEmoji(true);
+  const focused = document.activeElement;
+  const typeable = !!focused && focused !== document.body && (focused.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=radio])') || focused.isContentEditable);
+  const page = !!(a && a.page) || (!typeable && !!active() && !!active().url);
+  if (!page && !typeable) return;
+  emojiNow = { page, target: page ? null : focused };
+  if (!emojiBuilt) {
+    emojiBuilt = true;
+    emojiEl.replaceChildren(h('label', { class: 'find' }, ico('search'), emojiQ), emojiList, emojiGroups);
+  }
+  emojiQ.value = '';
+  await coverOn('emoji');
+  if (!emojiNow) return;
+  // over the field it types into, or near the top of the page
+  const st = stage.getBoundingClientRect();
+  const W = 372, H = 420;
+  let x = (st.width - W) / 2, y = 64;
+  if (!page) {
+    const r = focused.getBoundingClientRect();
+    x = Math.max(12, Math.min(st.width - W - 12, r.left - st.left));
+    y = r.top - st.top - H - 8 >= 8 ? r.top - st.top - H - 8 : Math.min(st.height - H - 8, r.bottom - st.top + 8);
+  }
+  emojiEl.style.left = x + 'px';
+  emojiEl.style.top = Math.max(8, y) + 'px';
+  emojiEl.hidden = false;
+  emojiDraw();
+  emojiList.scrollTop = 0;
+  emojiSpy();
+  Sound.play('panelOpen');
+  M.animate(emojiEl, { opacity: [0, 1], scale: [0.96, 1], y: [page ? -8 : 8, 0] }, SP);
+  emojiQ.focus();
+  document.addEventListener('pointerdown', emojiOut, true);
+  document.addEventListener('keydown', emojiEsc, true);
+}
+async function closeEmoji(back) {
+  const was = emojiNow;
+  if (!was) return null;
+  emojiNow = null;
+  document.removeEventListener('pointerdown', emojiOut, true);
+  document.removeEventListener('keydown', emojiEsc, true);
+  await M.animate(emojiEl, { opacity: 0, scale: 0.98 }, { type: 'tween', duration: 0.1 });
+  emojiEl.hidden = true;
+  coverOff('emoji');
+  // Esc goes back to where you were typing
+  if (back) {
+    if (was.page) api.send('page:focus');
+    else if (was.target.isConnected) was.target.focus();
+  }
+  return was;
+}
+async function emojiPut(ch) {
+  emojiKeep(ch);
+  const was = await closeEmoji();
+  if (!was) return;
+  if (was.page) return api.send('emoji:put', ch);
+  if (!was.target.isConnected) return;
+  was.target.focus();
+  document.execCommand('insertText', false, ch);
+}
+
 /* ---------- find ---------- */
 
 function openFind() {
@@ -3516,6 +3655,7 @@ api.on('cmd', (name, a) => {
     overview: () => openOver(),
     marks: () => openSheet('marks'),
     claude: () => openSheet('claude'),
+    emoji: () => openEmoji(a),
     chatask: () => claudeAsk(a || ''),
     chatpick: () => claudePick(a || {}),
     chatpop: () => claudePop(a),
