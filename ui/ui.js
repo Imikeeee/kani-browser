@@ -1,4 +1,4 @@
-/* global Motion, PAIRS, api */
+/* global Motion, PAIRS, Roll, api */
 const M = Motion;
 const SP = { type: 'spring', bounce: 0.24, visualDuration: 0.42 };
 const SOFT = { type: 'spring', bounce: 0, visualDuration: 0.22 };
@@ -101,10 +101,23 @@ const active = () => S && S.tabs.find((t) => t.id === S.activeId);
 /* ---------- look ---------- */
 
 let onLook = null; // the look sheet repaints its slider when the colours change
+// The look in use: a rolled or kept palette when one is picked, else the preset at the saved position.
+const curPal = () => {
+  const c = S.settings.custom;
+  return c && c.a && c.b ? c : PAIRS[S.settings.pair] || PAIRS[0];
+};
+// Roll: a new look worked out in ui/roll.js. The last eight stay in Look as "Rolled".
+function rollLook() {
+  const p = Roll.roll();
+  Sound.play('look', p.name.length);
+  // Kept here at once too, so two quick presses do not lose the first roll.
+  S.settings.rolls = [p, ...(S.settings.rolls || [])].slice(0, 8);
+  api.send('settings:set', { custom: p, rolls: S.settings.rolls, hue: 0, swap: false });
+}
 function applyLook() {
-  const { pair, hue, swap } = S.settings;
+  const { hue, swap } = S.settings;
   if (onLook) onLook();
-  const p = PAIRS[pair] || PAIRS[0];
+  const p = curPal();
   const shift = (c) => (hue ? `oklch(from ${c} l c calc(h + ${hue}))` : c);
   // Strength turns the ground colour down towards grey and leaves the ink and accent alone.
   const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
@@ -906,7 +919,8 @@ function actions() {
   if (t && t.url) add('Emoji', 'Ctrl+.', () => setTimeout(() => openEmoji({ page: true }), 250));
   if (t) add('Close tab', 'Ctrl+W', () => api.send('tab:close', t.id));
   add('Reopen closed tab', 'Ctrl+Shift+T', () => api.send('tab:reopen'));
-  PAIRS.forEach((p, i) => add('Colour: ' + p.name, '', () => api.send('settings:set', { pair: i, swap: false, hue: 0 }), { pair: p }));
+  PAIRS.forEach((p, i) => add('Colour: ' + p.name, '', () => api.send('settings:set', { pair: i, custom: null, swap: false, hue: 0 }), { pair: p }));
+  add('Roll the colours', '', () => rollLook());
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));
   return a;
 }
@@ -3104,8 +3118,8 @@ function buildLook() {
   const hue = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(s.hue) });
   // The slider is a strip of what you would get: ground on top, accent under it, at every position.
   const paintHue = () => {
-    const { pair, swap } = S.settings;
-    const p = PAIRS[pair] || PAIRS[0];
+    const { swap } = S.settings;
+    const p = curPal();
     const band = (c) => {
       const stops = [];
       for (let d = -180; d <= 180; d += 20) stops.push(`oklch(from ${c} l c calc(h + ${d}))`);
@@ -3114,8 +3128,31 @@ function buildLook() {
     hue.style.background = `${band(swap ? p.b : p.a)} top / 100% 50% no-repeat, ${band(p.c && !swap ? p.c : swap ? p.a : p.b)} bottom / 100% 50% no-repeat`;
   };
   paintHue();
-  onLook = () => (paintHue(), paintStrength());
+  onLook = () => (paintHue(), paintStrength(), drawMine());
   const presets = h('div', null);
+  // Rolled and kept looks sit above the presets. Keep saves the roll in use for good; Remove on a kept one
+  // puts it back among the rolled. Redrawn only when one of them or the pick changes.
+  const mine = h('div', null);
+  presets.append(mine);
+  let mineSig = null;
+  const drawMine = () => {
+    const { custom: cur, pair } = S.settings;
+    const kept = S.settings.kept || [];
+    const rolls = (S.settings.rolls || []).filter((p) => !kept.some((k) => k.id === p.id));
+    const sig = JSON.stringify([cur && cur.id, pair, rolls.map((p) => p.id), kept.map((p) => p.id)]);
+    if (sig === mineSig) return;
+    if (mineSig) hue.value = S.settings.hue;
+    mineSig = sig;
+    const isKept = cur && kept.some((p) => p.id === cur.id);
+    const group = (title, items, act) => (items.length ? [h('h3', { class: 'mine' }, title, act), h('div', { class: 'pairs' }, items.map((p) =>
+      h('button', { class: 'pair' + (cur && cur.id === p.id ? ' sel' : ''), title: p.name + ', ' + p.how, style: `background:${p.a};color:${p.b}`, onclick: () => (Sound.play('look', p.name.length), set({ custom: p, hue: 0, swap: false })) },
+        h('i', null, ...[p.c, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name))))] : []);
+    mine.replaceChildren(
+      ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep')),
+      ...group('Kept', kept, isKept && h('button', { class: 'opt', title: 'Puts it back among the rolled', onclick: () => set({ kept: kept.filter((p) => p.id !== cur.id), rolls: [cur, ...(S.settings.rolls || []).filter((p) => p.id !== cur.id)].slice(0, 8) }) }, 'Remove')),
+    );
+    [...presets.querySelectorAll(':scope > .pairs > .pair')].forEach((b, i) => b.classList.toggle('sel', !cur && i === pair));
+  };
   let box = null;
   let group = '';
   PAIRS.forEach((p, i) => {
@@ -3124,21 +3161,22 @@ function buildLook() {
       box = h('div', { class: 'pairs' });
       presets.append(h('h3', null, group), box);
     }
-    const btn = h('button', { class: 'pair' + (i === s.pair ? ' sel' : ''), title: p.name, style: `background:${p.a};color:${p.b}` }, h('i', null, ...[p.c || p.b, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name));
+    const btn = h('button', { class: 'pair' + (!s.custom && i === s.pair ? ' sel' : ''), title: p.name, style: `background:${p.a};color:${p.b}` }, h('i', null, ...[p.c || p.b, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name));
     btn.addEventListener('click', () => {
       presets.querySelectorAll('.pair').forEach((b) => b.classList.toggle('sel', b === btn));
       hue.value = 0;
       Sound.play('look', i);
-      set({ pair: i, hue: 0, swap: false });
+      set({ pair: i, custom: null, hue: 0, swap: false });
     });
     box.append(btn);
   });
+  drawMine();
   hue.addEventListener('input', () => set({ hue: +hue.value }));
   const strength = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.strength ?? 100) });
   // The strip shows the ground from grey to full colour.
   const paintStrength = () => {
-    const { pair, swap, hue: d } = S.settings;
-    const p = PAIRS[pair] || PAIRS[0];
+    const { swap, hue: d } = S.settings;
+    const p = curPal();
     const c = `oklch(from ${swap ? p.b : p.a} l c calc(h + ${d || 0}))`;
     strength.style.background = `linear-gradient(to right in oklch, oklch(from ${c} l 0 h), ${c})`;
   };
@@ -3198,7 +3236,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
         // The two sliders stay in view while the looks scroll under them, so you can pick one and tune it at once.
         h('div', { class: 'pin' },
         h('h2', null, 'Colours'),
-        h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset')),
+        h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
         ),
         presets,

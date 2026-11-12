@@ -36,7 +36,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null };
+const DEFAULTS = { pair: 0, custom: null, rolls: [], kept: [], hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -57,6 +57,12 @@ let fullRect = null;
 let cover = false;
 let htmlFullscreen = false;
 let settings = { ...DEFAULTS };
+// The look in use: a rolled or kept palette (settings.custom) when one is picked, else the preset at the saved position.
+const HEX = /^#[0-9a-f]{6}$/i;
+const curPal = () => {
+  const c = settings.custom;
+  return c && HEX.test(c.a) && HEX.test(c.b) && (!c.c || HEX.test(c.c)) ? c : PAIRS[settings.pair] || PAIRS[0];
+};
 let marks = [];
 let markSet = new Set();
 let history = new Map();
@@ -815,7 +821,7 @@ function askBox(o) {
   return new Promise((resolve) => {
     const parent = win;
     if (!parent || parent.isDestroyed()) return resolve(null);
-    const p = PAIRS[settings.pair] || PAIRS[0];
+    const p = curPal();
     const a = settings.swap ? p.b : p.a;
     const b = settings.swap ? p.a : p.b;
     const pb = parent.getBounds();
@@ -1619,7 +1625,7 @@ function stripMenu() {
 /* ---------- Kani's look on websites ---------- */
 
 const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || 'off';
-const lookPal = () => sitelook.palette(PAIRS[settings.pair] || PAIRS[0], settings.swap);
+const lookPal = () => sitelook.palette(curPal(), settings.swap);
 function lookOn(wc) {
   const look = lookOf(wc.getURL());
   if (look !== 'off') sitelook.apply(wc, look, lookPal());
@@ -1724,7 +1730,7 @@ function pageMenu(id, p) {
 /* ---------- look ---------- */
 
 function applyLook() {
-  const p = PAIRS[settings.pair] || PAIRS[0];
+  const p = curPal();
   const dark = settings.swap ? !p.dark : p.dark;
   nativeTheme.themeSource = dark ? 'dark' : 'light';
   each(() => win.setBackgroundColor(settings.swap ? p.b : p.a));
@@ -2069,7 +2075,7 @@ function setupIpc() {
   on('settings:set', (patch) => {
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     applyLook();
-    if (patch && ('pair' in patch || 'swap' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') sitelook.apply(t.view.webContents, 'tint', lookPal());
+    if (patch && ('pair' in patch || 'swap' in patch || 'custom' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') sitelook.apply(t.view.webContents, 'tint', lookPal());
     push();
   });
   on('marks:toggle', () => markKey());
@@ -2331,6 +2337,8 @@ function shotRun() {
   if (SHOT) {
     const act = arg('do');
     menu.setTest(true);
+    // --uijs=code runs that in the UI after --uiat ms (6000 if not given), to picture one state of it.
+    if (arg('uijs')) setTimeout(() => win.webContents.executeJavaScript(arg('uijs')).catch((e) => console.log('uijs:', String(e))), +arg('uiat') || 6000);
     tip.setTest(true);
     // Test runs are silent. --do=sounds plays every sound once (run it with --mute-audio) and prints any that throw.
     settings.sound = act === 'sounds' ? 60 : 0;
