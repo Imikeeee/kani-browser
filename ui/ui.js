@@ -1453,6 +1453,8 @@ async function openDock(kind, side, arg) {
   Sound.play('panelOpen');
   await buildPanel(kind, dockEls[side], arg);
   renderTabs();
+  // The panel that was floating (or the bar) held the page as a still picture; docked, the page is live again.
+  if (!ui) coverOff('ui');
 }
 // side: 'left' or 'right' (or the panel's name); quiet: another panel is taking its place
 function closeDock(side, quiet) {
