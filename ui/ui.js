@@ -854,7 +854,7 @@ const ENGINES = { ddg: 'DuckDuckGo', google: 'Google', brave: 'Brave', kagi: 'Ka
 
 function goTo(text, mods) {
   holdBlank();
-  api.send('nav:go', { text, newTab: bar.mode === 'new' || !!(mods && mods.ctrl), beside: !!(mods && mods.shift) });
+  api.send('nav:go', { text, newTab: bar.mode === 'new' || !!(mods && mods.ctrl), beside: !!(mods && mods.shift) || (bar.tile && !(mods && mods.ctrl)) });
 }
 
 function actions() {
@@ -957,9 +957,15 @@ async function runItem(it, mods) {
 }
 
 async function openBar(m) {
+  // newtile: Ctrl+T or + while in tiles. It is the new tab bar, and what you open joins the tiles.
+  const tile = m === 'newtile';
+  if (tile) m = 'new';
+  bar.tile = tile;
+  $('#hint').replaceChildren(...(tile ? ['Enter adds it as a tile', 'Ctrl+Enter in a tab of its own', 'Esc to close'] : ['Enter to open', 'Ctrl+Enter in a new tab', 'Shift+Enter beside this page', 'Esc to close']).map((s) => h('span', null, s)));
   if (ui === 'bar' && bar.mode === m) return q.select();
   if (ui) await closeUi(true);
   ui = 'bar';
+  bar.tile = tile;
   Sound.play('barOpen');
   bar.mode = m;
   bar.blank = m === 'new' && blankActive();
@@ -1303,7 +1309,7 @@ async function leaveTo(url, e) {
 
 // A site card grows into the page it opens.
 async function openSite(card, url, e) {
-  if (e.shiftKey && S.tabs.length) return leaveTo(url, e);
+  if ((e.shiftKey || bar.tile) && S.tabs.length) return leaveTo(url, { shiftKey: true });
   const st = stage.getBoundingClientRect();
   const r = $('.shot', card).getBoundingClientRect();
   const fly = h('div', { class: 'fly' });
@@ -3368,6 +3374,7 @@ async function closeUi(keep) {
   const was = ui;
   if (!was) return;
   ui = null;
+  if (was === 'bar') bar.tile = false;
   if (was === 'bar' && keep && (homeUnder || (!S.tabs.length && bar.mode === 'new'))) {
     // Nothing is open, so home stays where it is and the next surface opens over it.
   } else if (was === 'bar') {

@@ -1239,6 +1239,9 @@ function closeTab(id) {
 // closes only itself. (Already on an unused new tab: that one is used again.)
 function newTab() {
   const t = tabs.get(activeId);
+  // In tiles, the new page joins them: the bar opens over the tiles and what you open becomes a tile beside the
+  // one you are on (Ctrl+Enter still gives it a tab of its own).
+  if (t && t.group && t.url && shownIds().length < MAX_TILES) return cmd('bar', 'newtile');
   if (t && (t.url || t.app)) createTab('', { at: order.indexOf(activeId) + 1 });
   cmd('bar', 'new');
 }
@@ -1265,6 +1268,7 @@ function go({ text, newTab, beside, bg }) {
   }
   const t = tabs.get(activeId);
   if (blank && !bg) newTab = beside = false;
+  if (beside && t && t.group && t.url && shownIds().length < MAX_TILES) return splitTile(createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }), activeId, 'right');
   if (beside && t && shownIds().length < MAX_TILES) return cmd('tile', createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }));
   // bg: a middle click, or "Open in a new tab": the tab opens behind, you stay where you are.
   if (bg) return void createTab(url, { activate: false, at: t ? order.indexOf(activeId) + 1 + bgRun++ : order.length });
