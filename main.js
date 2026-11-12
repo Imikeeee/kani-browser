@@ -2725,6 +2725,7 @@ function claudeHooks() {
       const t = tabs.get(n);
       return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized() } : null;
     },
+    look: () => uiLook,
     seen: (id) => {
       const t = tabs.get(id);
       if (!t) return;

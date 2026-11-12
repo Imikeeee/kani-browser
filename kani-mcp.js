@@ -17,8 +17,21 @@ const TOOLS = [
   },
   {
     name: 'read',
-    description: "The address and visible text of a tab in Sean's Kani browser. Without a tab id, the one he is on.",
-    inputSchema: { type: 'object', properties: { tab: { type: 'number', description: 'Tab id from tabs' } } },
+    description: "The address and text of a tab in Sean's Kani browser. Without a tab id, the one he is on. Gives the page's main part when it has one; full: true for everything (menus, footer).",
+    inputSchema: { type: 'object', properties: { tab: { type: 'number', description: 'Tab id from tabs' }, full: { type: 'boolean' } } },
+  },
+  {
+    name: 'point',
+    description:
+      "Ring things on the page in Sean's Kani browser so he can press them himself: each step names the words on a button, link, menu item or field, and gets a numbered ring with a short note. Use when he asks where something is or how to do something on the page. Rings clear when he clicks or presses Esc. Read or look first to know the exact words.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tab: { type: 'number', description: 'Tab id from tabs' },
+        steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string', description: 'The words on the thing' }, note: { type: 'string', description: 'A few words shown beside the ring' } }, required: ['text'] } },
+      },
+      required: ['steps'],
+    },
   },
 ];
 
@@ -51,11 +64,12 @@ function ask(body) {
 }
 
 async function call(name, args) {
-  const r = await ask({ do: name, tab: args && args.tab });
+  const r = await ask({ do: name, tab: args && args.tab, full: !!(args && args.full), steps: args && args.steps });
   if (r.error) return { content: [{ type: 'text', text: r.error }], isError: true };
   if (name === 'tabs') return { content: [{ type: 'text', text: r.tabs.map((t) => `${t.id}${t.active && t.front ? ' (he is here)' : t.active ? ' (front of its window)' : ''}  ${t.title}\n   ${t.url}`).join('\n') || 'No tabs.' }] };
+  if (name === 'point') return { content: [{ type: 'text', text: r.steps.map((s) => `${s.step}. "${s.text}": ${s.found ? 'ringed, on "' + s.on + '"' : 'not found on the page'}`).join('\n') }] };
   if (name === 'look') return { content: [{ type: 'text', text: `${r.title}\n${r.url}` }, { type: 'image', data: r.png, mimeType: 'image/png' }] };
-  return { content: [{ type: 'text', text: `${r.title}\n${r.url}\n\n${r.text}${r.cut ? '\n\n(cut short)' : ''}` }] };
+  return { content: [{ type: 'text', text: `${r.title}\n${r.url}\n\n${r.text}${r.cut ? '\n\n(cut short)' : ''}${r.part === 'main' ? '\n\n(main part only; full: true for the whole page)' : ''}` }] };
 }
 
 const send = (m) => process.stdout.write(JSON.stringify(m) + '\n');

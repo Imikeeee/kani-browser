@@ -1,6 +1,7 @@
 // The door Claude uses to see Kani's tabs (PLANS.md, "Claude in Kani"). Local only: it listens on 127.0.0.1, and
 // every ask must carry the key written to claude-door.json in the profile, which only Sean's own user can read.
-// What it can do: list the tabs, take a picture of one, read one's address and text. It cannot click or type.
+// What it can do: list the tabs, take a picture of one, read one's address and text, and ring things on the page
+// for Sean to press. It cannot click or type.
 // Private windows, the Mail tab and mail messages are never shown to it.
 const http = require('http');
 const crypto = require('crypto');
@@ -25,12 +26,110 @@ async function answer(ask) {
     return { title: t.title, url: t.url, png: img.toPNG().toString('base64') };
   }
   if (ask.do === 'read') {
-    // run apart from the page's own scripts, so the page cannot change what Claude is told
-    const text = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: 'document.body ? document.body.innerText : ""' }]).catch(() => '');
-    const s = String(text || '');
-    return { title: t.title, url: t.url, text: s.slice(0, TEXT_MAX), cut: s.length > TEXT_MAX };
+    // The page's main part when it has one (cheaper: no menus, footers, sidebars), the whole page when asked.
+    // Run apart from the page's own scripts, so the page cannot change what Claude is told.
+    const code = `(() => {
+      const all = document.body ? document.body.innerText : '';
+      const m = ${ask.full ? 'null' : "document.querySelector('main, [role=main], article')"};
+      const t = m ? m.innerText : '';
+      return t.length > 400 ? { text: t, part: 'main' } : { text: all, part: 'all' };
+    })()`;
+    const r = (await wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]).catch(() => null)) || { text: '', part: 'all' };
+    const s = String(r.text || '');
+    return { title: t.title, url: t.url, text: s.slice(0, TEXT_MAX), cut: s.length > TEXT_MAX, part: r.part };
+  }
+  if (ask.do === 'point') {
+    if (!t.visible) return { error: 'That tab is not on screen. Ask Sean to show it first.' };
+    const steps = (Array.isArray(ask.steps) ? ask.steps : []).slice(0, 8).map((s) => ({ text: String((s && s.text) || '').slice(0, 200), note: String((s && s.note) || '').slice(0, 80) }));
+    if (!steps.length) return { error: 'Say what to ring: steps, each with the text on the thing.' };
+    const r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `(${ring.toString()})(${JSON.stringify(steps)}, ${JSON.stringify(hooks.look())})` }]).catch((e) => ({ error: String(e.message || e) }));
+    await new Promise((ok) => setTimeout(ok, 150)); // the rings are on screen before a look that follows
+    return r;
   }
   return { error: 'Unknown ask.' };
+}
+
+// Runs inside the page (in a world of its own): finds each thing by the words on it and draws a numbered ring
+// around it, on top of the page, untouchable. Esc, a click or a new ask takes the rings away.
+function ring(steps, look) {
+  const old = window.__kaniRings;
+  if (old) old();
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const nameOf = (e) => norm(e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder || e.title || e.alt || '');
+  const seen = (e) => {
+    const r = e.getBoundingClientRect();
+    const st = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity !== 0;
+  };
+  const ACT = 'a,button,input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],[role=checkbox],[role=switch],[onclick],[tabindex]';
+  const area = (e) => e.getBoundingClientRect().width * e.getBoundingClientRect().height;
+  const pick = (list) => list.sort((a, b) => area(a) - area(b))[0];
+  const find = (want) => {
+    const w = norm(want);
+    if (!w) return null;
+    const acts = [...document.querySelectorAll(ACT)].filter(seen);
+    for (const test of [(n) => n === w, (n) => n.startsWith(w), (n) => n.includes(w)]) {
+      const hit = pick(acts.filter((e) => test(nameOf(e))));
+      if (hit) return hit;
+    }
+    // words that are not on anything pressable: the smallest thing that carries them
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const holders = [];
+    for (let n; (n = walk.nextNode()); ) if (norm(n.nodeValue).includes(w) && n.parentElement && seen(n.parentElement)) holders.push(n.parentElement);
+    return pick(holders.filter((e) => norm(e.innerText).length < w.length * 4 + 20));
+  };
+  const host = document.createElement('kani-rings');
+  host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+  const root = host.attachShadow({ mode: 'closed' });
+  const c = (look && look.c && look.c.trim()) || '#e8590c';
+  const a = (look && look.a && look.a.trim()) || '#fff';
+  const css = document.createElement('style');
+  css.textContent = `.r{position:fixed;border:2px solid ${c};border-radius:8px;box-sizing:border-box}
+.n{position:fixed;background:${c};color:${a};font:600 12px/1 system-ui,sans-serif;padding:5px 8px;border-radius:6px;white-space:nowrap}`;
+  root.append(css);
+  const out = [];
+  const drawn = [];
+  steps.forEach((s, i) => {
+    const e = find(s.text);
+    if (!e) return out.push({ step: i + 1, text: s.text, found: false });
+    const r = document.createElement('div');
+    r.className = 'r';
+    const n = document.createElement('div');
+    n.className = 'n';
+    n.textContent = (steps.length > 1 ? i + 1 + '. ' : '') + (s.note || s.text);
+    root.append(r, n);
+    drawn.push({ e, r, n });
+    out.push({ step: i + 1, text: s.text, found: true, on: nameOf(e).slice(0, 80) });
+  });
+  if (drawn.length) {
+    const first = drawn[0].e.getBoundingClientRect();
+    if (first.top < 0 || first.bottom > innerHeight) drawn[0].e.scrollIntoView({ block: 'center' });
+  }
+  let live = true;
+  const place = () => {
+    if (!live) return;
+    for (const d of drawn) {
+      const b = d.e.getBoundingClientRect();
+      Object.assign(d.r.style, { left: b.left - 4 + 'px', top: b.top - 4 + 'px', width: b.width + 8 + 'px', height: b.height + 8 + 'px' });
+      const below = b.top < 34;
+      Object.assign(d.n.style, { left: Math.max(4, b.left - 4) + 'px', top: (below ? b.bottom + 8 : b.top - 30) + 'px' });
+    }
+    requestAnimationFrame(place);
+  };
+  const key = (e) => e.key === 'Escape' && stop();
+  const stop = () => {
+    live = false;
+    host.remove();
+    removeEventListener('keydown', key, true);
+    removeEventListener('pointerdown', stop, true);
+    window.__kaniRings = null;
+  };
+  addEventListener('keydown', key, true);
+  addEventListener('pointerdown', stop, true);
+  window.__kaniRings = stop;
+  document.documentElement.append(host);
+  place();
+  return { steps: out };
 }
 
 function open(file, h) {
