@@ -2326,6 +2326,10 @@ function shotRun() {
       setTimeout(() => cmd('claude'), 3000);
       if (arg('t3')) setTimeout(() => win.webContents.send('cmd', 'chatpick', { project: 'p1', thread: 't1' }), 3800);
       else setTimeout(() => win.webContents.send('cmd', 'chatask', 'Where do I set my API keys on this page?'), 3800);
+      // --pop=place opens the list of where to talk, --pop=model the account, model and effort picker
+      // --out=1: the first account with Fable picked, which the made-up numbers say has run out
+      if (arg('out')) settings.claude = { acct: 'claudeAgent', model: 'claude-fable-5-2', effort: 'high' };
+      if (arg('pop')) setTimeout(() => win.webContents.send('cmd', 'chatpop', arg('pop')), 4800);
     }
     if (act === 'formfile') {
       setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript('document.forms[0].submit()', true), 4000);
@@ -2801,8 +2805,9 @@ app.whenReady().then(() => {
 app.on('will-quit', () => chat.stop());
 // --do=chat: made-up T3 projects and chats too
 function shotT3(op) {
-  if (op.do === 'projects') return [{ id: 'p1', title: 'Prettier Web' }, { id: 'p2', title: 'Daygo City' }, { id: 'p3', title: 'kani-browser' }];
-  if (op.do === 'threads') return [{ id: 't1', title: 'Client site for Sakura', status: 'completed' }, { id: 't2', title: 'Pricing page', status: 'completed' }];
+  const back = (min) => new Date(Date.now() - min * 60000).toISOString();
+  if (op.do === 'projects') return [{ id: 'p1', title: 'Prettier Web', count: 3 }, { id: 'p2', title: 'Daygo City', count: 12 }, { id: 'p3', title: 'kani-browser', count: 1 }, { id: 'p4', title: 'making money', count: 2 }, { id: 'p5', title: 'paddock', count: 0 }];
+  if (op.do === 'threads') return [{ id: 't3', title: 'Booking form for the izakaya', status: 'running', at: back(1) }, { id: 't1', title: 'Client site for Sakura', status: 'completed', at: back(55) }, { id: 't2', title: 'Pricing page', status: 'completed', at: back(60 * 26) }];
   if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Is the menu page done?' }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
   return { ok: true };
 }

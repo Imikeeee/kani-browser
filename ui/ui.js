@@ -53,6 +53,10 @@ const ICONS = {
   float: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><rect x="5" y="5.5" width="6" height="5" rx="1" class="fill"/>',
   full: '<rect x="2.5" y="3" width="11" height="10" rx="1.5" class="fill"/>',
   tabicon: '<path d="M2.5 13V5.5A1.5 1.5 0 0 1 4 4h3.5l1.5 2h3A1.5 1.5 0 0 1 13.5 7.5V13z"/>',
+  page: '<rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.6 6h4.8M5.6 8.5h4.8"/>',
+  chev: '<path d="m6 4 4 4-4 4"/>',
+  check: '<path d="m3.5 8.5 3 3 6-7"/>',
+  search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>',
 };
 const ico = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -2669,14 +2673,126 @@ api.on('chat', (ev) => {
   talkDraw();
 });
 
-const where = { project: '', thread: '', title: '' };
+const where = { project: '', thread: '', ptitle: '', title: '' };
 let t3Poll = 0;
+let t3Projects = []; // T3's projects, kept so the list shows at once the next time
+const t3Chats = new Map(); // project id -> its chats, kept the same way
+// Two letters for a name, as T3 makes them: the first letters of two words, or a word's first and last letter.
+const twoLetters = (name) => {
+  const w = String(name || '').trim().split(/[\s\-_.]+/).filter(Boolean);
+  const s = w.length > 1 ? w[0][0] + w[1][0] : w[0] ? w[0][0] + w[0].slice(-1) : '?';
+  return s.toUpperCase();
+};
+// The square with two letters T3 puts before a project or an account. turn: each project gets a hue of its own,
+// turned from the look's accent, so the colours still come from the look.
+const monogram = (name, turn) => {
+  let n = 0;
+  for (const ch of String(name)) n = (n * 31 + ch.codePointAt(0)) % 360;
+  return h('span', { class: 'mono', style: turn ? `--t:${n}` : null }, turn ? twoLetters(name) : String(name).slice(0, 2).toUpperCase());
+};
+const ago = (iso) => {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (!(s >= 0)) return '';
+  return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : s < 604800 ? Math.floor(s / 86400) + 'd' : Math.floor(s / 604800) + 'w';
+};
+// "Fri 7 PM": when a limit starts again
+const resetsAt = (iso) => {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const hour = d.toLocaleTimeString('en-US', d.getMinutes() ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' });
+  return (d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ') + hour;
+};
+// One list open at a time over the panel (where to talk, or account and model). Esc or a click outside shuts it.
+let popShut = () => {};
+function popOpen(el, btn, from) {
+  popShut();
+  el.hidden = false;
+  btn.classList.add('open');
+  const turn = (el.turn = (el.turn || 0) + 1);
+  M.animate(el, { opacity: [0, 1], y: [from, 0] }, SOFT);
+  const out = (e) => !el.contains(e.target) && !btn.contains(e.target) && popShut();
+  const away = () => popShut();
+  // Esc shuts the list and goes no further, so the panel behind it stays
+  const esc = (e) => e.key === 'Escape' && (e.stopPropagation(), popShut(), btn.focus());
+  document.addEventListener('keydown', esc, true);
+  popShut = () => {
+    popShut = () => {};
+    document.removeEventListener('keydown', esc, true);
+    document.removeEventListener('pointerdown', out, true);
+    window.removeEventListener('blur', away);
+    btn.classList.remove('open');
+    M.animate(el, { opacity: 0 }, { type: 'tween', duration: 0.1 }).then(() => el.turn === turn && (el.hidden = true));
+  };
+  document.addEventListener('pointerdown', out, true);
+  window.addEventListener('blur', away);
+}
+// Inside a list, the arrows move between its rows.
+function popKeys(el) {
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = [...el.querySelectorAll('button, input')];
+    const to = rows[rows.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (to) (e.preventDefault(), to.focus());
+  });
+}
 function buildClaude(root) {
   const log = h('div', { class: 'talk' });
-  const projSel = h('select', { title: 'Talk about this page, or in one of your T3 projects' });
-  const threadSel = h('select', { title: 'A chat in that project, the same one T3 shows', hidden: '' });
-  const openT3 = h('a', { class: 'opt', title: 'This chat in T3', hidden: '' }, 'T3');
+  const placeBtn = h('button', { class: 'spot', title: 'Talk about this page, or in one of your T3 projects' });
+  const placeList = h('div', { class: 'pop spots', hidden: '' });
+  const openT3 = h('button', { class: 'opt', title: 'Open this chat in T3', hidden: '' }, 'T3');
+  let openProj = ''; // the project whose chats are showing in the list
   let quick = []; // the page chat, kept while a T3 chat is shown
+  const drawPlace = () => {
+    const p = t3Projects.find((x) => x.id === where.project);
+    if (p) where.ptitle = p.title;
+    placeBtn.replaceChildren(
+      ...(where.project ? [monogram(where.ptitle, true), h('span', null, where.ptitle), h('i', null, where.thread ? where.title || 'Chat' : 'New chat')] : [ico('page'), h('span', null, 'This page')]),
+      ico('chev'),
+    );
+  };
+  const drawPlaces = () => {
+    const rows = [h('button', { class: 'prow' + (where.project ? '' : ' on'), onclick: () => (popShut(), choose('', '')) }, ico('page'), h('span', null, 'This page'))];
+    for (const p of t3Projects) {
+      const open = openProj === p.id;
+      rows.push(h('button', { class: 'prow' + (open ? ' open' : ''), onclick: () => showChats(open ? '' : p.id) }, monogram(p.title, true), h('span', null, p.title), p.count ? h('i', null, String(p.count)) : '', ico('chev')));
+      if (!open) continue;
+      const list = t3Chats.get(p.id);
+      rows.push(h('button', { class: 'crow' + (where.project === p.id && !where.thread ? ' on' : ''), onclick: () => (popShut(), choose(p.id, '')) }, ico('plus'), h('span', null, 'New chat')));
+      for (const t of list || [])
+        rows.push(h('button', { class: 'crow' + (where.thread === t.id ? ' on' : ''), onclick: () => (popShut(), choose(p.id, t.id)) }, h('span', null, t.title || 'Untitled'), t.status === 'running' ? h('i', { class: 'busy' }, 'Working') : h('i', null, ago(t.at))));
+      if (!list) rows.push(h('p', { class: 'note' }, 'Getting its chats from T3…'));
+    }
+    if (!t3Projects.length) rows.push(h('p', { class: 'note' }, 'No T3 projects found. Add one in T3 and it shows here.'));
+    placeList.replaceChildren(...rows);
+  };
+  const loadChats = async (project) => {
+    const list = (await api.invoke('t3', { do: 'threads', project })) || [];
+    t3Chats.set(project, list);
+    if (!placeList.hidden) drawPlaces();
+    return list;
+  };
+  const showChats = (project) => {
+    openProj = project;
+    drawPlaces();
+    if (project) loadChats(project);
+  };
+  const loadProjects = () =>
+    api.invoke('t3', { do: 'projects' }).then((list) => {
+      t3Projects = list || [];
+      drawPlace();
+      if (!placeList.hidden) drawPlaces();
+    });
+  const openPlaces = () => {
+    if (!placeList.hidden) return popShut();
+    openProj = where.project;
+    placeList.style.maxHeight = Math.max(200, root.clientHeight - 170) + 'px';
+    drawPlaces();
+    popOpen(placeList, placeBtn, -6);
+    loadProjects();
+    if (openProj) loadChats(openProj);
+  };
+  placeBtn.onclick = openPlaces;
+  popKeys(placeList, placeBtn);
   const showT3 = async (keepScroll) => {
     if (!where.thread) return;
     const r = await api.invoke('t3', { do: 'show', thread: where.thread });
@@ -2684,6 +2800,8 @@ function buildClaude(root) {
     talk.length = 0;
     talk.push(...r.messages.map((m) => ({ who: m.who, text: m.text, notes: [] })));
     talking = r.busy;
+    if (r.title) where.title = r.title;
+    drawPlace();
     openT3.hidden = !r.link;
     openT3.onclick = () => (api.send('nav:go', { text: r.link, tab: true }));
     talkDraw();
@@ -2692,36 +2810,25 @@ function buildClaude(root) {
     // while T3 is working on it, the answer is fetched again every few seconds
     if (r.busy) t3Poll = setTimeout(() => (log.isConnected ? showT3(true) : 0), 3000);
   };
-  const loadThreads = async (pick) => {
-    threadSel.replaceChildren(h('option', { value: '' }, 'New chat'));
-    threadSel.hidden = !where.project;
-    if (!where.project) return;
-    const list = (await api.invoke('t3', { do: 'threads', project: where.project })) || [];
-    threadSel.replaceChildren(h('option', { value: '' }, 'New chat'), ...list.map((t) => h('option', { value: t.id }, (t.status === 'running' ? 'Working: ' : '') + t.title)));
-    threadSel.value = pick !== undefined ? pick : where.thread;
-  };
   const choose = async (project, thread) => {
     if (!where.project && project) quick = talk.splice(0);
     clearTimeout(t3Poll);
     where.project = project;
     where.thread = thread || '';
-    projSel.value = project;
+    where.ptitle = (t3Projects.find((p) => p.id === project) || {}).title || '';
+    where.title = ((t3Chats.get(project) || []).find((t) => t.id === thread) || {}).title || '';
     talk.length = 0;
     talking = false;
     openT3.hidden = true;
     if (!project) talk.push(...quick);
-    await loadThreads(where.thread);
-    if (where.thread) await showT3();
+    drawPlace();
     talkDraw();
+    if (where.thread) await showT3();
   };
   claudePick = (p) => choose(p.project || '', p.thread || '');
-  projSel.onchange = () => choose(projSel.value, '');
-  threadSel.onchange = () => choose(where.project, threadSel.value);
-  api.invoke('t3', { do: 'projects' }).then((list) => {
-    projSel.replaceChildren(h('option', { value: '' }, 'This page'), ...(list || []).map((p) => h('option', { value: p.id }, p.title)));
-    projSel.value = where.project;
-    if (where.project) loadThreads();
-  });
+  claudePop = (which) => (which === 'place' ? openPlaces() : openPicker());
+  drawPlace();
+  loadProjects();
   const box = h('textarea', { rows: 1, placeholder: 'Ask about this page' });
   const fresh = h('button', { class: 'opt', title: 'Start a new conversation' }, 'New');
   const ask = async (text) => {
@@ -2740,7 +2847,8 @@ function buildClaude(root) {
       r = await api.invoke('t3', { do: 'start', project: where.project, text, provider: c.acct, model: c.model });
       if (r && r.id) {
         where.thread = r.id;
-        await loadThreads(r.id);
+        where.title = ((await loadChats(where.project)).find((t) => t.id === r.id) || {}).title || '';
+        drawPlace();
       }
     }
     if (!r || r.error) {
@@ -2786,9 +2894,9 @@ function buildClaude(root) {
     );
     if (end) log.scrollTop = log.scrollHeight;
     fresh.hidden = !talk.length;
-    box.placeholder = !where.project ? 'Ask about this page' : where.thread ? 'Write in this chat (T3 has it too)' : 'Start a chat in ' + (projSel.selectedOptions[0] || {}).textContent;
+    box.placeholder = !where.project ? 'Ask about this page' : where.thread ? 'Write in this chat (T3 has it too)' : 'Start a chat in ' + (where.ptitle || 'this project');
     // an existing T3 chat keeps its own account and model
-    opts.hidden = !!where.thread;
+    pickBtn.hidden = !!where.thread || !now;
     const { used, room } = talkFill;
     fill.hidden = !used || !!where.project;
     if (used) {
@@ -2796,32 +2904,115 @@ function buildClaude(root) {
       fill.title = `The conversation takes ${used.toLocaleString()} of ${room.toLocaleString()} tokens Claude can hold. New starts empty.`;
     }
   };
-  const opts = h('div', { class: 'opts' });
   const fill = h('span', { class: 'fill', hidden: '' });
-  const EFFORT = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
+  // One button under the field, as in T3: account, model, effort. It opens the three columns T3's picker has,
+  // and under them what each account has left, in words.
+  const EFFORT = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra High'], ['max', 'Max']];
+  const pickBtn = h('button', { class: 'pick', title: 'Account, model and how hard it thinks', hidden: '' });
+  const rail = h('div', { class: 'rail' });
+  const findBox = h('input', { placeholder: 'Search models…', spellcheck: 'false' });
+  const models = h('div', { class: 'models' });
+  const think = h('div', { class: 'think' });
+  const leftBox = h('div', { class: 'left' });
+  const picker = h('div', { class: 'pop picker', hidden: '' }, rail, h('div', { class: 'mid' }, h('label', { class: 'find' }, ico('search'), findBox), models), think, leftBox);
+  let known = null; // the accounts and models T3 is set up with
+  let now = null; // the ones picked
+  let left = null; // what each account has left (chat:usage)
+  const modelName = (id) => ((known.models.find((x) => x.id === id) || {}).name || id);
+  // The limit that has run out for this account and model, if one has. A limit named after a model counts only for it.
+  const outOf = (acct, model) => {
+    const u = (left || []).find((x) => x.id === acct);
+    const name = modelName(model).toLowerCase();
+    return ((u && u.limits) || []).find((l) => l.left <= 0 && (!l.week || l.name === 'All models' || name.includes(l.name.toLowerCase()))) || null;
+  };
+  const limitLine = (l) => {
+    const own = l.name === 'All models' ? '' : l.name + ': ';
+    const till = resetsAt(l.resets);
+    if (l.left <= 0) return [(own ? own + 'none left' : 'None left') + (till ? ' until ' + till : ''), ''];
+    return [own + Math.round(l.left) + '% left' + (l.week ? ' this week' : ''), till ? 'resets ' + till : ''];
+  };
+  const setPick = (key, v) => {
+    if (now[key] === v) return;
+    const acctChanged = key === 'acct' && talk.length;
+    now[key] = v;
+    api.send('chat:set', now);
+    drawPick();
+    // another account is another Claude: the talk so far stays with the old one
+    if (acctChanged) fresh.onclick();
+  };
+  const drawModels = () => {
+    const q = findBox.value.trim().toLowerCase();
+    const list = known.models.filter((m) => ('claude ' + m.name + ' ' + m.id).toLowerCase().includes(q));
+    models.replaceChildren(
+      ...list.map((m) =>
+        h('button', { class: 'pm' + (m.id === now.model ? ' on' : ''), onclick: () => (setPick('model', m.id), popShut()) }, h('span', null, m.name), m.id === now.model ? ico('check') : '', outOf(now.acct, m.id) ? h('i', null, 'none left') : ''),
+      ),
+      ...(list.length ? [] : [h('p', { class: 'note' }, 'No model by that name.')]),
+    );
+  };
+  const drawPick = () => {
+    if (!known || !now) return;
+    const acct = known.accounts.find((x) => x.id === now.acct) || known.accounts[0];
+    const out = outOf(now.acct, now.model);
+    pickBtn.classList.toggle('out', !!out);
+    pickBtn.replaceChildren(monogram(acct.name), h('b', null, modelName(now.model)), h('span', null, (EFFORT.find(([v]) => v === now.effort) || EFFORT[1])[1]), out ? h('i', null, 'none left') : '');
+    rail.replaceChildren(
+      ...known.accounts.map((a) => {
+        const gone = outOf(a.id, now.model);
+        return h('button', { class: (a.id === now.acct ? 'on' : '') + (gone ? ' out' : ''), title: gone ? `${a.name}: none left for ${modelName(now.model)}` : a.name, onclick: () => setPick('acct', a.id) }, monogram(a.name));
+      }),
+    );
+    drawModels();
+    think.replaceChildren(
+      h('div', { class: 'head' }, 'Reasoning', h('i', null, modelName(now.model))),
+      ...EFFORT.map(([v, label]) => h('button', { class: 'pm' + (v === now.effort ? ' on' : ''), onclick: () => setPick('effort', v) }, h('span', null, label), v === 'medium' ? h('i', null, 'Default') : '', v === now.effort ? ico('check') : '')),
+    );
+    leftBox.replaceChildren(
+      ...known.accounts.map((a) => {
+        const u = (left || []).find((x) => x.id === a.id);
+        const gone = outOf(a.id, now.model);
+        const lines = !left
+          ? [h('p', { class: 'note' }, 'Checking what is left…')]
+          : !u || u.error || !u.limits.length
+            ? [h('p', { class: 'note' }, (u && u.error) || 'Anthropic gave no numbers for this account.')]
+            : u.limits
+                .filter((l) => l.week || l.left < 25)
+                .map((l) => {
+                  const [say, till] = limitLine(l);
+                  return h('div', { class: 'lim' + (l.left <= 0 ? ' gone' : '') }, h('span', null, say), till ? h('i', null, till) : '', h('u', { style: `--w:${Math.round(l.left)}%` }));
+                });
+        return h('button', { class: 'use' + (a.id === now.acct ? ' on' : '') + (gone ? ' out' : ''), onclick: () => setPick('acct', a.id) }, monogram(a.name), h('div', null, ...lines));
+      }),
+    );
+  };
+  const loadLeft = () =>
+    api.invoke('chat:usage').then((u) => {
+      if (Array.isArray(u)) left = u;
+      drawPick();
+    });
+  const openPicker = () => {
+    if (!known || pickBtn.hidden) return;
+    if (!picker.hidden) return popShut();
+    findBox.value = '';
+    drawPick();
+    popOpen(picker, pickBtn, 6);
+    loadLeft();
+    findBox.focus();
+  };
+  pickBtn.onclick = openPicker;
+  popKeys(picker, pickBtn);
+  findBox.addEventListener('input', drawModels);
+  findBox.addEventListener('keydown', (e) => e.key === 'Enter' && models.firstElementChild && models.firstElementChild.click());
   api.invoke('chat:opts').then((o) => {
     if (!o) return;
     const c = S.settings.claude || {};
-    const now = { acct: c.acct || o.accounts[0].id, model: c.model || o.models[0].id, effort: c.effort || 'medium' };
-    const choose = (key, list, say) => {
-      const sel = h('select', { title: say }, list.map(([v, label]) => h('option', { value: v }, label)));
-      sel.value = now[key];
-      sel.onchange = () => {
-        const acctChanged = key === 'acct' && talk.length;
-        now[key] = sel.value;
-        api.send('chat:set', now);
-        // another account is another Claude: the talk so far stays with the old one
-        if (acctChanged) fresh.onclick();
-      };
-      return sel;
-    };
-    opts.replaceChildren(
-      o.accounts.length > 1 ? choose('acct', o.accounts.map((x) => [x.id, x.name]), 'Which Claude account') : '',
-      choose('model', o.models.map((x) => [x.id, x.name]), 'Model'),
-      choose('effort', EFFORT, 'How hard it thinks'),
-    );
+    known = o;
+    now = { acct: c.acct || o.accounts[0].id, model: c.model || o.models[0].id, effort: c.effort || 'medium' };
+    drawPick();
+    talkDraw();
+    loadLeft();
   });
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, projSel, threadSel), log, h('div', { class: 'ask' }, box, h('div', { class: 'under' }, opts, fill)));
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, placeBtn, openT3, placeList), log, h('div', { class: 'ask' }, picker, box, h('div', { class: 'under' }, pickBtn, fill)));
   talkDraw();
   if (where.thread) showT3();
   log.scrollTop = log.scrollHeight;
@@ -2830,6 +3021,7 @@ function buildClaude(root) {
 }
 let claudeAsk = () => {};
 let claudePick = () => {};
+let claudePop = () => {};
 
 function buildLook() {
   const set = (patch) => api.send('settings:set', patch);
@@ -3304,6 +3496,7 @@ api.on('cmd', (name, a) => {
     claude: () => openSheet('claude'),
     chatask: () => claudeAsk(a || ''),
     chatpick: () => claudePick(a || {}),
+    chatpop: () => claudePop(a),
     look: () => openSheet('look'),
     about: () => openSheet('about'),
     mail: () => openMail(),

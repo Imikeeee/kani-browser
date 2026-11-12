@@ -478,17 +478,77 @@ body:not(.docked) #dockgrip { display: none; }
 .claude .note, .claude .hint { color: var(--b2); font-size: 12px; }
 .claude .note + p { margin-top: 4px; }
 .claude .ask { padding: 10px 18px 16px; border-top: 1px solid var(--a3); }
-.claude .where { display: flex; gap: 4px; padding: 0 18px 12px; align-items: center; min-width: 0; }
-.claude .where select { appearance: none; border: 0; background: var(--a2); color: var(--b); font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; cursor: pointer; min-width: 0; max-width: 60%; text-overflow: ellipsis; }
-.claude .where select:hover { background: var(--a3); }
-.claude .where option { background: var(--a); color: var(--b); }
-.claude .where .opt { margin-left: auto; font-size: 12px; }
+.claude .where { position: relative; display: flex; gap: 4px; padding: 0 12px 10px; align-items: center; min-width: 0; }
+.claude .where .opt { margin-left: auto; height: 26px; padding: 0 8px; font-size: 12px; flex: none; }
 .claude .under { display: flex; align-items: center; margin-top: 6px; }
-.claude .opts { display: flex; gap: 4px; margin-left: -6px; }
 .claude .fill { margin-left: auto; color: var(--b2); font-size: 12px; font-variant-numeric: tabular-nums; }
-.claude .opts select { appearance: none; border: 0; background: transparent; color: var(--b2); font: inherit; font-size: 12px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-.claude .opts select:hover { background: var(--a2); color: var(--b); }
-.claude .opts option { background: var(--a); color: var(--b); }
+/* Where to talk, and account, model and effort: one button each, opening a list laid out like T3's sidebar and
+   T3's model picker. The two letters in a square are T3's too. */
+.claude .mono { flex: none; width: 18px; height: 18px; border-radius: 25%; display: inline-grid; place-items: center; font: 700 9px/1 'Cascadia Mono', Consolas, monospace; color: oklch(from var(--c) l c calc(h + var(--t, 0))); background: color-mix(in oklch, currentColor 16%, transparent); }
+.claude .out > .mono { opacity: .45; }
+.claude .spot { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 6px; border-radius: 6px; font-size: 13px; }
+.claude .spot:hover, .claude .spot.open { background: var(--a2); }
+.claude .spot span:not(.mono) { flex: 0 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .spot i { flex: 0 1 auto; min-width: 0; font-style: normal; color: var(--b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .spot i::before { content: '/'; margin-right: 8px; color: var(--a3); }
+.claude .spot svg { flex: none; color: var(--b2); }
+.claude .spot svg:last-child { width: 12px; height: 12px; rotate: 90deg; }
+.claude .pop { position: absolute; z-index: 3; left: 10px; right: 10px; background: var(--a); border: 1px solid var(--a3); border-radius: 10px; overflow: hidden; }
+.claude .pop button { text-align: left; }
+.claude .pop button:focus-visible { background: var(--a2); color: var(--b); }
+.claude .pop .note { padding: 7px 8px; }
+.claude .spots { top: calc(100% - 6px); padding: 4px; overflow: hidden auto; display: flex; flex-direction: column; gap: 1px; }
+.claude .prow, .claude .crow { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+.claude .prow span:not(.mono), .claude .crow span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .prow span:not(.mono) { font-weight: 600; }
+.claude .prow i, .claude .crow i { flex: none; font-style: normal; font-size: 12px; color: var(--b2); font-variant-numeric: tabular-nums; }
+.claude .prow svg { flex: none; color: var(--b2); }
+.claude .prow > .mono + span, .claude .prow > svg + span { margin-left: 1px; }
+.claude .prow svg:last-child { width: 12px; height: 12px; }
+.claude .prow.open svg:last-child { rotate: 90deg; }
+.claude .prow > svg:first-child { width: 18px; }
+.claude .crow { padding-left: 35px; color: var(--b2); }
+.claude .crow svg { flex: none; width: 12px; height: 12px; }
+.claude .crow i.busy { color: var(--c); }
+.claude .prow:hover, .claude .crow:hover, .claude .prow.on, .claude .crow.on { background: var(--a2); color: var(--b); }
+.claude .spots .note { padding-left: 35px; }
+.claude .ask { position: relative; }
+.claude .pick { display: flex; align-items: center; gap: 7px; min-width: 0; height: 28px; padding: 0 8px 0 5px; margin-left: -5px; border-radius: 6px; font-size: 12px; color: var(--b2); white-space: nowrap; }
+.claude .pick:hover, .claude .pick.open { background: var(--a2); }
+.claude .pick b { color: var(--b); font-weight: 600; }
+.claude .pick i { font-style: normal; }
+.claude .pick i::before { content: '· '; }
+.claude .picker { bottom: calc(100% + 6px); max-width: 520px; display: grid; grid-template-columns: 44px minmax(0, 1fr) 138px; }
+.claude .rail { padding: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--a2); }
+.claude .rail button { position: relative; height: 36px; border-radius: 6px; display: grid; place-items: center; }
+.claude .rail button:hover { background: var(--a3); }
+.claude .rail .on::after { content: ''; position: absolute; right: -4px; top: 8px; width: 3px; height: 20px; border-radius: 3px; background: var(--c); }
+.claude .rail .mono, .claude .use .mono { width: 24px; height: 24px; font-size: 10px; }
+.claude .mid { padding: 6px; min-height: 204px; border-right: 1px solid var(--a3); min-width: 0; }
+.claude .find, .claude .think .head { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px; margin-bottom: 6px; border-bottom: 1px solid var(--a3); color: var(--b2); font-size: 13px; }
+.claude .find:focus-within { border-bottom-color: var(--c); }
+.claude .find svg { flex: none; width: 14px; height: 14px; }
+.claude .find input { flex: 1; min-width: 0; font-size: 13px; color: var(--b); }
+.claude .find input::placeholder { color: var(--b2); }
+.claude .think { padding: 6px; min-width: 0; }
+.claude .think .head { justify-content: space-between; padding: 0 8px; }
+.claude .think .head i { flex: none; font-style: normal; font-size: 11px; white-space: nowrap; }
+.claude .pm { display: flex; align-items: center; gap: 6px; width: 100%; height: 32px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+.claude .pm:hover, .claude .pm.on { background: var(--a2); }
+.claude .pm span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .pm svg { flex: none; width: 13px; height: 13px; color: var(--b2); }
+.claude .pm i { flex: none; margin-left: auto; font-style: normal; font-size: 11px; color: var(--b2); }
+.claude .think .pm span { flex: 1; }
+.claude .left { grid-column: 1 / -1; border-top: 1px solid var(--a3); padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.claude .use { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px 10px 6px; border-radius: 6px; }
+.claude .use:hover, .claude .use.on { background: var(--a2); }
+.claude .use > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 1px; }
+.claude .use .note { padding: 3px 0; }
+.claude .lim { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; font-size: 12px; }
+.claude .lim i { font-style: normal; color: var(--b2); }
+.claude .lim u { grid-column: 1 / -1; height: 2px; border-radius: 2px; background: var(--a3); text-decoration: none; overflow: hidden; }
+.claude .lim u::before { content: ''; display: block; height: 100%; width: var(--w); background: var(--c); }
+.claude .use.out .lim:not(.gone) span { color: var(--b2); }
 .claude .ask textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--b); font: inherit; line-height: 1.5; }
 /* the place buttons */
 .places { margin-left: auto; display: flex; gap: 2px; align-self: center; }

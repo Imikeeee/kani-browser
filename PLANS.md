@@ -169,6 +169,10 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       Runs Claude Code underneath, so it is the same Claude as the chats.
 - [x] Step 3b, the panel talks through T3 (t3.js): pick a T3 project and one of its chats, or start one; it is the
       same chat in T3. Account, model, effort and how full the page chat is sit under the field.
+- [x] Step 3c, the panel looks like T3: one button for where to talk (This page, or a project and its chats, as
+      T3's sidebar lists them, with a chat count) and one under the field for account, model and effort, opening
+      T3's three columns. Under them, what each account has left in words ("41% left this week", "Fable: none
+      left until Fri 6 PM"). Picture them with `--do=chat --pop=place|model [--out=1]`.
 - [ ] Step 4, Claude does it. `click`, `type`, `scroll` inside a Kani tab only (never Windows input). Each step
       asks first in a bar at the top of the tab ("Click Change plan?" Allow / Stop); "allow for this page" skips
       asking until the tab changes site. Esc stops everything.

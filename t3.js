@@ -36,10 +36,22 @@ function projects() {
     const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(path.join(HOME, 'userdata', 'statev2.sqlite'), { readOnly: true });
     try {
-      return db
+      const list = db
         .prepare('select project_id, title, workspace_root from projection_projects where deleted_at is null and archived_at is null order by updated_at desc')
         .all()
-        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root }));
+        .map((r) => ({ id: r.project_id, title: r.title, root: r.workspace_root, count: 0 }));
+      // How many chats each has, counted as T3's sidebar counts them: open ones, not the chats a chat started.
+      // T3 keeps them in orchestration_v2_projection_threads (projection_threads is the old, empty table).
+      try {
+        const n = new Map(
+          db
+            .prepare("select project_id, count(*) n from orchestration_v2_projection_threads where deleted_at is null and archived_at is null and json_extract(payload_json, '$.settledAt') is null and json_extract(payload_json, '$.lineage.parentThreadId') is null group by project_id")
+            .all()
+            .map((r) => [r.project_id, r.n]),
+        );
+        for (const p of list) p.count = n.get(p.id) || 0;
+      } catch {}
+      return list;
     } finally {
       db.close();
     }
