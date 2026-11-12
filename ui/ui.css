@@ -728,3 +728,29 @@ header > p a { cursor: pointer; text-decoration: underline; text-underline-offse
 /* a finished download can be dragged out as the file */
 .dl .row.file { cursor: grab; }
 .dl .row:hover { background: var(--a2); }
+
+/* ---------- glass (Look > Material): what floats lets the page through, bent at the rim by glass.js ---------- */
+
+body.glass #sheet, body.glass #emoji {
+  background: color-mix(in oklch, var(--a) 52%, transparent);
+  -webkit-backdrop-filter: var(--glass, blur(18px) saturate(1.5)); backdrop-filter: var(--glass, blur(18px) saturate(1.5));
+  border-color: transparent;
+  box-shadow: 0 30px 70px -28px rgb(0 0 0 / .55), 0 2px 10px -4px rgb(0 0 0 / .3);
+}
+body.glass #bar {
+  background: color-mix(in oklch, var(--c) 74%, transparent);
+  -webkit-backdrop-filter: var(--glass, blur(18px) saturate(1.5)); backdrop-filter: var(--glass, blur(18px) saturate(1.5));
+  box-shadow: 0 30px 70px -28px rgb(0 0 0 / .55);
+}
+/* The rim: a hairline that is brightest where the pointer is, as light would catch a polished edge. */
+body.glass #sheet::after, body.glass #emoji::after, body.glass #bar::after {
+  content: ''; position: absolute; inset: 0; z-index: 20; border-radius: inherit; padding: 1px; pointer-events: none;
+  background:
+    radial-gradient(340px circle at var(--gx, 30%) var(--gy, 0%), color-mix(in oklch, var(--b) 85%, transparent), transparent 70%),
+    linear-gradient(to bottom, color-mix(in oklch, var(--b) 34%, transparent), color-mix(in oklch, var(--b) 8%, transparent) 40%, color-mix(in oklch, var(--b) 16%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+body.glass #bar::after { background: radial-gradient(340px circle at var(--gx, 30%) var(--gy, 0%), color-mix(in oklch, #fff 80%, transparent), transparent 70%), linear-gradient(to bottom, rgb(255 255 255 / .4), rgb(255 255 255 / .08) 40%, rgb(255 255 255 / .18)); }
+body.glass #emoji h3, body.glass #sheet .look .pin { background: color-mix(in oklch, var(--a) 55%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+body.glass #sheet .look .pin { margin-inline: -12px; padding-inline: 12px; border-radius: 8px; }
