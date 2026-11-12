@@ -571,7 +571,8 @@ const dropEl = h('div', { id: 'drop', hidden: '' }, h('div', { class: 'lit' }, h
 stage.append(dropEl);
 
 function tabDragStart(el, t, e) {
-  if (e.button !== 0 || e.target.closest('button') || ui) return;
+  // the bar over a new tab does not stop a tab being picked up (it closes once the tab is lifted toward the page)
+  if (e.button !== 0 || e.target.closest('button') || (ui && ui !== 'bar')) return;
   tabDrag = { id: t.id, el, x: e.clientX, y: e.clientY, on: false, ptr: e.pointerId, re: false, at: 0, panes: null, hit: null };
   el.setPointerCapture(e.pointerId);
 }
@@ -612,7 +613,12 @@ async function tabDragMove(e) {
   }
   if (!d.on) {
     if (!below || Math.abs(e.clientY - d.y) < 12 || !active()) return;
+    // an empty new tab has no page to tile
+    const me = S.tabs.find((t) => t.id === d.id);
+    if (!me || !me.url) return;
     d.on = true;
+    if (ui === 'bar') await closeUi(true);
+    if (tabDrag !== d) return;
     d.el.classList.add('lift');
     await coverOn('drag');
     if (tabDrag !== d) return;

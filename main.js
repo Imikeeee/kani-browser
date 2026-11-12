@@ -1279,7 +1279,8 @@ function go({ text, newTab, beside, bg }) {
 function tile(id) {
   const a = tabs.get(activeId);
   const b = tabs.get(id);
-  if (a && b && a !== b && shownIds().length < MAX_TILES) {
+  // an empty new tab has no page, so it never goes in a tile (it showed as a dead "New tab" tile)
+  if (a && b && a !== b && a.url && b.url && shownIds().length < MAX_TILES) {
     if (!a.group) a.group = nextGroup++;
     b.group = a.group;
     order = order.filter((x) => x !== id);
@@ -1361,7 +1362,7 @@ function gather(g) {
 function splitTile(id, target, side) {
   const a = tabs.get(target);
   const b = tabs.get(id);
-  if (!a || !b || a === b) return;
+  if (!a || !b || a === b || !b.url || (!a.url && side !== 'center')) return;
   if (side === 'center') {
     if (b.group && b.group === a.group) trees.set(a.group, swapLeaf(treeOf(a.group), id, target));
     else if (a.group) {
