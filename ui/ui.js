@@ -2816,6 +2816,74 @@ function buildClaude(root) {
   const placeBtn = h('button', { class: 'spot', title: 'Talk about this page, or in one of your T3 projects' });
   const placeList = h('div', { class: 'pop spots', hidden: '' });
   const openT3 = h('button', { class: 'opt', title: 'Open this chat in T3', hidden: '' }, 'T3');
+// Chat text as Claude and T3 write it (markdown), drawn as real type: bold, lists, code, links, headings.
+// Built node by node, never as HTML, so nothing in a message can run or restyle the panel.
+function mdInline(s) {
+  const out = [];
+  const re = /(`[^`\n]+`)|(!?\[[^\]\n]*\]\([^)\s]+\))|(\*\*[^*\n]+?\*\*)|(\*[^*\s][^*\n]*?\*)/g;
+  let at = 0;
+  let m;
+  while ((m = re.exec(s))) {
+    if (m.index > at) out.push(s.slice(at, m.index));
+    const t = m[0];
+    if (m[1]) out.push(h('code', null, t.slice(1, -1)));
+    else if (m[2]) {
+      const img = t[0] === '!';
+      const label = t.slice(img ? 2 : 1, t.indexOf(']('));
+      const url = t.slice(t.indexOf('](') + 2, -1);
+      if (img) out.push(h('span', { class: 'pic' }, label && label !== 'image.png' ? 'Picture: ' + label : 'Picture'));
+      else if (/^https?:/i.test(url)) out.push(h('a', { title: url, onclick: () => api.send('nav:go', { text: url, newTab: true }) }, ...mdInline(label)));
+      else out.push(h('span', { class: 'ref', title: url }, ...mdInline(label)));
+    } else if (m[3]) out.push(h('b', null, ...mdInline(t.slice(2, -2))));
+    else out.push(h('i', null, ...mdInline(t.slice(1, -1))));
+    at = m.index + t.length;
+  }
+  if (at < s.length) out.push(s.slice(at));
+  return out;
+}
+function mdNodes(text) {
+  const out = [];
+  const lines = String(text).replace(/\r/g, '').split('\n');
+  let para = [];
+  let list = null;
+  const flush = () => {
+    if (para.length) out.push(h('p', null, ...mdInline(para.join('\n'))));
+    para = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flush();
+      list = null;
+      const code = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+      out.push(h('pre', null, code.join('\n')));
+      continue;
+    }
+    const item = line.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/);
+    const head = line.match(/^(#{1,4})\s+(.*)$/);
+    if (item) {
+      flush();
+      const kind = item[1] ? 'ul' : 'ol';
+      if (!list || list.localName !== kind) out.push((list = h(kind, null)));
+      list.append(h('li', null, ...mdInline(item[3])));
+    } else if (head) {
+      flush();
+      list = null;
+      out.push(h('h4', null, ...mdInline(head[2])));
+    } else if (!line.trim()) {
+      flush();
+      list = null;
+    } else if (list && /^\s{2,}\S/.test(line)) list.lastChild.append(' ', ...mdInline(line.trim()));
+    else {
+      list = null;
+      para.push(line);
+    }
+  }
+  flush();
+  return out;
+}
+
   let openProj = ''; // the project whose chats are showing in the list
   let quick = []; // the page chat, kept while a T3 chat is shown
   const drawPlace = () => {
@@ -2963,7 +3031,8 @@ function buildClaude(root) {
           'div',
           { class: 'say ' + m.who },
           m.who === 'claude' && m.notes.length ? h('p', { class: 'note' }, m.notes.join(', ') + (talking && i === talk.length - 1 && !m.text ? '…' : '')) : '',
-          m.text ? h('p', null, m.text) : talking && i === talk.length - 1 && !m.notes.length ? h('p', { class: 'note' }, 'Thinking…') : '',
+          h('p', { class: 'name' }, m.who === 'me' ? 'You' : 'Claude'),
+          m.text ? h('div', { class: 'md' }, ...mdNodes(m.text)) : talking && i === talk.length - 1 && !m.notes.length ? h('p', { class: 'note' }, 'Thinking…') : '',
           m.who === 'me' && m.by ? sentBy(m.by) : '',
           m.error ? h('p', { class: 'note' }, m.error) : '',
         ),
