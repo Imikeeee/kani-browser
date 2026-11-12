@@ -10,6 +10,7 @@ const menu = require('./menu.js');
 const sitelook = require('./sitelook.js');
 const read = require('./read.js');
 const tip = require('./tip.js');
+const claude = require('./claude.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -994,6 +995,7 @@ function snapshot() {
         muted: t.view.webContents.isAudioMuted(),
         marked: markSet.has(t.url),
         blocked: shield.count(t.view.webContents.id),
+        seen: t.seen > Date.now() - 4000,
         canBack: nav.canGoBack(),
         canFwd: nav.canGoForward(),
       };
@@ -2708,3 +2710,31 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+
+// Claude's door (claude.js): which tabs it may see, and the line on a tab while it looks.
+function claudeHooks() {
+  const allowed = (t) => t && !t.app && !t.w.private && /^https?:|^file:/.test(t.url) && !t.view.webContents.isDestroyed();
+  const activeOf = (w) => (w === here ? activeId : w.activeId);
+  const focused = () => [...wins].find((w) => !w.win.isDestroyed() && w.win.isFocused()) || here;
+  return {
+    tabs: () =>
+      [...tabs].filter(([, t]) => allowed(t)).map(([id, t]) => ({ id, title: t.title, url: t.url, active: activeOf(t.w) === id, front: t.w === focused(), onScreen: t.view.getVisible() })),
+    tab: (id) => {
+      const w = focused();
+      const n = id ? Number(id) : w && activeOf(w);
+      const t = tabs.get(n);
+      return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized() } : null;
+    },
+    seen: (id) => {
+      const t = tabs.get(id);
+      if (!t) return;
+      t.seen = Date.now();
+      push();
+      setTimeout(push, 4100);
+    },
+  };
+}
+if (!SHOT) {
+  app.whenReady().then(() => claude.open(file('claude-door.json'), claudeHooks()));
+  app.on('will-quit', () => claude.close(file('claude-door.json')));
+}

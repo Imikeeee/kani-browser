@@ -160,7 +160,7 @@ asks for something new. Order inside a section = build order.
 
 The idea: Claude can see the page Sean is on, point at the right thing, and do it for him when he says so.
 
-- [ ] Step 1, Kani lets Claude look. Kani opens a local door (127.0.0.1 only, with a key in userData) that the
+- [x] Step 1, Kani lets Claude look (claude.js, kani-mcp.js). Kani opens a local door (127.0.0.1 only, with a key in userData) that the
       Claude chats already in T3 can use as tools: `look` (a picture of the tab), `read` (its address and text),
       `tabs`. "Look at my browser" in any chat then works, on his own subscription, no API key in Kani.
 - [ ] Step 2, Claude points. `point` draws a ring in --acct around a button or menu item on the page with a short

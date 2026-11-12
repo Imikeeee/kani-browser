@@ -395,6 +395,7 @@ function layoutPanes(anim) {
     }
     el.classList.toggle('wait', !!tab.wait && mode !== 'over');
     el.classList.toggle('phone', !!tab.phone && mode !== 'over');
+    el.classList.toggle('seen', !!tab.seen);
     const ps = $('.phonesay', el);
     if (ps.textContent !== (tab.phone || '')) ps.textContent = tab.phone || '';
     ps.onclick = (e) => (e.stopPropagation(), api.send('phone:menu', id));
