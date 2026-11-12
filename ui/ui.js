@@ -3087,7 +3087,9 @@ function mdNodes(text) {
     fresh.hidden = !talk.length;
     box.placeholder = !where.project ? 'Ask about this page' : where.thread ? 'Write in this chat (T3 has it too)' : 'Start a chat in ' + (where.ptitle || 'this project');
     // an existing T3 chat keeps its own account and model
-    pickBtn.hidden = !!where.thread || !now;
+    // In a T3 chat the controls stay under the field too, showing what that chat runs on.
+    pickBtn.hidden = !now;
+    if (picker.hidden) drawPick();
     const { used, room } = talkFill;
     fill.hidden = !used || !!where.project;
     if (used) {
@@ -3152,7 +3154,12 @@ function mdNodes(text) {
     const acct = known.accounts.find((x) => x.id === now.acct) || known.accounts[0];
     const out = outOf(now.acct, now.model);
     pickBtn.classList.toggle('out', !!out);
-    pickBtn.replaceChildren(monogram(acct.name), h('b', null, modelName(now.model)), h('span', null, (EFFORT.find(([v]) => v === now.effort) || EFFORT[1])[1]), out ? h('i', null, 'none left') : '');
+    // an existing T3 chat keeps the account and model it has; the button shows those
+    const own = where.thread && ([...talk].reverse().find((m) => m.who === 'me' && m.by) || {}).by;
+    const ownAcct = own && known.accounts.find((x) => x.id === own.acct);
+    if (own) pickBtn.replaceChildren(monogram(ownAcct ? ownAcct.name : own.acct === 'claudeAccount2' ? 'SK' : 'KS'), h('b', null, modelName(own.model)), h('span', null, (EFFORT.find(([v]) => v === own.effort) || ['', ''])[1]), h('i', null, 'this chat'));
+    else pickBtn.replaceChildren(monogram(acct.name), h('b', null, modelName(now.model)), h('span', null, (EFFORT.find(([v]) => v === now.effort) || EFFORT[1])[1]), out ? h('i', null, 'none left') : '');
+    pickBtn.title = where.thread ? 'This chat stays on the account and model it started with. What you pick here is for your next new chat; it also shows what each account has left.' : 'Account, model and how hard it thinks';
     rail.replaceChildren(
       ...known.accounts.map((a) => {
         const gone = outOf(a.id, now.model);
