@@ -44,6 +44,7 @@ const ICONS = {
   shield: '<path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.2 5.2 6.4 3-1.2 5.2-3.4 5.2-6.4v-4z"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
+  emoji: '<circle cx="8" cy="8" r="5.5"/><path d="M5.7 9.3a2.7 2.7 0 0 0 4.6 0M6.2 6.5v.4M9.8 6.5v.4"/>',
   about: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.4v3.4M8 5.1v.3"/>',
   min: '<path d="M3 8h10"/>',
   max: '<path d="M3.5 3.5h9v9h-9z"/>',
@@ -3254,6 +3255,9 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
       seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']]),
       h('h2', null, 'Search with'),
       seg('search', Object.entries(ENGINES)),
+      h('h2', null, 'Material'),
+      h('p', null, 'Glass lets the page show through what floats over it, bent at the rim. Matte is solid.'),
+      seg('material', [['matte', 'Matte'], ['glass', 'Glass']]),
       h('h2', null, 'Proton Pass'),
       h('p', null, pass),
       S.pass.state === 'ready' && h('button', { class: 'opt', onclick: () => closeUi().then(() => api.send('pass:open')) }, 'Open Proton Pass'),
@@ -3592,7 +3596,7 @@ emojiList.addEventListener('keydown', (e) => {
   to.focus();
   to.scrollIntoView({ block: 'nearest' });
 });
-const emojiOut = (e) => emojiNow && !emojiEl.contains(e.target) && closeEmoji();
+const emojiOut = (e) => emojiNow && !emojiEl.contains(e.target) && !e.target.closest('#b-emoji') && closeEmoji();
 const emojiEsc = (e) => emojiNow && e.key === 'Escape' && (e.stopPropagation(), e.preventDefault(), closeEmoji(true));
 async function openEmoji(a) {
   if (emojiNow) return closeEmoji(true);
@@ -3600,7 +3604,7 @@ async function openEmoji(a) {
   const typeable = !!focused && focused !== document.body && (focused.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=radio])') || focused.isContentEditable);
   const page = !!(a && a.page) || (!typeable && !!active() && !!active().url);
   if (!page && !typeable) return;
-  emojiNow = { page, target: page ? null : focused };
+  emojiNow = { page, target: page ? null : focused, here: !!(a && a.at) };
   if (!emojiBuilt) {
     emojiBuilt = true;
     emojiEl.replaceChildren(h('label', { class: 'find' }, ico('search'), emojiQ), emojiList, emojiGroups);
@@ -3621,6 +3625,10 @@ async function openEmoji(a) {
   emojiEl.style.top = Math.max(8, y) + 'px';
   emojiEl.hidden = false;
   emojiDraw();
+  } else if (a && a.at) {
+    // opened from its button: under the button
+    x = Math.max(12, Math.min(st.width - W - 12, a.at.right - st.left - W));
+    y = 8;
   emojiList.scrollTop = 0;
   emojiSpy();
   Sound.play('panelOpen');
@@ -3649,7 +3657,7 @@ async function emojiPut(ch) {
   emojiKeep(ch);
   const was = await closeEmoji();
   if (!was) return;
-  if (was.page) return api.send('emoji:put', ch);
+  if (was.page) return api.send('emoji:put', was.here ? { ch, here: true } : ch);
   if (!was.target.isConnected) return;
   was.target.focus();
   document.execCommand('insertText', false, ch);
@@ -3705,6 +3713,17 @@ $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
 // Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
+// The emoji button keeps the cursor where it was (no focus taken), so a pick lands in the field you were in.
+$('#b-emoji').onpointerdown = (e) => e.preventDefault();
+$('#b-emoji').onclick = (e) => {
+  const f = document.activeElement;
+  const typing = !!f && f !== document.body && (f.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=radio])') || f.isContentEditable);
+  if (!emojiNow && !typing && !(active() && active().url)) {
+    const q = document.querySelector('#home:not([hidden]) input, #bar:not([hidden]) input');
+    if (q) q.focus();
+  }
+  openEmoji({ at: e.currentTarget.getBoundingClientRect() });
+};
 for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-mail', 'mail'], ['#b-claude', 'claude']]) {
   onMenu($(sel), () => {
     const now = placeOf(kind);
@@ -3810,6 +3829,7 @@ api.on('state', (s) => {
     if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start]), 600);
   }
   if (was) {
+  Glass.set(S.settings.material === 'glass');
     const a0 = was.tabs.find((t) => t.id === was.activeId);
     const a1 = active();
     if (S.tabs.length > was.tabs.length) Sound.play('tabOpen');

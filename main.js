@@ -2194,7 +2194,10 @@ function setupIpc() {
   });
   // The emoji picked in the picker, typed into the page Ctrl+. was pressed in, where its cursor is.
   on('emoji:put', (s) => {
-    const t = tabs.get(emojiTab) || tabs.get(activeId);
+    // from the toolbar button ({ ch, here }) it goes to the tab in front, not the one Ctrl+. was last pressed in
+    const here = !!(s && s.here);
+    if (here) s = s.ch;
+    const t = (!here && tabs.get(emojiTab)) || tabs.get(activeId);
     if (!t || !t.url || typeof s !== 'string' || !s || s.length > 32) return;
     t.view.webContents.focus();
     t.view.webContents.insertText(s);
@@ -2531,6 +2534,7 @@ function shotRun() {
       setTimeout(() => lives.forEach((l) => l.w.webContents.on('paint', count)), 8000);
       setTimeout(() => console.log('live frames in 3s:', n, 'live pages:', lives.size), 11000);
     }
+      if (arg('glass')) settings.material = 'glass';
     else if (act === 'maildock') {
       settings.places = { mail: 'right' };
       setTimeout(() => cmd('mail'), 4500);
