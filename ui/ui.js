@@ -1312,12 +1312,12 @@ async function openSite(card, url, e) {
 
 // Bookmarks, History and Downloads each remember where you last put them. Docked, the panel sits beside
 // the pages (they make room for it), stays open while you browse, and its inner edge drags to resize it.
-const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', mail: 'Mail' };
+const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', mail: 'Mail', claude: 'Claude' };
 const dockEl = h('aside', { id: 'dock', hidden: '' });
 const dockGrip = h('div', { id: 'dockgrip', title: 'Drag to resize' });
 document.body.append(dockEl, dockGrip);
 let dock = null; // which panel is docked
-const placeOf = (kind) => ((S.settings.places || {})[kind]) || (kind === 'mail' ? 'tab' : 'float');
+const placeOf = (kind) => ((S.settings.places || {})[kind]) || (kind === 'mail' ? 'tab' : kind === 'claude' ? 'right' : 'float');
 let paneRoot = null; // where a panel's builder draws: the floating sheet, or the dock
 
 async function buildPanel(kind, root, arg) {
@@ -1327,6 +1327,7 @@ async function buildPanel(kind, root, arg) {
   else if (kind === 'history') await buildHistory();
   else if (kind === 'downloads') await buildDownloads();
   else if (kind === 'mail') buildMail(root);
+  else if (kind === 'claude') buildClaude(root);
   placeButtons(kind, root);
 }
 
@@ -2642,6 +2643,82 @@ async function buildDownloads() {
   await downDraw();
 }
 
+/* ---------- the Claude panel (chat.js in main) ---------- */
+
+// Ask Claude about the page you're on. The talk stays while Kani is open, through closing and opening the panel.
+const talk = []; // { who: 'me' | 'claude', text, notes: [] }
+let talking = false;
+let talkDraw = () => {};
+api.on('chat', (ev) => {
+  let last = talk[talk.length - 1];
+  if (!last || last.who !== 'claude') talk.push((last = { who: 'claude', text: '', notes: [] }));
+  if (ev.t === 'text') last.text += ev.s;
+  else if (ev.t === 'turn' && last.text && !/\n\n$/.test(last.text)) last.text += '\n\n';
+  else if (ev.t === 'tool') last.notes.push(ev.s);
+  else if (ev.t === 'done' || ev.t === 'error') {
+    talking = false;
+    last.text = last.text.trim();
+    if (ev.error || ev.s) last.error = ev.error || ev.s;
+  }
+  talkDraw();
+});
+
+function buildClaude(root) {
+  const log = h('div', { class: 'talk' });
+  const box = h('textarea', { rows: 1, placeholder: 'Ask about this page' });
+  const fresh = h('button', { class: 'opt', title: 'Start a new conversation' }, 'New');
+  const ask = (text) => {
+    text = text.trim();
+    if (!text || talking) return;
+    talk.push({ who: 'me', text });
+    talking = true;
+    api.send('chat:send', text);
+    box.value = '';
+    fit();
+    talkDraw();
+  };
+  const fit = () => {
+    box.style.height = 'auto';
+    box.style.height = Math.min(box.scrollHeight, 160) + 'px';
+  };
+  box.addEventListener('input', fit);
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), ask(box.value));
+  });
+  fresh.onclick = () => {
+    talk.length = 0;
+    talking = false;
+    api.send('chat:new');
+    talkDraw();
+    box.focus();
+  };
+  talkDraw = () => {
+    if (!log.isConnected && ui !== 'claude' && dock !== 'claude') return;
+    const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.replaceChildren(
+      ...(talk.length ? [] : [h('p', { class: 'hint' }, 'Claude sees the tab you are on when you ask about it, and can ring the thing to press. It cannot click or type for you.')]),
+      ...talk.map((m, i) =>
+        h(
+          'div',
+          { class: 'say ' + m.who },
+          m.who === 'claude' && m.notes.length ? h('p', { class: 'note' }, m.notes.join(', ') + (talking && i === talk.length - 1 && !m.text ? '…' : '')) : '',
+          m.text ? h('p', null, m.text) : talking && i === talk.length - 1 && !m.notes.length ? h('p', { class: 'note' }, 'Thinking…') : '',
+          m.error ? h('p', { class: 'note' }, m.error) : '',
+        ),
+      ),
+      talking && talk[talk.length - 1].who === 'me' ? h('div', { class: 'say claude' }, h('p', { class: 'note' }, 'Thinking…')) : '',
+    );
+    if (end) log.scrollTop = log.scrollHeight;
+    fresh.hidden = !talk.length;
+  };
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), log, h('div', { class: 'ask' }, box));
+  talkDraw();
+  log.scrollTop = log.scrollHeight;
+  setTimeout(() => box.focus(), 60);
+  claudeAsk = ask;
+}
+let claudeAsk = () => {};
+
 function buildLook() {
   const set = (patch) => api.send('settings:set', patch);
   const s = S.settings;
@@ -2704,7 +2781,7 @@ function buildLook() {
     ['Tile a tab beside this one', 'Shift+click it'], ['Open a link behind this tab', 'Middle click'],
     ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+N'],
     ['Look and settings (this panel)', 'Ctrl+,'], ['Mail', 'Ctrl+M'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
-    ['Downloads', 'Ctrl+J'], ['Proton Pass', 'Ctrl+Shift+X'],
+    ['Downloads', 'Ctrl+J'], ['Ask Claude about this page', 'Ctrl+E'], ['Proton Pass', 'Ctrl+Shift+X'],
     ['Find on page', 'Ctrl+F'], ['Reload', 'Ctrl+R'], ['Back, forward', 'Alt+Left, Alt+Right'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
     ['Whole screen', 'F11'], ['View as a phone', 'Ctrl+Shift+M'], ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
   ];
@@ -3108,6 +3185,8 @@ api.on('cmd', (name, a) => {
     bar: () => openBar(a || 'edit'),
     overview: () => openOver(),
     marks: () => openSheet('marks'),
+    claude: () => openSheet('claude'),
+    chatask: () => claudeAsk(a || ''),
     look: () => openSheet('look'),
     about: () => openSheet('about'),
     mail: () => openMail(),

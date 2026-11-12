@@ -163,9 +163,9 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
 - [x] Step 1, Kani lets Claude look (claude.js, kani-mcp.js). Kani opens a local door (127.0.0.1 only, with a key in userData) that the
       Claude chats already in T3 can use as tools: `look` (a picture of the tab), `read` (its address and text),
       `tabs`. "Look at my browser" in any chat then works, on his own subscription, no API key in Kani.
-- [ ] Step 2, Claude points. `point` draws a ring in --acct around a button or menu item on the page with a short
+- [x] Step 2, Claude points. `point` draws a ring in --acct around a button or menu item on the page with a short
       label ("1. Billing", "2. Change plan"); Esc or any click clears it. For when it should show, not do.
-- [ ] Step 3, a Claude panel (Ctrl+J) beside the page, like Mail's panel: ask about this page without leaving it.
+- [x] Step 3, a Claude panel (Ctrl+E; chat.js) beside the page, like Mail's panel: ask about this page without leaving it.
       Runs Claude Code underneath, so it is the same Claude as the chats.
 - [ ] Step 4, Claude does it. `click`, `type`, `scroll` inside a Kani tab only (never Windows input). Each step
       asks first in a bar at the top of the tab ("Click Change plan?" Allow / Stop); "allow for this page" skips

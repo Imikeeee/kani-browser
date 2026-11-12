@@ -11,6 +11,7 @@ const sitelook = require('./sitelook.js');
 const read = require('./read.js');
 const tip = require('./tip.js');
 const claude = require('./claude.js');
+const chat = require('./chat.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -1446,6 +1447,7 @@ function onKey(e, input) {
   else if (c && k === ',') cmd('look');
   else if (c && !s && k === 'm') cmd('mail');
   else if (c && !s && k === 'j') cmd('downloads');
+  else if (c && !s && k === 'e') cmd('claude');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
   // Ctrl+Tab: straight to the next tab along the strip; with Shift, the one before. (Ctrl+PageDown and
@@ -2210,6 +2212,14 @@ function setupIpc() {
     if (!d || d.state !== 'done' || !fs.existsSync(d.path)) return cmd('say', 'That file is no longer where it was saved');
     win.webContents.startDrag({ file: d.path, icon: dragIcon(d.path) });
   });
+  // The Claude panel (chat.js): what Sean writes goes to Claude, what Claude says goes back to the window he wrote in.
+  on('chat:send', (text) => {
+    if (typeof text !== 'string' || !text.trim()) return;
+    chatWin = here;
+    if (SHOT) return shotChat(text);
+    chat.send(text.slice(0, 20000));
+  });
+  on('chat:new', () => chat.stop());
   on('download:do', ({ id, act } = {}) => {
     const d = dls.find((x) => x.id === id);
     if (act === 'clear') dls = dls.filter((x) => x.state === 'going');
@@ -2277,6 +2287,10 @@ function shotRun() {
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
     // --do=formfile: sends the first form of the page given by --open (one that posts into a new tab) and prints
     // what was downloaded and how many tabs are left.
+    if (act === 'chat') {
+      setTimeout(() => cmd('claude'), 3000);
+      setTimeout(() => win.webContents.send('cmd', 'chatask', 'Where do I set my API keys on this page?'), 3800);
+    }
     if (act === 'formfile') {
       setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript('document.forms[0].submit()', true), 4000);
       setTimeout(() => console.log('formfile:', JSON.stringify(dls.map((d) => [d.name, d.state, d.got])), 'tabs', order.length), 7500);
@@ -2738,4 +2752,17 @@ function claudeHooks() {
 if (!SHOT) {
   app.whenReady().then(() => claude.open(file('claude-door.json'), claudeHooks()));
   app.on('will-quit', () => claude.close(file('claude-door.json')));
+}
+let chatWin = null;
+const chatTell = (ev) => chatWin && !chatWin.win.isDestroyed() && chatWin.win.webContents.send('chat', ev);
+app.whenReady().then(() => chat.init(file('claude-panel'), chatTell));
+app.on('will-quit', () => chat.stop());
+// --do=chat: a made-up answer, to picture the panel without asking Claude
+function shotChat(text) {
+  const parts = [{ t: 'turn' }, { t: 'tool', s: 'Reading the page' }, { t: 'turn' }];
+  const say = 'Your keys are under Environment Variables in the left column, two below Firewall. I ringed it on the page. Pick Production, then Add New.';
+  say.split(/(?<= )/).forEach((s) => parts.push({ t: 'text', s }));
+  parts.push({ t: 'done', error: '' });
+  parts.forEach((p, i) => setTimeout(() => chatTell(p), 300 + i * 25));
+  console.log('chat asked:', text);
 }

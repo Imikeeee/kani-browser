@@ -469,6 +469,16 @@ body:not(.docked) #dockgrip { display: none; }
 #dock #filter { margin: 0 18px 12px; }
 #dock .board { columns: 1; padding: 0 18px 18px; }
 #dock .hist { padding: 0 18px 18px; }
+.claude { display: flex; flex-direction: column; }
+.claude header .opt { margin-left: auto; }
+.claude .talk { flex: 1; overflow: hidden auto; padding: 0 18px 12px; display: flex; flex-direction: column; gap: 14px; }
+.claude .say p { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; font-weight: 400; }
+.claude .say.me p { color: var(--b2); }
+.claude .say.me { padding-left: 10px; border-left: 2px solid var(--a3); }
+.claude .note, .claude .hint { color: var(--b2); font-size: 12px; }
+.claude .note + p { margin-top: 4px; }
+.claude .ask { padding: 10px 18px 16px; border-top: 1px solid var(--a3); }
+.claude .ask textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--b); font: inherit; line-height: 1.5; }
 /* the place buttons */
 .places { margin-left: auto; display: flex; gap: 2px; align-self: center; }
 .places .place { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--b2); }
