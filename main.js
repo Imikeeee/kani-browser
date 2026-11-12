@@ -2323,6 +2323,8 @@ function shotRun() {
     // --do=formfile: sends the first form of the page given by --open (one that posts into a new tab) and prints
     // what was downloaded and how many tabs are left.
     if (act === 'chat') {
+      // --place=float or full: the panel where Sean might put it, not only docked
+      if (arg('place')) settings.places = { ...(settings.places || {}), claude: arg('place') };
       setTimeout(() => cmd('claude'), 3000);
       if (arg('t3')) setTimeout(() => win.webContents.send('cmd', 'chatpick', { project: 'p1', thread: 't1' }), 3800);
       else setTimeout(() => win.webContents.send('cmd', 'chatask', 'Where do I set my API keys on this page?'), 3800);
