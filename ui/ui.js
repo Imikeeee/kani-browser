@@ -125,7 +125,10 @@ function applyLook() {
   const root = document.documentElement.style;
   root.setProperty('--a', ground(swap ? p.b : p.a));
   root.setProperty('--b', shift(swap ? p.a : p.b));
-  root.setProperty('--c', shift(p.c && !swap ? p.c : swap ? p.a : p.b));
+  // Accent from the site: the tab you are on gives the accent (its theme colour, else its favicon's), set to a
+  // lightness that reads on this ground. --c eases, so it crosses over as you change tabs.
+  const site = S.settings.siteAccent && (active() || {}).tint;
+  root.setProperty('--c', site ? Roll.onto(site, swap ? p.b : p.a) : shift(p.c && !swap ? p.c : swap ? p.a : p.b));
   // Five-tone looks also name the surface (strip, cards, sheets) and the quiet ink; the rest mix them.
   if (p.d && !swap) {
     root.setProperty('--a2', ground(p.d));
@@ -921,6 +924,7 @@ function actions() {
   add('Reopen closed tab', 'Ctrl+Shift+T', () => api.send('tab:reopen'));
   PAIRS.forEach((p, i) => add('Colour: ' + p.name, '', () => api.send('settings:set', { pair: i, custom: null, swap: false, hue: 0 }), { pair: p }));
   add('Roll the colours', '', () => rollLook());
+  add(S.settings.siteAccent ? 'Accent from the look' : 'Accent from the site you are on', '', () => api.send('settings:set', { siteAccent: !S.settings.siteAccent }));
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));
   return a;
 }
@@ -3238,6 +3242,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
+        h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), seg('siteAccent', [[false, 'From the look'], [true, 'From the site']])),
         ),
         presets,
       ),

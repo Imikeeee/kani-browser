@@ -44,7 +44,8 @@ const Roll = (() => {
   // Moves a colour's lightness away from the ground until it reads on it at the asked ratio.
   const clear = (c, ground, want, up) => {
     c = { ...c };
-    for (let i = 0; i < 60 && ratio(hex(c), hex(ground)) < want; i++) c.L = Math.max(0.04, Math.min(0.995, c.L + (up ? 0.012 : -0.012)));
+    ground = typeof ground === 'string' ? ground : hex(ground);
+    for (let i = 0; i < 80 && ratio(hex(c), ground) < want; i++) c.L = Math.max(0.04, Math.min(0.995, c.L + (up ? 0.012 : -0.012)));
     return c;
   };
 
@@ -104,6 +105,19 @@ const Roll = (() => {
     p.id = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
     return p;
   }
-  return { roll, ratio };
+  // A hex colour as OKLCH.
+  const lch = (h) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+    const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    return { L: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, C: Math.hypot(A, B), H: turn((Math.atan2(B, A) * 180) / Math.PI) };
+  };
+  // A colour from outside (a site's own) as the accent on a ground: its hue and chroma stay, and only its
+  // lightness moves, away from the ground, until what is written on it can be read.
+  const onto = (h, ground) => hex(clear(lch(h), ground, 4.6, lum(ground) < 0.2));
+  return { roll, ratio, onto };
 })();
 if (typeof module !== 'undefined') module.exports = Roll;

@@ -36,7 +36,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, custom: null, rolls: [], kept: [], hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null };
+const DEFAULTS = { pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -998,6 +998,7 @@ function snapshot() {
         url: t.url,
         title: t.title || hostOf(t.url) || (t.url.startsWith('view-source:') ? 'Source of ' + hostOf(t.url.slice(12)) : 'New tab'),
         favicon: t.favicon || icons[hostOf(t.url)] || '',
+        tint: (hasHue(t.theme) && t.theme) || t.iconTint || '',
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
         group: t.group,
@@ -1108,6 +1109,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (t.phone) emulate(wc);
     shield.reset(wc.id);
     t.favicon = '';
+    t.theme = t.iconTint = t.tintOf = '';
     sync();
   });
   on('did-navigate-in-page', (_e, _u, isMain) => isMain && sync());
@@ -1116,8 +1118,13 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     visit(t.url, text);
     push();
   });
+  on('did-change-theme-color', (_e, color) => {
+    t.theme = color || '';
+    push();
+  });
   on('page-favicon-updated', (_e, list) => {
     t.favicon = list[0] || '';
+    tintTab(t);
     if (t.favicon && hostOf(t.url) && !t.w.private) icons[hostOf(t.url)] = t.favicon;
     push();
   });
@@ -1624,6 +1631,57 @@ function stripMenu() {
 
 /* ---------- Kani's look on websites ---------- */
 
+// Accent from the site (Look): a tab's own colour is its theme-color when that has colour in it, else the
+// main colour of its favicon. A grey site has none, and the look's accent stays.
+const hasHue = (c) => {
+  if (!HEX.test(c || '')) return false;
+  const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  return Math.max(...v) - Math.min(...v) >= 40;
+};
+const iconTints = new Map(); // favicon address -> its colour, '' for none
+// The pixels fall into twelve bins by hue, each weighted by how strong its colour is; the heaviest bin's average wins.
+async function iconTint(url, ses) {
+  if (iconTints.has(url)) return iconTints.get(url);
+  let out = '';
+  try {
+    const buf = url.startsWith('data:') ? null : Buffer.from(await (await ses.fetch(url)).arrayBuffer());
+    const img = buf ? nativeImage.createFromBuffer(buf) : nativeImage.createFromDataURL(url);
+    // A drawn (SVG) icon cannot be read as pixels here, so its strongest written colour is taken.
+    if (img.isEmpty() && buf && /<svg/i.test(buf.toString('utf8', 0, 4000))) {
+      const spread = (c) => Math.max(...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))) - Math.min(...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+      const best = (buf.toString('utf8', 0, 60000).match(/#[0-9a-f]{6}(?![0-9a-f])|#[0-9a-f]{3}(?![0-9a-f])/gi) || []).map((c) => (c.length === 4 ? '#' + [...c.slice(1)].map((x) => x + x).join('') : c).toLowerCase()).sort((p, q) => spread(q) - spread(p))[0];
+      if (hasHue(best)) out = best;
+    } else if (!img.isEmpty()) {
+      const px = img.resize({ width: 24, height: 24 }).toBitmap();
+      const bins = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+      for (let i = 0; i < px.length; i += 4) {
+        const [b, g, r, a] = [px[i], px[i + 1], px[i + 2], px[i + 3]];
+        const hi = Math.max(r, g, b);
+        const d = hi - Math.min(r, g, b);
+        if (a < 128 || d < 40) continue;
+        const hue = hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        const bin = bins[Math.floor(hue * 2) % 12];
+        [r, g, b, 1].forEach((v, k) => (bin[k] += v * d));
+      }
+      const top = bins.sort((p, q) => q[3] - p[3])[0];
+      if (top[3] > 24 * 24 * 40 * 0.03) out = '#' + [0, 1, 2].map((k) => Math.round(top[k] / top[3]).toString(16).padStart(2, '0')).join('');
+    }
+  } catch {}
+  if (iconTints.size > 400) iconTints.clear();
+  iconTints.set(url, out);
+  return out;
+}
+function tintTab(t) {
+  const url = t.favicon || icons[hostOf(t.url)] || '';
+  if (!settings.siteAccent || !url || t.app || t.tintOf === url) return;
+  t.tintOf = url;
+  iconTint(url, t.view.webContents.session).then((c) => {
+    if (t.tintOf !== url || t.iconTint === c) return;
+    t.iconTint = c;
+    push();
+  });
+}
+
 const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || 'off';
 const lookPal = () => sitelook.palette(curPal(), settings.swap);
 function lookOn(wc) {
@@ -2075,6 +2133,7 @@ function setupIpc() {
   on('settings:set', (patch) => {
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     applyLook();
+    if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
     if (patch && ('pair' in patch || 'swap' in patch || 'custom' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') sitelook.apply(t.view.webContents, 'tint', lookPal());
     push();
   });
