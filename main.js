@@ -13,6 +13,7 @@ const tip = require('./tip.js');
 const claude = require('./claude.js');
 const chat = require('./chat.js');
 const t3 = require('./t3.js');
+const usage = require('./usage.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -537,7 +538,8 @@ function uiMenu(items) {
 
 function visit(url, title) {
   if (here && here.private) return;
-  if (!isWeb(url)) return;
+  // your own local files too (an index.html you are working on), so the bar finds them again by name
+  if (!isWeb(url) && !isFile(url)) return;
   const v = history.get(url) || { url, title: '', n: 0, t: 0 };
   if (title) v.title = title;
   else v.n += 1;
@@ -604,6 +606,7 @@ function home() {
   for (const t of tabs.values()) if (t.snap) live[hostOf(t.url)] = t.snap;
   const byHost = new Map();
   for (const v of history.values()) {
+    if (!isWeb(v.url)) continue; // home's sites are web sites; local files are found from the bar
     const host = hostOf(v.url);
     const s = (v.n || 1) / (1 + (now - v.t) / 864e5);
     const cur = byHost.get(host);
@@ -2204,6 +2207,15 @@ function setupIpc() {
     return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
   });
   handle('chat:opts', () => chat.options());
+  // how much each account has left this week (usage.js): numbers only, never a sign-in
+  handle('chat:usage', () =>
+    SHOT
+      ? [
+          { id: 'claudeAgent', name: 'KS', limits: [{ name: 'All models', left: 41, resets: '2026-11-14T02:00:00Z', week: true }, { name: 'Fable', left: 0, resets: '2026-11-14T02:00:00Z', week: true }] },
+          { id: 'claudeAccount2', name: 'SK', limits: [{ name: 'All models', left: 96, resets: '2026-11-19T04:00:00Z', week: true }, { name: 'Fable', left: 94, resets: '2026-11-19T04:00:00Z', week: true }] },
+        ]
+      : usage.usage(chat.options().accounts),
+  );
   // T3's projects and chats for the Claude panel (t3.js)
   handle('t3', (op = {}) => {
     if (SHOT) return shotT3(op);
