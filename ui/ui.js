@@ -35,6 +35,7 @@ const ICONS = {
   over: '<path d="M2.5 2.5H7V7H2.5zM9 2.5h4.5V7H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z"/>',
   marks: '<path d="M4 2.5h8v11l-4-3-4 3z"/>',
   mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 5l5.5 4 5.5-4"/>',
+  claude: '<path d="M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v5.5A1.5 1.5 0 0 1 12 11H7l-3 2.5V11a1.5 1.5 0 0 1-1.5-1.5z"/>',
   down: '<path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13.2h10"/>',
   sound: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="M10.4 5.8a3 3 0 0 1 0 4.4"/>',
   muted: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="m10.6 6.4 2.8 3.2M13.4 6.4l-2.8 3.2"/>',
@@ -553,6 +554,7 @@ function renderTabs(anim) {
   $('#b-over').classList.toggle('live', ui === 'over');
   $('#b-marks').classList.toggle('live', ui === 'marks' || dock === 'marks');
   $('#b-look').classList.toggle('live', ui === 'look');
+  $('#b-claude').classList.toggle('live', ui === 'claude' || dock === 'claude');
   $('#b-mail').classList.toggle('live', (!!a && a.url === 'kani://mail') || ui === 'mail' || dock === 'mail');
 }
 
@@ -1408,7 +1410,7 @@ dockGrip.addEventListener('pointerdown', (e) => {
 
 /* ---------- sheets ---------- */
 
-const SHEET_BTN = { about: 'b-about', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', shield: 'b-shield', look: 'b-look' };
+const SHEET_BTN = { about: 'b-about', claude: 'b-claude', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', shield: 'b-shield', look: 'b-look' };
 // Points the sheet's transform origin at its toolbar button; false when that button isn't on screen.
 function fromButton(kind) {
   const b = document.getElementById(SHEET_BTN[kind] || '');
@@ -2711,7 +2713,31 @@ function buildClaude(root) {
     if (end) log.scrollTop = log.scrollHeight;
     fresh.hidden = !talk.length;
   };
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), log, h('div', { class: 'ask' }, box));
+  const opts = h('div', { class: 'opts' });
+  const EFFORT = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
+  api.invoke('chat:opts').then((o) => {
+    if (!o) return;
+    const c = S.settings.claude || {};
+    const now = { acct: c.acct || o.accounts[0].id, model: c.model || o.models[0].id, effort: c.effort || 'medium' };
+    const choose = (key, list, say) => {
+      const sel = h('select', { title: say }, list.map(([v, label]) => h('option', { value: v }, label)));
+      sel.value = now[key];
+      sel.onchange = () => {
+        const acctChanged = key === 'acct' && talk.length;
+        now[key] = sel.value;
+        api.send('chat:set', now);
+        // another account is another Claude: the talk so far stays with the old one
+        if (acctChanged) fresh.onclick();
+      };
+      return sel;
+    };
+    opts.replaceChildren(
+      o.accounts.length > 1 ? choose('acct', o.accounts.map((x) => [x.id, x.name]), 'Which Claude account') : '',
+      choose('model', o.models.map((x) => [x.id, x.name]), 'Model'),
+      choose('effort', EFFORT, 'How hard it thinks'),
+    );
+  });
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), log, h('div', { class: 'ask' }, box, opts));
   talkDraw();
   log.scrollTop = log.scrollHeight;
   setTimeout(() => box.focus(), 60);
@@ -3008,7 +3034,10 @@ function buildAbout() {
     ['Home', 'Your most used sites with their last screenshot, and headlines. Shows when no tab is open.'],
     ['Bookmarks', 'Brought over from Vivaldi, as folders and a searchable list. No bookmark bar.', 'Ctrl+B', () => openSheet('marks')],
     ['Proton Pass', 'The real extension, loaded inside the browser.', 'Ctrl+Shift+X', go(() => api.send('pass:open'))],
-    ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', '', () => openMail()],
+    ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', 'Ctrl+M', () => openMail()],
+    ['Claude', 'Ask about the page you are on. It reads and looks at the page and rings what to press. It cannot click or type.', 'Ctrl+E', go(() => openSheet('claude'))],
+    ['Downloads', 'What you downloaded, with progress. Drag a finished file anywhere.', 'Ctrl+J', go(() => openSheet('downloads'))],
+    ['History', 'Search what you read.', 'Ctrl+H', go(() => openSheet('history'))],
     ['Find on page', '', 'Ctrl+F', go(() => openFind())],
   ];
   const safe = [
@@ -3018,9 +3047,9 @@ function buildAbout() {
     'No telemetry, no accounts, no sync. Your data stays in a folder on this PC.',
   ];
   const missing = [
-    'Mail: attachments, folders other than the inbox, archive and delete, Outlook.',
+    'Mail: drafts that save themselves, conversations, a signature per account, Outlook.',
+    'Claude clicking and typing for you, after asking first.',
     'A home page you can arrange: your own feeds, pinned sites, sections.',
-    'Downloads list, history page, saved sessions.',
     'Safe Browsing warnings and automatic Chromium updates.',
   ];
   sheet.replaceChildren(
@@ -3131,13 +3160,14 @@ $('#reload').onclick = () => api.send('nav:reload');
 $('#plus').onclick = () => (blankActive() ? api.send('tab:close', S.activeId) : api.send('tab:new'));
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
+$('#b-claude').onclick = () => openSheet('claude');
 $('#b-look').onclick = () => openSheet('look');
 $('#b-about').onclick = () => openSheet('about');
 $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
 // Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
-for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-mail', 'mail']]) {
+for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-mail', 'mail'], ['#b-claude', 'claude']]) {
   onMenu($(sel), () => {
     const now = placeOf(kind);
     const row = (where, label) => [(now === where ? '✓  ' : '    ') + label, () => movePanel(kind, where)];

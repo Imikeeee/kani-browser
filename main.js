@@ -34,7 +34,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro' };
+const DEFAULTS = { pair: 0, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -2202,6 +2202,7 @@ function setupIpc() {
     const host = t ? hostOf(t.url) : '';
     return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
   });
+  handle('chat:opts', () => chat.options());
   handle('downloads', () => {
     for (const d of dls) if (d.state === 'done') dragIcon(d.path);
     return dls;
@@ -2219,7 +2220,17 @@ function setupIpc() {
     if (SHOT) return shotChat(text);
     chat.send(text.slice(0, 20000));
   });
-  on('chat:new', () => chat.stop());
+  on('chat:new', () => chat.fresh());
+  on('chat:set', (p) => {
+    if (!p || typeof p !== 'object') return;
+    const known = chat.options();
+    const acct = known.accounts.find((x) => x.id === p.acct) || known.accounts[0];
+    const model = known.models.find((x) => x.id === p.model) || known.models[0];
+    const effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(p.effort) ? p.effort : 'medium';
+    settings.claude = { acct: acct.id, model: model.id, effort };
+    chat.set({ home: acct.home, model: model.id, effort });
+    push();
+  });
   on('download:do', ({ id, act } = {}) => {
     const d = dls.find((x) => x.id === id);
     if (act === 'clear') dls = dls.filter((x) => x.state === 'going');
@@ -2755,7 +2766,13 @@ if (!SHOT) {
 }
 let chatWin = null;
 const chatTell = (ev) => chatWin && !chatWin.win.isDestroyed() && chatWin.win.webContents.send('chat', ev);
-app.whenReady().then(() => chat.init(file('claude-panel'), chatTell));
+app.whenReady().then(() => {
+  chat.init(file('claude-panel'), chatTell);
+  const c = settings.claude || {};
+  const known = chat.options();
+  const acct = known.accounts.find((x) => x.id === c.acct) || known.accounts[0];
+  chat.set({ home: acct.home, model: c.model || known.models[0].id, effort: c.effort || 'medium' });
+});
 app.on('will-quit', () => chat.stop());
 // --do=chat: a made-up answer, to picture the panel without asking Claude
 function shotChat(text) {
