@@ -2802,7 +2802,8 @@ function buildClaude(root) {
     talking = r.busy;
     if (r.title) where.title = r.title;
     drawPlace();
-    openT3.hidden = !r.link;
+    // the chat's web address opens T3's hosted site, not the app on this PC, so the button stays hidden for now
+    openT3.hidden = true;
     openT3.onclick = () => (api.send('nav:go', { text: r.link, tab: true }));
     talkDraw();
     if (!keepScroll) log.scrollTop = log.scrollHeight;
