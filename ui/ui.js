@@ -219,7 +219,7 @@ async function growLink(a, back) {
   };
   set(back ? 1 : 0);
   if (back) api.send('nav:shrunk', a.id);
-  await M.animate(back ? 1 : 0, back ? 0 : 1, { ...(back ? SOFT : SP), visualDuration: back ? 0.34 : 0.46, onUpdate: set });
+  await M.animate(back ? 1 : 0, back ? 0 : 1, { ...(back ? SOFT : SP), visualDuration: 0.34, onUpdate: set });
   if (back) M.animate(lit, { opacity: 0 }, { type: 'tween', duration: 0.5, delay: 0.25 });
   await api.invoke('grow:ready', a.id);
   coverOff('grow');
@@ -627,7 +627,9 @@ function makeTab(t) {
   el.addEventListener('auxclick', (e) => {
     if (e.button !== 1) return;
     const now = performance.now();
-    if (now - lastMid < 150) return;
+    // A worn middle button can bounce a second click 200-300 ms later, onto the tab that just slid under the
+    // pointer. Two real middle clicks that fast are rare, so the second one waits out 400 ms.
+    if (now - lastMid < 400) return;
     lastMid = now;
     mouseClose(t.id);
   });

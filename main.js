@@ -2240,14 +2240,15 @@ function setupIpc() {
     const t = tabs.get(id);
     if (t && t.view.webContents.navigationHistory.canGoBack()) t.view.webContents.navigationHistory.goBack();
   });
-  // Resolves once the page that is loading has something to show (or after 1.5 s), so the cover can lift.
+  // Resolves once the page that is loading has something to show (or after 0.45 s), so the cover can lift.
   handle('grow:ready', (id) => new Promise((res) => {
     const t = tabs.get(id);
     if (!t) return res();
     const wc = t.view.webContents;
     let done = false;
-    const end = () => !done && ((done = true), setTimeout(res, 120));
-    setTimeout(end, 1500);
+    // Short on purpose: the picture covering the page must never be what makes a page feel slow.
+    const end = () => !done && ((done = true), setTimeout(res, 30));
+    setTimeout(end, 450);
     if (!wc.isLoading()) return setTimeout(end, 60);
     wc.once('dom-ready', end);
     wc.once('did-stop-loading', end);
