@@ -5,7 +5,7 @@ Sean's own desktop browser. Electron 45 shell (Chromium inside), all UI ours. "K
 
 Run it: `npm start` in this folder.
 Screenshot check (temp profile, 4 public sites, exits by itself):
-`npm exec -- electron . --shot=<out.png> [--do=bar|overview|tile|look|marks|pass|signin] [--wait=ms] [--profile=name] --enable-logging`
+`npm exec -- electron . --shot=<out.png> [--do=bar|overview|tile|gutdrag|look|marks|pass|signin] [--wait=ms] [--profile=name] --enable-logging`
 The shot window opens off-screen, never takes focus and stays out of the taskbar. Off-screen, our UI and the
 Pass popup are pictured but web pages are not painted (the pane shows the letter placeholder).
 `--profile=name` gives a run its own temp profile so two chats do not fight over one.

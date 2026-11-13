@@ -834,3 +834,9 @@ body.glass .dock .look .pin { background: color-mix(in oklch, var(--a) 50%, tran
 body.planet { background: var(--a); }
 body.planet #home { background: color-mix(in oklch, var(--a) 18%, transparent); }
 body.planet #stage:has(> #home:not([hidden])) #panes { visibility: hidden; }
+
+/* the gap between tiles: drag to resize, double-click to even out */
+.tgut { position: absolute; z-index: 3; cursor: ew-resize; }
+.tgut:not(.row) { cursor: ns-resize; }
+body.gutdrag.gut-row, body.gutdrag.gut-row * { cursor: ew-resize !important; }
+body.gutdrag.gut-col, body.gutdrag.gut-col * { cursor: ns-resize !important; }

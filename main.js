@@ -159,7 +159,7 @@ const winState = () => ({
   tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group })),
   trees: [...trees].map(([, t]) => {
     const kept = order.filter((id) => tabs.get(id).url);
-    const map = (n) => (n.id != null ? { id: kept.indexOf(n.id) } : { dir: n.dir, kids: n.kids.map(map) });
+    const map = (n) => (n.id != null ? { id: kept.indexOf(n.id) } : { dir: n.dir, kids: n.kids.map(map), ...(sizesOk(n) ? { sizes: n.sizes } : {}) });
     return leaves(t).every((id) => kept.includes(id)) ? map(t) : null;
   }).filter(Boolean),
 });
@@ -1372,9 +1372,11 @@ function putLeaf(n, target, id, side) {
     kids.splice(side === 'left' || side === 'top' ? at : at + 1, 0, { id });
     return { dir: n.dir, kids };
   }
-  return { dir: n.dir, kids: n.kids.map((k) => putLeaf(k, target, id, side)) };
+  return { ...n, kids: n.kids.map((k) => putLeaf(k, target, id, side)) };
 }
-const swapLeaf = (n, a, b) => (n.id != null ? { id: n.id === a ? b : n.id === b ? a : n.id } : { dir: n.dir, kids: n.kids.map((k) => swapLeaf(k, a, b)) });
+const swapLeaf = (n, a, b) => (n.id != null ? { id: n.id === a ? b : n.id === b ? a : n.id } : { ...n, kids: n.kids.map((k) => swapLeaf(k, a, b)) });
+// A split's shares of its length (from dragging the gap), kept only when they fit its children.
+const sizesOk = (n) => Array.isArray(n.sizes) && n.sizes.length === n.kids.length && n.sizes.every((v) => Number.isFinite(v) && v > 0);
 // The tree a set of tabs starts with, decided by how many there are, like T3's lanes: side by side up to
 // three, then two rows of lanes.
 function startTree(ids) {
@@ -2083,7 +2085,7 @@ function setupIpc() {
       // Arrangements from last time, if they still fit the tabs.
       for (const st of SHOT && init.first ? [] : init.trees || []) {
         try {
-          const map = (n) => (n.id != null ? { id: order[n.id] } : { dir: n.dir === 'col' ? 'col' : 'row', kids: n.kids.map(map) });
+          const map = (n) => (n.id != null ? { id: order[n.id] } : { dir: n.dir === 'col' ? 'col' : 'row', kids: n.kids.map(map), ...(sizesOk(n) ? { sizes: n.sizes } : {}) });
           const t = map(st);
           const ids = leaves(t);
           const g = ids.length && tabs.get(ids[0]) && tabs.get(ids[0]).group;
@@ -2131,6 +2133,22 @@ function setupIpc() {
     if (['cols', 'rows', 'main', 'grid'].includes(kind)) groupLayout.set(g, kind);
     tidyGroups();
     activate_(ids[0]);
+  });
+  // The gap between two tiles was dragged (sizes) or double-clicked (null: equal again).
+  on('tab:sizes', ({ path, sizes } = {}) => {
+    const a = tabs.get(activeId);
+    let n = a && a.group && treeOf(a.group);
+    if (!n || !Array.isArray(path)) return;
+    for (const i of path) n = n && n.kids && n.kids[i];
+    if (!n || !n.kids) return;
+    if (sizes == null) delete n.sizes;
+    else {
+      const sum = Array.isArray(sizes) ? sizes.reduce((x, y) => x + y, 0) : 0;
+      if (!sum) return;
+      n.sizes = sizes.map((v) => v / sum);
+      if (!sizesOk(n)) delete n.sizes;
+    }
+    push();
   });
   on('tab:split', ({ id, target, side } = {}) => ['left', 'right', 'top', 'bottom', 'center'].includes(side) && splitTile(id, target, side));
   on('tab:untile-all', () => {
@@ -2645,6 +2663,18 @@ function shotRun() {
     else if (act === 'lanes') {
       setTimeout(() => splitTile(order[2], order[0], 'right'), 4000);
       setTimeout(() => splitTile(order[3], order[1], 'bottom'), 4600);
+    }
+    // --do=gutdrag: two tabs side by side, then the gap between them is dragged 300px left; prints the shares.
+    else if (act === 'gutdrag') {
+      setTimeout(() => splitTile(order[1], order[0], 'right'), 4000);
+      setTimeout(async () => {
+        const g = await win.webContents.executeJavaScript(`(() => { const r = gutEls[0].getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+        const ev = (type, x) => win.webContents.sendInputEvent({ type, x, y: g.y, button: 'left', clickCount: 1 });
+        ev('mouseDown', g.x);
+        for (let i = 1; i <= 10; i++) setTimeout(() => ev('mouseMove', g.x - i * 30), i * 30);
+        setTimeout(() => ev('mouseUp', g.x - 300), 400);
+        setTimeout(async () => console.log("tree:", JSON.stringify(treeOf(tabs.get(order[0]).group)), await win.webContents.executeJavaScript(`JSON.stringify({ gs: gutters.map(g => [g.x, g.y, g.w, g.h]), el: gutEls[0] && gutEls[0].style.cssText, mode, cov: [...covers], panes: [...paneEls.values()].map(p => p.getBoundingClientRect()).map(r => [r.x, r.width]), n: gutEls.length, hit: (document.elementFromPoint(${g.x}, ${g.y}) || {}).className, g: ${JSON.stringify(g)} })`)), 900);
+      }, 5500);
     }
     else if (act === 'switch') {
       setTimeout(() => activate_(order[2]), 4000);

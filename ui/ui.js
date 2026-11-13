@@ -236,7 +236,9 @@ function coverOff(why) {
 
 /* ---------- geometry ---------- */
 
+let gutters = []; // the gaps between tiles on screen, each one a handle
 function tileRects(ids) {
+  gutters = [];
   const W = stage.clientWidth;
   const H = stage.clientHeight;
   const n = ids.length;
@@ -246,14 +248,24 @@ function tileRects(ids) {
   const inTree = (t) => (!t ? [] : t.id != null ? [t.id] : t.kids.flatMap(inTree));
   const tl = S.tree ? inTree(S.tree) : [];
   if (n > 1 && tl.length === n && ids.every((id) => tl.includes(id))) {
-    const lay = (t, x, y, w, hh) => {
+    // Each split shares its length by its sizes (equal when it has none); the gaps between are drag handles.
+    gutters = [];
+    const lay = (t, x, y, w, hh, path) => {
       if (t.id != null) return void out.set(t.id, { x, y, w, h: hh });
       const k = t.kids.length;
       const row = t.dir === 'row';
-      const one = ((row ? w : hh) - GAP * (k - 1)) / k;
-      t.kids.forEach((c, i) => lay(c, row ? x + i * (one + GAP) : x, row ? y : y + i * (one + GAP), row ? one : w, row ? hh : one));
+      const room = (row ? w : hh) - GAP * (k - 1);
+      const sz = Array.isArray(t.sizes) && t.sizes.length === k ? t.sizes : t.kids.map(() => 1 / k);
+      let at = 0;
+      t.kids.forEach((c, i) => {
+        const one = room * sz[i];
+        lay(c, row ? x + at : x, row ? y : y + at, row ? one : w, row ? hh : one, path.concat(i));
+        at += one;
+        if (i < k - 1) gutters.push({ node: t, path, i, row, room, start: row ? x : y, x: row ? x + at : x, y: row ? y : y + at, w: row ? GAP : w, h: row ? hh : GAP });
+        at += GAP;
+      });
     };
-    lay(S.tree, 0, 0, W, H);
+    lay(S.tree, 0, 0, W, H, []);
     return out;
   }
   if (n === 1) out.set(ids[0], { x: 0, y: 0, w: W, h: H });
@@ -437,6 +449,76 @@ function appEl(id, url) {
   return a;
 }
 
+// Drag the gap between two tiles to share their room differently; double-click it to make them equal again.
+const gutEls = [];
+function drawGutters() {
+  const list = mode === 'over' || covers.size ? [] : gutters;
+  while (gutEls.length > list.length) gutEls.pop().remove();
+  list.forEach((g, n) => {
+    let el = gutEls[n];
+    if (!el) {
+      el = h('div', { class: 'tgut' });
+      el.addEventListener('pointerdown', gutDown);
+      el.addEventListener('dblclick', () => {
+        const g = gutters[+el.dataset.n];
+        if (!g) return;
+        delete g.node.sizes;
+        relayTiles();
+        api.send('tab:sizes', { path: g.path, sizes: null });
+      });
+      stage.append(el);
+      gutEls[n] = el;
+    }
+    el.dataset.n = n;
+    el.classList.toggle('row', g.row);
+    // the grab zone is wider than the gap itself
+    const pad = 4;
+    Object.assign(el.style, g.row
+      ? { left: g.x - pad + 'px', top: g.y + 'px', width: g.w + pad * 2 + 'px', height: g.h + 'px' }
+      : { left: g.x + 'px', top: g.y - pad + 'px', width: g.w + 'px', height: g.h + pad * 2 + 'px' });
+  });
+}
+function relayTiles() {
+  layoutPanes(false);
+  sendRects();
+}
+function gutDown(e) {
+  const el = e.currentTarget;
+  const g = gutters[+el.dataset.n];
+  if (!g || e.button !== 0) return;
+  e.preventDefault();
+  el.setPointerCapture(e.pointerId);
+  document.body.classList.add('gutdrag', g.row ? 'gut-row' : 'gut-col');
+  const k = g.node.kids.length;
+  const base = Array.isArray(g.node.sizes) && g.node.sizes.length === k ? g.node.sizes.slice() : g.node.kids.map(() => 1 / k);
+  const st = stage.getBoundingClientRect();
+  // where the pair begins and how much room the two share
+  const before = base.slice(0, g.i).reduce((a, b) => a + b, 0);
+  const pair = base[g.i] + base[g.i + 1];
+  const min = Math.min(pair / 2, 160 / g.room);
+  const move = (ev) => {
+    const p = (g.row ? ev.clientX - st.left : ev.clientY - st.top) - g.start - GAP * g.i - GAP / 2;
+    const a = Math.max(min, Math.min(pair - min, p / g.room - before));
+    const sz = base.slice();
+    sz[g.i] = a;
+    sz[g.i + 1] = pair - a;
+    g.node.sizes = sz;
+    relayTiles();
+  };
+  let done = false;
+  const up = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    document.body.classList.remove('gutdrag', 'gut-row', 'gut-col');
+    if (g.node.sizes) api.send('tab:sizes', { path: g.path, sizes: g.node.sizes });
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  el.addEventListener('lostpointercapture', up, { once: true });
+}
+
 function layoutPanes(anim) {
   for (const id of appEls.keys()) if (!S.tabs.some((t) => t.id === id)) appEls.delete(id);
   const T = mode === 'over' ? overRects() : tileRects(S.shown);
@@ -493,6 +575,7 @@ function layoutPanes(anim) {
     i++;
   }
   drawOverBar();
+  drawGutters();
 }
 
 /* ---------- tabs that make room ---------- */
