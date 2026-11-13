@@ -580,6 +580,20 @@ function layoutPanes(anim) {
 
 /* ---------- tabs that make room ---------- */
 
+// Closing tabs with the mouse: every tab keeps its width until the pointer leaves the strip, so the tab that comes
+// under the pointer is the next one along, never a stranger that grew there.
+let holdTabs = false;
+let lastMid = 0;
+function mouseClose(id) {
+  holdTabs = true;
+  api.send('tab:close', id);
+}
+tabsEl.addEventListener('pointerleave', () => {
+  if (!holdTabs) return;
+  holdTabs = false;
+  renderTabs();
+});
+
 function makeTab(t) {
   const el = h(
     'div',
@@ -598,7 +612,7 @@ function makeTab(t) {
     const id = t.id;
     if (el.dataset.dragged) return;
     if (e.target.closest('.snd')) return api.send('tab:mute', id);
-    if (e.target.closest('.x')) return api.send('tab:close', id);
+    if (e.target.closest('.x')) return mouseClose(id);
     const me = S.tabs.find((x) => x.id === id);
     if (e.shiftKey) {
       if (ui) await closeUi();
@@ -610,7 +624,13 @@ function makeTab(t) {
     if (ui) await closeUi();
     api.send('tab:activate', id);
   });
-  el.addEventListener('auxclick', (e) => e.button === 1 && api.send('tab:close', t.id));
+  el.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const now = performance.now();
+    if (now - lastMid < 150) return;
+    lastMid = now;
+    mouseClose(t.id);
+  });
   el.addEventListener('contextmenu', () => api.send('tab:menu', t.id));
   return el;
 }
@@ -702,7 +722,7 @@ function renderTabs(anim) {
       b.replaceChildren(...(snd ? [ico(snd)] : []));
     }
     el.style.paddingLeft = Math.max(1, Math.min(10, (small - 16) / 2)) + 'px';
-    const w = shown ? wide : small;
+    const w = holdTabs && !fresh && el.dataset.w ? +el.dataset.w : shown ? wide : small;
     el.classList.toggle('tiny', w < 64);
     if (+el.dataset.w !== Math.round(w)) {
       el.dataset.w = Math.round(w);

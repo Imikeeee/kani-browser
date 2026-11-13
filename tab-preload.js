@@ -9,6 +9,21 @@ const swap = `(() => {
   window.prompt = function prompt(message, value) { const r = ask(message === undefined ? '' : message, value === undefined ? '' : value); return r === null ? null : String(r); };
 })();`;
 if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(swap) });
+// Passkeys: a page's silent ask (mediation "conditional", meant for suggestions in a sign-in field) puts up
+// Windows' Security box on every visit. Kani answers it as Chrome does when you never pick a passkey: nothing,
+// until the page gives up. A passkey asked for by a button still works.
+const quiet = `(() => {
+  const c = navigator.credentials;
+  if (c && c.get) {
+    const get = c.get.bind(c);
+    c.get = function (o) {
+      if (!o || o.mediation !== 'conditional' || !o.publicKey) return get(o);
+      return new Promise((_ok, no) => o.signal && o.signal.addEventListener('abort', () => no(new DOMException('The operation was aborted.', 'AbortError'))));
+    };
+  }
+  if (window.PublicKeyCredential && PublicKeyCredential.isConditionalMediationAvailable) PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
+})();`;
+if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(quiet) });
 else webFrame.executeJavaScript(swap);
 
 // A page's "choose file" opens Atrium's picker (when Atrium is on this PC) instead of Windows' window. The files
