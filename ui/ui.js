@@ -1398,7 +1398,6 @@ async function showHome(quiet) {
     api.send('live:stop', '*');
     grid.replaceChildren(...cards);
     if (!cards.length) grid.append(h('p', { class: 'none' }, here ? 'Nothing in this folder yet. Drag a site onto its name, or right-click a site and pick Move to.' : 'The sites you visit most will show here, as you last saw them.'));
-    else if (!still) M.animate(cards, { opacity: [0, 1], y: [18, 0] }, { ...SP, delay: M.stagger(0.03) });
     const total = here ? here.count : 0;
     more.hidden = total <= list.length;
     more.textContent = `All ${total} in ${name}`;
@@ -1691,8 +1690,8 @@ async function openSheet(kind, arg) {
   sheet.hidden = false;
   Sound.play('panelOpen');
   // The panel grows out of the toolbar button that stands for it, and goes back into it when it closes.
-  if (fromButton(kind)) M.animate(sheet, { scale: [0.35, 1], opacity: [0, 1] }, { scale: SP, opacity: { type: 'tween', duration: 0.14 } });
-  else M.animate(sheet, { y: [36, 0], scale: [0.97, 1], opacity: [0, 1] }, SP);
+  if (fromButton(kind)) M.animate(sheet, { scale: [0.35, 1], opacity: [0, 1] }, { scale: { ...SP, bounce: 0.06, visualDuration: 0.34 }, opacity: { type: 'tween', duration: 0.12 } });
+  else M.animate(sheet, { y: [16, 0], opacity: [0, 1] }, { ...SOFT, visualDuration: 0.26 });
   M.animate(scrim, { opacity: [0, 1] }, SOFT);
   renderTabs();
 }
@@ -1869,7 +1868,6 @@ async function buildMarks(startFolder, keep) {
     }
     return;
   }
-  M.animate([...board.children].slice(0, 12), { opacity: [0, 1], y: [14, 0] }, { ...SP, delay: M.stagger(0.03) });
   const start = cols.findIndex((f) => f.title === startFolder);
   setTimeout(() => {
     if (start > 0) board.children[start].scrollIntoView({ block: 'nearest' });

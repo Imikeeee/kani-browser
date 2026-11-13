@@ -244,14 +244,14 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 }
 .look h3 { font-size: 13px; font-weight: 600; color: var(--b2); margin: 18px 0 8px; }
 .pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
-.pair { text-align: left; border-radius: 8px; padding: 10px 10px 8px; height: 68px; display: grid; align-content: space-between; outline: 2px solid transparent; outline-offset: 2px; transition: transform .2s cubic-bezier(.2, .8, .2, 1), outline-color .15s; }
-.pair:hover { transform: translateY(-3px); }
+.pair { text-align: left; border-radius: 8px; padding: 10px 10px 8px; min-height: 68px; display: grid; align-content: space-between; gap: 10px; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; }
+.pair:hover { outline-color: color-mix(in oklch, var(--b) 35%, transparent); }
 .pair.sel { outline-color: var(--b); }
 .pair i { display: flex; gap: 3px; }
-.pair u { display: block; width: 28px; height: 8px; border-radius: 4px; }
+.pair u { display: block; width: 28px; height: 8px; border-radius: 4px; box-shadow: 0 0 0 1px color-mix(in oklch, currentColor 22%, transparent); }
 .pair u + u { width: 12px; }
 .look h3.mine { display: flex; align-items: center; gap: 12px; min-height: 32px; }
-.pair span { font-size: 12px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pair span { font-size: 12px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
 .line { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
 .line label { color: var(--b2); width: 76px; flex: none; }
 input[type=range] { flex: 1; appearance: none; height: 12px; margin: 10px 0; border-radius: 99px; background: var(--a3); outline: none; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 12%, transparent); cursor: pointer; }
