@@ -87,6 +87,11 @@ span.fav { background: color-mix(in oklch, currentColor 22%, transparent); }
 /* Stepped back: every tab is a card that fills its share of the window, name on top, page under it. */
 .pane { transition: background .25s; }
 .pane .shot { transition: inset .34s cubic-bezier(.2, .8, .2, 1); }
+/* Links grow into pages (ui.js growLink) */
+.grow-dim { position: absolute; inset: 0; background: var(--a); pointer-events: none; }
+.grow-lit { position: absolute; border-radius: 4px; background: color-mix(in oklch, var(--c) 38%, transparent); pointer-events: none; }
+.grow-card { position: absolute; overflow: hidden; background: var(--a2); box-shadow: 0 10px 40px -10px color-mix(in oklch, var(--a) 70%, black); pointer-events: none; }
+.grow-card img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; }
 .pane .cap { position: absolute; top: 0; left: 0; right: 0; height: 38px; padding: 0 8px 0 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .pane .cap .name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane .cap .host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; opacity: .6; }

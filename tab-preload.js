@@ -29,6 +29,18 @@ if (ipcRenderer.sendSync('page:hasAtrium')) {
   }, true);
 }
 
+// Links grow into pages: Kani is told where a clicked link sits on screen (its box only, nothing of the page),
+// so the next page can grow out of it and Back can shrink into it again.
+window.addEventListener('click', (e) => {
+  if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
+  const a = e.target instanceof Element && e.target.closest('a[href]');
+  if (!a || (a.target && a.target !== '_self') || /^(javascript:|#)/i.test(a.getAttribute('href') || '')) return;
+  const r = a.getBoundingClientRect();
+  const z = webFrame.getZoomFactor();
+  if (r.width < 2 || r.height < 2) return;
+  ipcRenderer.send('page:link', { x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z });
+}, true);
+
 // Ctrl and the mouse wheel zooms the page, unless the page used the wheel itself (a map, a drawing tool).
 // A touchpad sends many small moves, so they are added up into steps.
 let wheelSum = 0;

@@ -95,6 +95,8 @@ asks for something new. Order inside a section = build order.
 
 ## Motion across the app (the Motion library, already in)
 
+- [x] Links grow into pages: a clicked link grows into its page (another site starts from its kept picture); Back shrinks the page into the link it came from, over the page you left. Not yet: links that open a new tab, Forward.
+
 - [x] Opening a panel grows it from the toolbar button that opened it; closing shrinks it back there.
 - [ ] A tab dropped into a tile flies from the strip to its spot; tiles slide to make room.
 - [ ] Look changes: colours already fade. Picking a swatch, the swatch's colours sweep across from it.

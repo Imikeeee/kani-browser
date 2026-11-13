@@ -958,6 +958,29 @@ ipcMain.on('page:zoom', (e, dir) => {
   enter(t.w);
   zoomBy(dir > 0 ? 0.25 : -0.25, e.sender);
 });
+// Links grow into pages: where the clicked link sat, and a picture of the page it was on (for Back).
+ipcMain.on('page:link', (e, r) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (!t || !r || ![r.x, r.y, r.w, r.h].every(Number.isFinite)) return;
+  const pic = e.sender.capturePage().then((img) => (img.isEmpty() ? '' : 'data:image/jpeg;base64,' + img.toJPEG(85).toString('base64'))).catch(() => '');
+  t.linkHit = { r: { x: r.x, y: r.y, w: r.w, h: r.h }, at: Date.now(), pic };
+});
+// Back: when the page before is the one whose link opened this page, this page shrinks back into that link.
+function back(wc) {
+  if (!wc) return;
+  const id = [...tabs.keys()].find((k) => tabs.get(k).view.webContents === wc);
+  const t = tabs.get(id);
+  const h = wc.navigationHistory;
+  const i = h.getActiveIndex();
+  const top = t && t.trail && t.trail[t.trail.length - 1];
+  const prev = i > 0 && h.getEntryAtIndex(i - 1);
+  if (top && top.pic && prev && prev.url === top.from && shownIds().includes(id) && !cover && !t.phone) {
+    t.trail.pop();
+    enter(t.w);
+    return cmd('shrink', { id, r: top.r, pic: top.pic });
+  }
+  if (h.canGoBack()) h.goBack();
+}
 // A site's own password box (routers, NAS boxes, some dev servers).
 app.on('login', (event, wc, _details, authInfo, callback) => {
   event.preventDefault();
@@ -1113,6 +1136,17 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     sync();
   });
   on('did-navigate-in-page', (_e, _u, isMain) => isMain && sync());
+  // A clicked link starts a new page: it grows out of the link (ui.js growLink), and the way back is kept.
+  on('did-start-navigation', (d) => {
+    if (!d || !d.isMainFrame || d.isSameDocument) return;
+    const hit = t.linkHit;
+    t.linkHit = null;
+    if (!hit || Date.now() - hit.at > 2000 || !shownIds().includes(id) || cover || t.phone) return;
+    const from = t.url;
+    hit.pic.then((pic) => pic && (t.trail = [...(t.trail || []).slice(-19), { r: hit.r, pic, from }]));
+    // The kept picture is of a site, not a page: used only when the link goes to another site.
+    cmd('grow', { id, r: hit.r, pic: isWeb(d.url) && hostOf(d.url) !== hostOf(from) ? readShot(hostOf(d.url)) || '' : '' });
+  });
   on('page-title-updated', (_e, text) => {
     t.title = text;
     visit(t.url, text);
@@ -1482,7 +1516,7 @@ function onKey(e, input, tab) {
   else if (c && (k === 'tab' || k === 'pagedown' || k === 'pageup')) step(k === 'pageup' || (k === 'tab' && s) ? -1 : 1);
   else if (c && /^[1-9]$/.test(k)) activate_(k === '9' ? order[order.length - 1] : order[+k - 1]);
   else if ((c && k === 'r') || k === 'f5') wc && wc.reload();
-  else if (input.alt && k === 'arrowleft') wc && wc.navigationHistory.goBack();
+  else if (input.alt && k === 'arrowleft') back(wc);
   else if (input.alt && k === 'arrowright') wc && wc.navigationHistory.goForward();
   else if (c && (k === '=' || k === '+')) zoomBy(0.5);
   else if (c && k === '-') zoomBy(-0.5);
@@ -1770,7 +1804,7 @@ function pageMenu(id, p) {
     items.push({ role: 'copy' }, { label: 'Search for “' + sel.slice(0, 30) + '”', click: () => createTab(resolveInput(sel.replace(/\./g, ' '))) }, { type: 'separator' });
   }
   items.push(
-    { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+    { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => back(wc) },
     { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
     { label: 'Reload', click: () => wc.reload() },
     { type: 'separator' },
@@ -2128,7 +2162,24 @@ function setupIpc() {
   });
   on('tab:reopen', () => closed.length && createTab(closed.pop()));
   on('nav:go', (m) => go(m || {}));
-  on('nav:back', () => activeWc() && activeWc().navigationHistory.goBack());
+  on('nav:back', () => back(activeWc()));
+  // The page has shrunk out of sight under its picture: now really go back.
+  on('nav:shrunk', (id) => {
+    const t = tabs.get(id);
+    if (t && t.view.webContents.navigationHistory.canGoBack()) t.view.webContents.navigationHistory.goBack();
+  });
+  // Resolves once the page that is loading has something to show (or after 1.5 s), so the cover can lift.
+  handle('grow:ready', (id) => new Promise((res) => {
+    const t = tabs.get(id);
+    if (!t) return res();
+    const wc = t.view.webContents;
+    let done = false;
+    const end = () => !done && ((done = true), setTimeout(res, 120));
+    setTimeout(end, 1500);
+    if (!wc.isLoading()) return setTimeout(end, 60);
+    wc.once('dom-ready', end);
+    wc.once('did-stop-loading', end);
+  }));
   on('nav:forward', () => activeWc() && activeWc().navigationHistory.goForward());
   on('nav:reload', () => activeWc() && activeWc().reload());
   on('page:focus', () => activeWc() && activeWc().focus());
@@ -2557,6 +2608,11 @@ function shotRun() {
     }
     else if (act === 'tint' || act === 'reader') {
       settings.looks = { [hostOf(arg('open') || '')]: act };
+    }
+    // --do=grow: clicks a link on the first page so it grows into the next one; --back=ms also goes Back then.
+    else if (act === 'grow') {
+      setTimeout(() => activeWc().executeJavaScript("[...document.querySelectorAll('#mw-content-text a')].filter((x) => x.href.includes('/wiki/') && !x.href.split('/wiki/')[1].includes(':'))[12].click()"), 5000);
+      if (arg('back')) setTimeout(() => back(activeWc()), +arg('back'));
     }
     // --do=lookpair --pair=N: that look applied and the Look sheet open.
     else if (act === 'lookpair') {

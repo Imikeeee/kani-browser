@@ -182,6 +182,48 @@ function coverOn(why) {
   return coverP;
 }
 
+// Links grow into pages. grow: the new page grows out of the link you clicked, over the page you were on (its
+// kept picture, if Kani has one). shrink (Back): this page shrinks into that link, over the picture of the page
+// it came from. Views are covered while it moves, then the real page shows.
+async function growLink(a, back) {
+  const el = paneEls.get(a.id);
+  if (!el || mode === 'over') return back && api.send('nav:shrunk', a.id);
+  await coverOn('grow');
+  const shot = $('.shot', el);
+  const page = $('img.page', el);
+  const W = shot.clientWidth;
+  const H = shot.clientHeight;
+  const r = { x: a.r.x, y: a.r.y, w: Math.max(8, a.r.w), h: Math.max(8, a.r.h) };
+  const now = page.src;
+  if (back) {
+    page.src = a.pic;
+    await page.decode().catch(() => {});
+    el.classList.add('has');
+  }
+  const dim = h('div', { class: 'grow-dim' });
+  const lit = h('div', { class: 'grow-lit' });
+  Object.assign(lit.style, { left: r.x - 3 + 'px', top: r.y - 2 + 'px', width: r.w + 6 + 'px', height: r.h + 4 + 'px' });
+  const pic = back ? now : a.pic;
+  const card = h('div', { class: 'grow-card' }, pic ? h('img', { src: pic, alt: '' }) : null);
+  shot.append(dim, lit, card);
+  const img = $('img', card);
+  if (img) img.style.width = W + 'px';
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const set = (v) => {
+    const w = r.w + (W - r.w) * v;
+    Object.assign(card.style, { left: r.x * (1 - v) + 'px', top: r.y * (1 - v) + 'px', width: w + 'px', height: r.h + (H - r.h) * v + 'px', borderRadius: 3 + 7 * clamp(v) + 'px' });
+    if (img) img.style.transform = 'scale(' + w / W + ')';
+    dim.style.opacity = 0.35 * clamp(v);
+  };
+  set(back ? 1 : 0);
+  if (back) api.send('nav:shrunk', a.id);
+  await M.animate(back ? 1 : 0, back ? 0 : 1, { ...(back ? SOFT : SP), visualDuration: back ? 0.34 : 0.46, onUpdate: set });
+  if (back) M.animate(lit, { opacity: 0 }, { type: 'tween', duration: 0.5, delay: 0.25 });
+  await api.invoke('grow:ready', a.id);
+  coverOff('grow');
+  setTimeout(() => [dim, card, lit].forEach((x) => x.remove()), back ? 800 : 200);
+}
+
 function coverOff(why) {
   covers.delete(why);
   if (covers.size) return;
@@ -3916,6 +3958,8 @@ document.addEventListener('keydown', (e) => {
 
 api.on('cmd', (name, a) => {
   const run = {
+    grow: () => growLink(a, false),
+    shrink: () => growLink(a, true),
     sound: () => Sound.play(a),
     say: () => say(a),
     again: () => api.send('ui:ready'),
