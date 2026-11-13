@@ -23,6 +23,18 @@ function tint(pal) {
   const base = pageBg && pageBg[3] > 0.1 ? pageBg : htmlBg && htmlBg[3] > 0.1 ? htmlBg : [255, 255, 255, 1];
   const lightPage = light(base) > 0.5;
   const depth = (c) => (lightPage ? 1 - light(c) : light(c)); // 0: like the page ground, 1: like its ink
+  // Contrast as WCAG counts it. Links and names use the accent only where it reads on the ground; otherwise
+  // the accent is pulled toward the ink until it does (a lime accent on a lime look turned X's names invisible).
+  const lin = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+  const readable = (c, ground, need) => {
+    for (let t = 0; t <= 1; t += 0.1) {
+      const m = mix(c, K.pal.b, t);
+      if (ratio(m, ground) >= need) return m;
+    }
+    return K.pal.b;
+  };
 
   const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR']);
   function paint(el) {
@@ -38,14 +50,17 @@ function tint(pal) {
     }
     const P = K.pal;
     const s = el.style;
+    let ground = P.a;
     if (o.bg && o.bg[3] > 0.05) {
       // Backgrounds stay near the ground; the further a background was from the page's own, the more ink it takes.
-      s.setProperty('background-color', css(mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4)), o.bg[3]), 'important');
+      ground = mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4));
+      s.setProperty('background-color', css(ground, o.bg[3]), 'important');
     }
     if (o.fg) {
       const t = depth(o.fg);
       const colourful = sat(o.fg) > 0.25;
-      const fg = o.link || colourful ? P.c : mix(P.a, P.b, 0.45 + 0.55 * t);
+      // Quiet text (times, counts, 'Translated from') stays dimmer than the main text but never below 4.5:1.
+      const fg = o.link || colourful ? readable(P.c, ground, 3.5) : readable(mix(P.a, P.b, 0.55 + 0.45 * t), ground, 4.5);
       s.setProperty('color', css(fg, o.fg[3]), 'important');
     }
     if (o.bd && o.bw > 0) s.setProperty('border-color', css(mix(P.a, P.b, 0.22)), 'important');
@@ -56,7 +71,7 @@ function tint(pal) {
   }
   const start = () => {
     document.documentElement.style.setProperty('background-color', css(K.pal.a), 'important');
-    document.documentElement.style.setProperty('color-scheme', 'dark');
+    document.documentElement.style.setProperty('color-scheme', light(K.pal.a) > 0.5 ? 'light' : 'dark');
     sweep(document.documentElement);
   };
   start();

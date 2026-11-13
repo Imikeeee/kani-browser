@@ -349,7 +349,8 @@ function resolveInput(text) {
   if (isFile(s)) return s;
   if (/^https?:\/\//i.test(s)) return isWeb(s) ? s : null;
   if (/^localhost(:\d+)?(\/|$)/i.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
-  if (!/\s/.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return 'https://' + s;
+  const fileName = /^[^\s/:\\]+\.(html?|pdf|txt|md|json|js|css|png|jpe?g|gif|svg|webp|mp4|mp3|wav)$/i.test(s);
+  if (!/\s/.test(s) && !fileName && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s)) return 'https://' + s;
   return (SEARCH[settings.search] || SEARCH.ddg) + encodeURIComponent(s);
 }
 

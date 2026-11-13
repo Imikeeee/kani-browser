@@ -1057,7 +1057,9 @@ const blankActive = () => {
 let blankHold = 0; // a page is on its way into the new tab: do not put the bar back for a moment
 const holdBlank = () => (blankHold = Date.now());
 
-const looksLikeUrl = (s) => /^"?([a-z]:[\\/]|\\\\|file:\/\/)/i.test(s) || /^https?:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || (!/\s/.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s));
+// "sd.html" is a file name, not a site: a bare name ending in a file type is never taken as an address.
+const FILE_NAME = /^[^\s/:\\]+\.(html?|pdf|txt|md|json|js|css|png|jpe?g|gif|svg|webp|mp4|mp3|wav)$/i;
+const looksLikeUrl = (s) => /^"?([a-z]:[\\/]|\\\\|file:\/\/)/i.test(s) || /^https?:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || (!/\s/.test(s) && !FILE_NAME.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s));
 const ENGINES = { ddg: 'DuckDuckGo', google: 'Google', brave: 'Brave', kagi: 'Kagi' };
 
 function goTo(text, mods) {
@@ -1118,6 +1120,11 @@ async function fill() {
     const sug = await api.invoke('suggest', text);
     if (seq !== bar.seq) return;
     sug.forEach((s) => items.push({ kind: s.kind, title: s.title, sub: s.url.replace(/^https?:\/\/(www\.)?/, ''), icon: s.icon, host: hostOf(s.url), url: s.url, run: (m) => goTo(s.url, m) }));
+    // Typed a file's name ("sd.html") and you have opened that file before: it goes first, so Enter opens it.
+    if (FILE_NAME.test(text)) {
+      const at = items.findIndex((x) => x.url && decodeURIComponent(x.url).toLowerCase().endsWith('/' + text.toLowerCase()));
+      if (at > 0) items.unshift(...items.splice(at, 1));
+    }
     actions().filter((x) => hit(x.title) && !items.some((y) => y.kind === 'Action' && y.title === x.title)).slice(0, 5).forEach((x) => items.push(x));
   } else if (bar.mode === 'edit') {
     actions().filter((x) => !x.pair).slice(0, 7).forEach((x) => items.push(x));
