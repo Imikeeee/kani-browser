@@ -168,6 +168,8 @@ const winState = () => ({
 // The first window keeps the old shape of the file; any others go in `more`.
 const stateNow = () => {
   const all = each((w) => (w.private ? null : winState())).filter(Boolean);
+  // Only app windows open (Kani started for one of them): the browser's tabs from last time are kept as they were.
+  if (!all.length) return { ...saved, settings };
   return { settings, ...(all[0] || {}), more: all.slice(1) };
 };
 const saveState = () => !quitting && saveSoon('state.json', stateNow);
@@ -2845,6 +2847,8 @@ function handed(argv) {
   return null;
 }
 app.on('second-instance', (_e, argv) => {
+  if (openApp(argv)) return;
+  ensureMain();
   const w = [...wins].find((x) => !x.win.isDestroyed());
   if (!w) return;
   enter(w);
@@ -2854,6 +2858,108 @@ app.on('second-instance', (_e, argv) => {
   const url = handed(argv);
   if (url) createTab(url);
 });
+
+// The browser window, made now if only app windows were open.
+function ensureMain() {
+  const w = [...wins].find((x) => !x.win.isDestroyed());
+  if (w) return enter(w);
+  enter(createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max }));
+}
+
+// App windows, like Chrome's installed apps: Kani.exe --app=<address> --app-name=<name> --app-icon=<.ico> opens
+// that one site in a plain window of its own, with its own taskbar button and icon (its app ID comes from the
+// name, so a pinned shortcut with the same ID groups with it). Links to other sites open as tabs in Kani.
+const appWins = new Map(); // origin -> window
+const appArg = (argv, n) => {
+  const hit = argv.find((a) => a.startsWith(`--${n}=`));
+  return hit ? hit.slice(n.length + 3).replace(/^"|"$/g, '') : null;
+};
+const appIdOf = (name) => 'com.seankani.app.' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function openApp(argv) {
+  const url = appArg(argv, 'app');
+  if (!url || !isWeb(url)) return false;
+  const origin = new URL(url).origin;
+  const had = appWins.get(origin);
+  if (had && !had.isDestroyed()) {
+    if (had.isMinimized()) had.restore();
+    had.focus();
+    return true;
+  }
+  const name = appArg(argv, 'app-name') || hostOf(url);
+  const icon = appArg(argv, 'app-icon');
+  const okIcon = icon && fs.existsSync(icon) ? icon : null;
+  const b = (settings.appBounds || {})[origin];
+  const w = new BrowserWindow({
+    width: (b && b.width) || 1280,
+    height: (b && b.height) || 860,
+    ...(b ? { x: b.x, y: b.y } : {}),
+    title: name,
+    icon: okIcon || path.join(__dirname, 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#ffffff',
+    webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+  });
+  w.setMenuBarVisibility(false);
+  if (process.platform === 'win32') {
+    const relaunch = `"${process.execPath}" --app=${url} --app-name="${name}"` + (okIcon ? ` --app-icon="${okIcon}"` : '');
+    w.setAppDetails({ appId: appIdOf(name), ...(okIcon ? { appIconPath: okIcon, appIconIndex: 0 } : {}), relaunchCommand: relaunch, relaunchDisplayName: name });
+  }
+  appWins.set(origin, w);
+  const wc = w.webContents;
+  fitUA(wc);
+  // The title stays the app's name: it is what the taskbar shows and how its launcher finds the window.
+  wc.on('page-title-updated', (e) => e.preventDefault());
+  const inside = (u) => {
+    try {
+      return new URL(u).origin === origin;
+    } catch {
+      return false;
+    }
+  };
+  const elsewhere = (u) => {
+    if (!isWeb(u)) return;
+    ensureMain();
+    createTab(u);
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  };
+  wc.on('will-navigate', (e, u) => {
+    if (inside(u) || signIn(u) || antiBot(u)) return;
+    e.preventDefault();
+    elsewhere(u);
+  });
+  wc.setWindowOpenHandler((d) => {
+    // sign-in and payment pop-ups stay pop-ups (they report back to the app); other sites go to Kani
+    if (d.disposition === 'new-window' || d.url === 'about:blank' || signIn(d.url)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, parent: w, autoHideMenuBar: true, backgroundColor: '#ffffff' } };
+    }
+    if (inside(d.url)) {
+      wc.loadURL(d.url);
+      return { action: 'deny' };
+    }
+    elsewhere(d.url);
+    return { action: 'deny' };
+  });
+  wc.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown') return;
+    const k = (i.key || '').toLowerCase();
+    if (k === 'f5' || (i.control && k === 'r')) wc.reload();
+    else if (i.alt && k === 'arrowleft') wc.navigationHistory.goBack();
+    else if (i.alt && k === 'arrowright') wc.navigationHistory.goForward();
+    else if (i.control && k === 'w') w.close();
+    else return;
+    e.preventDefault();
+  });
+  w.on('close', () => {
+    settings.appBounds = { ...(settings.appBounds || {}), [origin]: w.getNormalBounds() };
+    // the last window going takes the app with it, so its size is written at once
+    if (BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed() && x.isVisible()).length <= 1) saveNow();
+    else saveState();
+  });
+  w.on('closed', () => appWins.delete(origin));
+  wc.loadURL(url).catch(() => {});
+  return true;
+}
 
 // Nothing in the app may open a new window or attach a webview behind our back.
 app.on('web-contents-created', (_e, wc) => {
@@ -3019,10 +3125,15 @@ app.whenReady().then(async () => {
   fs.rm(path.join(app.getPath('userData'), 'mailfiles'), { recursive: true, force: true }, () => {});
   read.open(app.getPath('userData'));
   setupIpc();
-  const first = createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max });
-  // The other windows from last time, each where it was.
-  for (const m of SHOT ? [] : saved.more || []) if (m && Array.isArray(m.tabs) && m.tabs.length) createWindow({ restore: true, ...m, first: false });
-  enter(first);
+  // Started from an app's taskbar icon: only that app's window opens; the browser opens when it is needed.
+  if (!SHOT && openApp(process.argv)) {
+    // nothing else
+  } else {
+    const first = createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max });
+    // The other windows from last time, each where it was.
+    for (const m of SHOT ? [] : saved.more || []) if (m && Array.isArray(m.tabs) && m.tabs.length) createWindow({ restore: true, ...m, first: false });
+    enter(first);
+  }
   shotRun();
   let soon = 0;
   // Trouble log: requests that failed or were refused (status 400 and up), newest last, in net.log in the
