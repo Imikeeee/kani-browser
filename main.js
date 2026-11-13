@@ -223,6 +223,28 @@ const antiBot = (u) => {
   }
 };
 
+// Shopping. Store, cart and checkout pages are never blocked: stores run their cart, pop-ups and checkout
+// through third-party scripts (direct.playstation.com loads its page logic through assets.adobedtm.com, which
+// the tracker lists stop). Payment and queue services are never blocked on any page.
+const SHOP_HOST = /^(shop|store|checkout|pay|direct|buy|cart)\./i;
+const SHOP_PATH = /\/(cart|checkout|basket|bag|buy[^/]*|shop[^/]*|store|products?|payments?|pay|orders?|purchase)(\/|\?|$|\.)/i;
+const shopping = (u) => {
+  try {
+    const x = new URL(u);
+    return SHOP_HOST.test(x.hostname) || SHOP_PATH.test(x.pathname);
+  } catch {
+    return false;
+  }
+};
+const PAY = /(^|\.)(paypal\.com|paypalobjects\.com|stripe\.com|stripe\.network|adyen\.com|adyenpayments\.com|braintreegateway\.com|braintree-api\.com|klarna\.com|klarnaservices\.com|klarnacdn\.net|affirm\.com|afterpay\.com|clearpay\.co\.uk|sezzle\.com|cardinalcommerce\.com|cybersource\.com|checkout\.com|authorize\.net|worldpay\.com|shopify\.com|shopifycdn\.com|shop\.app|pay\.google\.com|payments\.amazon\.com|applepay\.cdn-apple\.com|queue-it\.net|queue-it\.com|riskified\.com|signifyd\.com|forter\.com)$/i;
+const payment = (u) => {
+  try {
+    return PAY.test(new URL(u).hostname);
+  } catch {
+    return false;
+  }
+};
+
 // Google's sign-in refuses embedded browsers, so there Kani says it is Firefox, to the server and to the page.
 const CHROME_UA = () => app.userAgentFallback || '';
 // Phone view: the page is drawn at a real device's size (in CSS pixels) and the site is told it is that device.
@@ -260,18 +282,31 @@ function popupRules(wc) {
   const guard = (e, target) => mayNavigate(target) || e.preventDefault();
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
-  wc.on('did-create-window', (w) => popupRules(w.webContents));
+  wc.on('did-create-window', (w) => isPopup(w) && popupRules(w.webContents));
   wc.setWindowOpenHandler(popupHandler(() => order.length));
 }
-function popupHandler(at) {
-  return ({ url: target, disposition, referrer, postBody }) => {
+const isPopup = (w) => !!(w && w.webContents) && ![...tabs.values()].some((t) => t.view.webContents === w.webContents);
+function popupHandler(at, opts = {}) {
+  return ({ url: target, disposition, referrer, postBody, features = '' }) => {
     if (!isWeb(target) && target !== 'about:blank') return { action: 'deny' };
     if (disposition === 'new-window' || target === 'about:blank') {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          width: 520, height: 680, parent: win, autoHideMenuBar: true, backgroundColor: '#ffffff',
+          width: Math.min(1200, Math.max(400, +(/width=(\d+)/.exec(features) || [])[1] || 520)), height: Math.min(1000, Math.max(400, +(/height=(\d+)/.exec(features) || [])[1] || 680)), parent: win, autoHideMenuBar: true, backgroundColor: '#ffffff',
           webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
+        },
+      };
+    }
+    // A tab a page opens is Chromium's own new page, adopted as a tab: it keeps window.opener (checkouts and
+    // payment pop-ups talk back to the page that opened them) and loads itself, form posts and referrer included.
+    if (!opts.plain) {
+      const where = at();
+      return {
+        action: 'allow',
+        createWindow: (o) => {
+          const id = createTab(target, { at: where, adopt: o.webContents, activate: disposition !== 'background-tab' });
+          return tabs.get(id).view.webContents;
         },
       };
     }
@@ -1102,9 +1137,11 @@ function tidyGroups() {
   for (const t of tabs.values()) if (t.group && count[t.group] < 2) t.group = 0;
 }
 
-function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load } = {}) {
+function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load, adopt } = {}) {
   const id = nextId++;
   const view = new WebContentsView({
+    // adopt: the page Chromium already made for a tab a site opened; it loads itself.
+    ...(adopt ? { webContents: adopt } : {}),
     webPreferences: { ...(here.private ? { session: here.ses } : {}), preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   view.setBackgroundColor('#ffffff');
@@ -1226,7 +1263,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     }
     return web(d);
   });
-  on('did-create-window', (w) => popupRules(w.webContents));
+  on('did-create-window', (w) => isPopup(w) && popupRules(w.webContents));
   on('context-menu', (_e, p) => pageMenu(id, p));
   // Errors a page prints go in the trouble log too, so a broken sign-in can be read afterwards.
   on('console-message', (e, level, message) => {
@@ -1234,7 +1271,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (d.level === 'error' || d.level === 3) troubleNote(`console ${String(d.message).slice(0, 300).replace(/s+/g, ' ')} on ${hostOf(wc.getURL())}`);
   });
 
-  if (url && !t.lazy && !app) wc.loadURL(url, load || {}).catch(() => {});
+  if (url && !t.lazy && !app && !adopt) wc.loadURL(url, load || {}).catch(() => {});
   if (activate) activate_(id);
   else push();
   return id;
@@ -2635,6 +2672,11 @@ function shotRun() {
       setTimeout(() => activeWc().executeJavaScript("[...document.querySelectorAll('#mw-content-text a')].filter((x) => x.href.includes('/wiki/') && !x.href.split('/wiki/')[1].includes(':'))[12].click()"), 5000);
       if (arg('back')) setTimeout(() => back(activeWc()), +arg('back'));
     }
+    // --do=opener: the first page opens example.com in a new tab by script; prints whether that tab can still reach the page that opened it.
+    else if (act === 'opener') {
+      setTimeout(() => activeWc().executeJavaScript("window.__w = window.open('https://example.com/', '_blank'); 'opened'", true), 5000);
+      setTimeout(async () => { const last = tabs.get(order[1]); console.log('OPENER tabs', order.length, last && last.view.webContents.getURL(), 'has opener:', await last.view.webContents.executeJavaScript('!!window.opener').catch(String), 'opener sees it:', await tabs.get(order[0]).view.webContents.executeJavaScript('!!(window.__w && !window.__w.closed)').catch(String)); }, 9000);
+    }
     // --do=lookpair --pair=N: that look applied and the Look sheet open.
     else if (act === 'lookpair') {
       settings.pair = +arg('pair') || 0;
@@ -2813,7 +2855,7 @@ app.whenReady().then(async () => {
     cb({ requestHeaders: headers });
   });
   // Sites get nothing sensitive by default: no camera, mic, location, notifications.
-  const allowed = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
+  const allowed = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'storage-access', 'top-level-storage-access', 'keyboardLock']);
   const trusted = (origin) => typeof origin === 'string' && origin.startsWith('chrome-extension://');
   // Sites ask before they use these, and the answer is kept per site (settings.perms). Only secure pages may ask.
   const ASKS = { camera: 'use your camera', microphone: 'use your microphone', notifications: 'send you notifications', geolocation: 'know your location', 'clipboard-read': 'read your clipboard' };
@@ -2984,8 +3026,8 @@ app.whenReady().then(async () => {
   shield.init(ses, {
     dir: app.getPath('userData'),
     skip: (wc) => !!ctxOf(wc),
-    paused: (wc) => settings.paused.includes(hostOf(wc.getURL())) || signIn(wc.getURL()),
-    allow: antiBot,
+    paused: (wc) => settings.paused.includes(hostOf(wc.getURL())) || signIn(wc.getURL()) || shopping(wc.getURL()),
+    allow: (u) => antiBot(u) || payment(u),
     light: (wc) => (settings.light || []).includes(hostOf(wc.getURL())),
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
   });
