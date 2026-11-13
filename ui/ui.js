@@ -227,6 +227,12 @@ async function growLink(a, back) {
   setTimeout(() => [dim, card, lit].forEach((x) => x.remove()), back ? 800 : 200);
 }
 
+// The pinned colour controls in Look get a ground only once the list scrolls under them (see .pin.stuck).
+document.addEventListener('scroll', (e) => {
+  const pin = e.target.querySelector && e.target.querySelector(':scope .look .pin');
+  if (pin) pin.classList.toggle('stuck', e.target.scrollTop > 4);
+}, true);
+
 function coverOff(why) {
   covers.delete(why);
   if (covers.size) return;

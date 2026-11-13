@@ -766,8 +766,11 @@ body.glass #sheet::after, body.glass #emoji::after, body.glass #bar::after {
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
 body.glass #bar::after { background: radial-gradient(340px circle at var(--gx, 30%) var(--gy, 0%), color-mix(in oklch, #fff 80%, transparent), transparent 70%), linear-gradient(to bottom, rgb(255 255 255 / .4), rgb(255 255 255 / .08) 40%, rgb(255 255 255 / .18)); }
-body.glass #emoji h3, body.glass #sheet .look .pin { background: color-mix(in oklch, var(--a) 55%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-body.glass #sheet .look .pin { margin-inline: -12px; padding-inline: 12px; border-radius: 8px; }
+body.glass #emoji h3 { background: color-mix(in oklch, var(--a) 55%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+/* The pinned colour controls are part of the panel, not a box floating in it: no ground of their own until the
+   list scrolls under them, then a frosted ground fades in behind them with a hairline below. */
+body.glass .look .pin { background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s; }
+body.glass .look .pin.stuck { background: color-mix(in oklch, var(--a) 72%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border-bottom-color: color-mix(in oklch, var(--b) 14%, transparent); }
 
 /* The talk: who is speaking is named above each message; what you wrote sits in a tinted block, Claude's is plain type. */
 .claude .talk { gap: 20px; }
@@ -834,7 +837,7 @@ body.glass .pop { background: color-mix(in oklch, var(--a) 62%, transparent); -w
 /* The Claude panel's lists sit over chat text, which shows through glass and makes the rows unreadable: solid ground there. */
 body.glass .claude .pop { background: var(--a); -webkit-backdrop-filter: none; backdrop-filter: none; }
 body.glass .claude .say.me, body.glass .dock .seg .opt:not(.sel) { background: color-mix(in oklch, var(--b) 9%, transparent); }
-body.glass .dock .look .pin { background: color-mix(in oklch, var(--a) 50%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); margin-inline: -8px; padding-inline: 8px; border-radius: 8px; }
+
 
 /* Planet: the world from Prettier Web's Kani page is the ground under everything, in the look's colours. Home lets
    it through, so the shelves and sites sit on it; the glass panels bend it. */

@@ -121,7 +121,8 @@ const Planet = (() => {
     gl.uniform3fv(U.a, tones[0]);
     gl.uniform3fv(U.b, tones[1]);
     gl.uniform3fv(U.k, tones[2]);
-    gl.uniform1f(U.grade, 0.4);
+    // A hint of the accent only: a strong cast turned the world muddy olive or green on loud looks.
+    gl.uniform1f(U.grade, 0.12);
   }
 
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
