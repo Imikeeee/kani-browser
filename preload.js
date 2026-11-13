@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // The UI may only use these channels. Pages never get this bridge.
 const SEND = new Set([
   'chat:send', 'chat:new', 'chat:set', 'emoji:put', 'ui:ready', 'ui:rects', 'ui:cover', 'tab:close', 'tab:activate', 'tab:menu', 'tab:tile', 'tab:untile',
-  'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set',
+  'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set', 'ui:zoom',
   'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close', 'shield:site', 'shield:level', 'download:do', 'ui:look', 'marks:menu', 'tab:mute', 'tab:move', 'tab:replace', 'tab:untile-all', 'tab:layout', 'tab:split', 'tab:sizes', 'site:lookmenu', 'live:start', 'live:stop', 'tab:out', 'win:new', 'phone:menu', 'download:drag', 'tip:show', 'tip:hide', 'tab:new', 'tab:back', 'nav:shrunk',
 ]);
 const INVOKE = new Set(['chat:files', 'chat:usage', 't3', 'chat:opts', 'freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield', 'site:forget', 'data:clear', 'mail:google', 'downloads', 'suggest:forget', 'history', 'thumb', 'marks:retitle', 'grow:ready']);

@@ -491,6 +491,7 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 .dock .hist { padding: 0 18px 18px; }
 .claude { display: flex; flex-direction: column; --pad: 18px; --side: max(var(--pad), calc((100% - 760px) / 2)); }
 #sheet.claude { --pad: 28px; }
+.claude > :not(header) { zoom: var(--cz, 1); }
 /* wide (floating, full page): the talk stays a reading column in the middle, header and pickers lined up with it */
 #sheet.claude > header, .dock.claude > header { padding-inline: var(--side); }
 .claude header .opt { margin-left: 0; }

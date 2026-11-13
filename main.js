@@ -36,7 +36,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0 };
+const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1520,9 +1520,10 @@ function onKey(e, input, tab) {
   else if ((c && k === 'r') || k === 'f5') wc && wc.reload();
   else if (input.alt && k === 'arrowleft') back(wc);
   else if (input.alt && k === 'arrowright') wc && wc.navigationHistory.goForward();
-  else if (c && (k === '=' || k === '+')) zoomBy(0.5);
-  else if (c && k === '-') zoomBy(-0.5);
-  else if (c && k === '0') zoomBy(0);
+  // From our own window (no tab), the UI says who gets it: the Claude panel if the keyboard or pointer is in it.
+  else if (c && (k === '=' || k === '+')) tab ? zoomBy(0.5) : cmd('zoomkey', 0.5);
+  else if (c && k === '-') tab ? zoomBy(-0.5) : cmd('zoomkey', -0.5);
+  else if (c && k === '0') tab ? zoomBy(0) : cmd('zoomkey', 0);
   else if (c && !s && k === 'p') wc && wc.print({ printBackground: true });
   else if (c && !s && k === 's') savePage();
   else if (c && !s && k === 'u') viewSource();
@@ -2201,6 +2202,7 @@ function setupIpc() {
   on('nav:forward', () => activeWc() && activeWc().navigationHistory.goForward());
   on('nav:reload', () => activeWc() && activeWc().reload());
   on('page:focus', () => activeWc() && activeWc().focus());
+  on('ui:zoom', (by) => zoomBy(+by || 0));
   on('settings:set', (patch) => {
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     applyLook();
@@ -2522,6 +2524,7 @@ function shotRun() {
     // what was downloaded and how many tabs are left.
     if (act === 'chat') {
       // --place=float or full: the panel where Sean might put it, not only docked
+      if (arg('cz')) settings.claudeZoom = +arg('cz');
       if (arg('place')) settings.places = { ...(settings.places || {}), claude: arg('place') };
       setTimeout(() => cmd('claude'), 3000);
       if (arg('t3')) setTimeout(() => win.webContents.send('cmd', 'chatpick', { project: 'p1', thread: 't1' }), 3800);

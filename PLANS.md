@@ -174,6 +174,7 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       `tabs`. "Look at my browser" in any chat then works, on his own subscription, no API key in Kani.
 - [x] Step 2, Claude points. `point` draws a ring in --acct around a button or menu item on the page with a short
       label ("1. Billing", "2. Change plan"); Esc or any click clears it. For when it should show, not do.
+- [x] Claude panel text bigger and smaller: Ctrl + / - / 0 and Ctrl with the wheel while the keyboard or pointer is in the panel; kept in settings (claudeZoom).
 - [x] Step 3, a Claude panel (Ctrl+E; chat.js) beside the page, like Mail's panel: ask about this page without leaving it.
       Runs Claude Code underneath, so it is the same Claude as the chats.
 - [x] Step 3b, the panel talks through T3 (t3.js): pick a T3 project and one of its chats, or start one; it is the

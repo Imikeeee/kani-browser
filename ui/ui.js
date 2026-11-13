@@ -4047,6 +4047,7 @@ api.on('cmd', (name, a) => {
     shrink: () => growLink(a, true),
     sound: () => Sound.play(a),
     say: () => say(a),
+    zoomkey: () => (inClaude() ? claudeZoom(a) : api.send('ui:zoom', a)),
     again: () => api.send('ui:ready'),
     bar: () => openBar(a || 'edit'),
     overview: () => openOver(),
@@ -4103,6 +4104,7 @@ api.on('state', (s) => {
   const was = S;
   S = s;
   Sound.setLevel(S.settings.sound);
+  showClaudeZoom();
   Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
   Planet.set(S.settings.material === 'planet');
   if (first) {
@@ -4812,3 +4814,21 @@ document.addEventListener('mouseover', (e) => {
 }, true);
 for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);
 document.documentElement.addEventListener('mouseleave', tipOff);
+
+/* ---------- the Claude panel bigger and smaller: Ctrl + / - / 0 and Ctrl with the wheel ---------- */
+
+// The panel is ours while the keyboard is in it or the pointer is over it; otherwise the keys go to the page.
+const inClaude = () => !!((document.activeElement && document.activeElement.closest('.claude')) || document.querySelector('.claude:hover'));
+const showClaudeZoom = () => document.documentElement.style.setProperty('--cz', S.settings.claudeZoom || 1);
+function claudeZoom(by) {
+  const z = by ? Math.max(0.7, Math.min(2, Math.round(((S.settings.claudeZoom || 1) + by * 0.2) * 20) / 20)) : 1;
+  S.settings.claudeZoom = z;
+  showClaudeZoom();
+  api.send('settings:set', { claudeZoom: z });
+  say('Claude ' + Math.round(z * 100) + '%');
+}
+window.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey || !e.target.closest || !e.target.closest('.claude')) return;
+  e.preventDefault();
+  claudeZoom(e.deltaY < 0 ? 0.25 : -0.25);
+}, { passive: false, capture: true });
