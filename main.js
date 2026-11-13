@@ -2561,7 +2561,7 @@ function shotRun() {
       setTimeout(() => lives.forEach((l) => l.w.webContents.on('paint', count)), 8000);
       setTimeout(() => console.log('live frames in 3s:', n, 'live pages:', lives.size), 11000);
     }
-      if (arg('glass')) settings.material = 'glass';
+      if (arg('glass')) settings.material = arg('glass') === 'planet' ? 'planet' : 'glass';
     else if (act === 'maildock') {
       settings.places = { mail: 'right' };
       setTimeout(() => cmd('mail'), 4500);

@@ -819,3 +819,10 @@ body.glass .pane .shot { box-shadow: 0 20px 60px -26px rgb(0 0 0 / .6); }
 body.glass .pop { background: color-mix(in oklch, var(--a) 62%, transparent); -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); }
 body.glass .claude .say.me, body.glass .dock .seg .opt:not(.sel) { background: color-mix(in oklch, var(--b) 9%, transparent); }
 body.glass .dock .look .pin { background: color-mix(in oklch, var(--a) 50%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); margin-inline: -8px; padding-inline: 8px; border-radius: 8px; }
+
+/* Planet: the world from Prettier Web's Kani page is the ground under everything, in the look's colours. Home lets
+   it through, so the shelves and sites sit on it; the glass panels bend it. */
+#planet { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; display: block; pointer-events: none; }
+body.planet { background: var(--a); }
+body.planet #home { background: color-mix(in oklch, var(--a) 18%, transparent); }
+body.planet #stage:has(> #home:not([hidden])) #panes { visibility: hidden; }

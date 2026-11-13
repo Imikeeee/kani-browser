@@ -140,6 +140,7 @@ function applyLook() {
   else root.removeProperty('--b2');
   // Kani's menus are their own small window, so they are told the colours.
   api.send('ui:look', { a: root.getPropertyValue('--a'), b: root.getPropertyValue('--b'), c: root.getPropertyValue('--c') });
+  Planet.tint();
 }
 
 /* ---------- cover: pages are native and always sit on top, so they hide while the UI draws over them ---------- */
@@ -3378,7 +3379,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
       seg('search', Object.entries(ENGINES)),
       h('h2', null, 'Material'),
       h('p', null, 'Glass lets the page show through what floats over it, bent at the rim. Matte is solid.'),
-      seg('material', [['matte', 'Matte'], ['glass', 'Glass']]),
+      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['planet', 'Planet']]),
       h('h2', null, 'Proton Pass'),
       h('p', null, pass),
       S.pass.state === 'ready' && h('button', { class: 'opt', onclick: () => closeUi().then(() => api.send('pass:open')) }, 'Open Proton Pass'),
@@ -3950,7 +3951,8 @@ api.on('state', (s) => {
     if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start]), 600);
   }
   if (was) {
-  Glass.set(S.settings.material === 'glass');
+  Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
+  Planet.set(S.settings.material === 'planet');
     const a0 = was.tabs.find((t) => t.id === was.activeId);
     const a1 = active();
     if (S.tabs.length > was.tabs.length) Sound.play('tabOpen');
