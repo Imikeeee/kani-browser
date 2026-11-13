@@ -116,10 +116,22 @@ function rollLook() {
   S.settings.rolls = [p, ...(S.settings.rolls || [])].slice(0, 8);
   api.send('settings:set', { custom: p, rolls: S.settings.rolls, hue: 0, swap: false });
 }
+// Whether a colour is light, read off a one-pixel canvas so any CSS colour works.
+const lightColour = (css) => {
+  const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+  x.fillStyle = css;
+  x.fillRect(0, 0, 1, 1);
+  const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140;
+};
 function applyLook() {
-  const { hue, swap } = S.settings;
+  const { hue } = S.settings;
   if (onLook) onLook();
   const p = curPal();
+  // The planet is night: a light look turns to its dark side over it (its ink becomes the ground), so the words
+  // stay readable on space. Its accent stays its own.
+  const night = S.settings.material === 'planet' && lightColour(p.a);
+  const swap = night ? !S.settings.swap : S.settings.swap;
   const shift = (c) => (hue ? `oklch(from ${c} l c calc(h + ${hue}))` : c);
   // Strength turns the ground colour down towards grey and leaves the ink and accent alone.
   const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
@@ -130,7 +142,7 @@ function applyLook() {
   // Accent from the site: the tab you are on gives the accent (its theme colour, else its favicon's), set to a
   // lightness that reads on this ground. --c eases, so it crosses over as you change tabs.
   const site = S.settings.siteAccent && (active() || {}).tint;
-  root.setProperty('--c', site ? Roll.onto(site, swap ? p.b : p.a) : shift(p.c && !swap ? p.c : swap ? p.a : p.b));
+  root.setProperty('--c', site ? Roll.onto(site, swap ? p.b : p.a) : shift(p.c && (!swap || night) ? p.c : swap ? p.a : p.b));
   // Five-tone looks also name the surface (strip, cards, sheets) and the quiet ink; the rest mix them.
   if (p.d && !swap) {
     root.setProperty('--a2', ground(p.d));
