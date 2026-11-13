@@ -35,6 +35,8 @@ if (SHOT) app.setPath('userData', path.join(os.tmpdir(), 'kani-shot-profile' + (
 if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
+// Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
+else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
 const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
 const SEARCH = {
@@ -1048,7 +1050,8 @@ function snapshot() {
       const total = live.reduce((a, d) => a + d.total, 0);
       return { n: dls.length, active: live.length, pct: total ? Math.round((live.reduce((a, d) => a + d.got, 0) / total) * 100) : -1 };
     })(),
-    tabs: order.map((id) => {
+    // A tab whose page is gone (a site closed the tab it opened) is left out until it is tidied away.
+    tabs: order.filter((id) => live(tabs.get(id))).map((id) => {
       const t = tabs.get(id);
       const nav = t.view.webContents.navigationHistory;
       return {
@@ -1153,6 +1156,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   view.setVisible(false);
 
   const wc = view.webContents;
+  wc.once('destroyed', () => tabs.get(id) === t && (enter(t.w), closeTab(id)));
   fitUA(wc);
   if (!here.private) pass.addTab(wc, win);
   // whatever the page does is about the window it is in (a tab can move to another one)
@@ -1294,6 +1298,14 @@ function activate_(id) {
   push();
 }
 
+// Whether a tab still has its page. Asking a destroyed view for its page throws, so that counts as no.
+const live = (t) => {
+  try {
+    return !!(t && t.view && t.view.webContents && !t.view.webContents.isDestroyed());
+  } catch {
+    return false;
+  }
+};
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
@@ -1302,8 +1314,10 @@ function closeTab(id) {
   order.splice(i, 1);
   tabs.delete(id);
   delete rects[id];
-  win.contentView.removeChildView(t.view);
-  t.view.webContents.close();
+  try {
+    win.contentView.removeChildView(t.view);
+  } catch {} // its page already gone (a site closed it)
+  if (live(t)) t.view.webContents.close();
   tidyGroups();
   if (activeId !== id) return push();
   activeId = null;
@@ -2676,6 +2690,9 @@ function shotRun() {
     else if (act === 'opener') {
       setTimeout(() => activeWc().executeJavaScript("window.__w = window.open('https://example.com/', '_blank'); 'opened'", true), 5000);
       setTimeout(async () => { const last = tabs.get(order[1]); console.log('OPENER tabs', order.length, last && last.view.webContents.getURL(), 'has opener:', await last.view.webContents.executeJavaScript('!!window.opener').catch(String), 'opener sees it:', await tabs.get(order[0]).view.webContents.executeJavaScript('!!(window.__w && !window.__w.closed)').catch(String)); }, 9000);
+      // then the page closes the tab it opened, as x.com does: the tab must go, and Kani must stay up
+      setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript('window.__w.close()'), 9500);
+      setTimeout(() => console.log('OPENER after close, tabs', order.length), 10500);
     }
     // --do=lookpair --pair=N: that look applied and the Look sheet open.
     else if (act === 'lookpair') {
