@@ -81,6 +81,9 @@ asks for something new. Order inside a section = build order.
 
 ## Tabs
 
+- [x] App windows (11-13): Kani.exe --app=<address> --app-name=<name> --app-icon=<.ico>, its own taskbar icon (app ID com.seankani.app.<name>). The Grid and Grid dev (localhost:4200) taskbar pins now open in Kani; undo with E:/vibecoding/_ops/undo/kani-apps-2026-11-13/restore.ps1.
+- [x] Middle click and the x keep tab widths while the pointer stays on the strip; a bounced second middle click is ignored.
+
 - [x] Reorder by drag, open behind, Ctrl+Tab switcher, titles kept.
 - [ ] Sleep tabs not used for a while (keep their picture), wake on click. Setting for how long.
 - [ ] Tab groups with a name and colour (reuses the account colour picker).
