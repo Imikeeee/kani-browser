@@ -3,7 +3,7 @@
 // map made to its own size and corner, used as its backdrop filter. A thin light along the rim follows the pointer.
 const Glass = (() => {
   const NS = 'http://www.w3.org/2000/svg';
-  const WHAT = '#sheet, #emoji, #bar';
+  const WHAT = '#sheet, #emoji, #bar, .dock';
   const made = new Map(); // element -> { id, key }
   let on = false;
   let svg = null;
