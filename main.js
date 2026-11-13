@@ -771,7 +771,7 @@ function liveStart({ key, url, width } = {}) {
   lives.set(key, l);
   const wc = w.webContents;
   wc.setAudioMuted(true);
-  wc.setFrameRate(10);
+  wc.setFrameRate(6); // enough to read as alive; every frame is a resize and a JPEG on the main process
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   const guard = (e, target) => isWeb(target) || e.preventDefault();
   wc.on('will-navigate', guard);
@@ -779,7 +779,7 @@ function liveStart({ key, url, width } = {}) {
   const px = Math.max(320, Math.min(1280, Math.round(+width || 640)));
   wc.on('paint', (_e, _dirty, img) => {
     const now = Date.now();
-    if (now - l.last < 90 || img.isEmpty() || !to || to.isDestroyed()) return;
+    if (now - l.last < 160 || img.isEmpty() || !to || to.isDestroyed()) return;
     l.last = now;
     const jpg = img.resize({ width: px, quality: 'good' }).toJPEG(72);
     to.webContents.send('live', key, 'data:image/jpeg;base64,' + jpg.toString('base64'));
@@ -1218,7 +1218,10 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (id === activeId && !cover) wc.focus();
     push();
   };
-  on('dom-ready', () => setTimeout(paint, 120));
+  // Shown as soon as the new page has arrived, the way Chrome does, not once the site has finished building
+  // itself: waiting for dom-ready kept heavy sites (X, YouTube) blank for seconds.
+  on('did-navigate', () => setTimeout(paint, 60));
+  on('dom-ready', paint);
   on('did-fail-load', (_e, _code, _desc, _url, isMain) => isMain && paint());
   on('did-stop-loading', paint);
   // Kani's look on this site (tint or reader), each time a page of it loads.
@@ -1355,6 +1358,8 @@ function lastTab() {
 function go({ text, newTab, beside, bg }) {
   const url = resolveInput(text);
   if (!url) return;
+  // Home's live cards are two whole sites being pictured ten times a second; the page you asked for comes first.
+  for (const k of [...lives.keys()]) liveStop(k);
   // A new tab that has not been used yet is where the page goes.
   const cur = tabs.get(activeId);
   const blank = !!cur && !cur.url && !cur.app;
