@@ -83,11 +83,25 @@ const Glass = (() => {
     if (m) m.filter.remove();
     const id = 'glass' + ++n;
     const filter = el('filter', { id, x: 0, y: 0, width: w, height: h, filterUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB' });
+    // Real glass splits light at a thick edge: red bends a little less than blue. Each colour is bent by its own
+    // amount and added back, so the rim shows a thin fringe while the middle stays clean.
+    const s = small ? 44 : 120;
+    const spread = small ? 0.05 : 0.1;
+    const only = { r: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', g: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0', b: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0' };
+    const bend = (c, k) => [
+      el('feDisplacementMap', { in: 'soft', in2: 'bend', scale: s * k, xChannelSelector: 'R', yChannelSelector: 'G', result: 'd' + c }),
+      el('feColorMatrix', { in: 'd' + c, type: 'matrix', values: only[c], result: 'o' + c }),
+    ];
     filter.append(
-      el('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: small ? 2 : 6, result: 'soft' }),
+      // Frosted enough that what is behind becomes soft fields of colour, never shapes that fight the words.
+      el('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: small ? 3 : 14, result: 'soft' }),
       el('feImage', { href: map(w, h, r, bezel), x: 0, y: 0, width: w, height: h, preserveAspectRatio: 'none', result: 'bend' }),
-      el('feDisplacementMap', { in: 'soft', in2: 'bend', scale: small ? 44 : 120, xChannelSelector: 'R', yChannelSelector: 'G', result: 'bent' }),
-      el('feColorMatrix', { in: 'bent', type: 'saturate', values: 1.5 }),
+      ...bend('r', 1 - spread),
+      ...bend('g', 1),
+      ...bend('b', 1 + spread),
+      el('feComposite', { in: 'or', in2: 'og', operator: 'arithmetic', k2: 1, k3: 1, result: 'rg' }),
+      el('feComposite', { in: 'rg', in2: 'ob', operator: 'arithmetic', k2: 1, k3: 1, result: 'bent' }),
+      el('feColorMatrix', { in: 'bent', type: 'saturate', values: 1.8 }),
     );
     svg.append(filter);
     made.set(node, { key, filter });

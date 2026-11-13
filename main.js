@@ -2810,7 +2810,8 @@ function shotRun() {
         const [w, h2] = win.getContentSize();
         const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: w, height: h2 } });
         // --ui: picture only our own UI layer. Needed while another Kani window with the same title is open.
-        const src = process.argv.includes('--ui') ? null : sources.find((s) => s.name === win.getTitle());
+        // Matched by this window's own source id, never by title: the title matched Sean's open Kani and pictured it.
+        const src = process.argv.includes('--ui') ? null : sources.find((s) => s.id === win.getMediaSourceId());
         fs.writeFileSync(SHOT, (src ? src.thumbnail : await win.webContents.capturePage()).toPNG());
         const pop = pass.popupWc();
         if (pop) {
