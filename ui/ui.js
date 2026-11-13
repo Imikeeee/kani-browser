@@ -1737,7 +1737,10 @@ async function buildShield() {
   const big = h('div', { class: 'num' });
   const what = h('p', null);
   const list = h('div', { class: 'hosts' });
-  const site = h('button', { class: 'opt' });
+  const level = h('input', { type: 'range', class: 'plain', min: '0', max: '2', step: '1', 'aria-label': 'How much to block on this site' });
+  const names = h('div', { class: 'lv' }, h('span', null, 'Off'), h('span', null, 'Ads only'), h('span', null, 'Everything'));
+  const says = h('p', { class: 'lvs' });
+  const SAYS = ['Nothing is stopped or hidden on this site.', 'Ads and trackers are stopped, but nothing on the page is hidden. Use this when a site looks broken or a button does nothing.', 'Ads and trackers are stopped and their empty boxes are hidden.'];
   const forget = h('button', { class: 'opt' });
   let sure = '';
   const foot = h('p', { class: 'foot' });
@@ -1757,11 +1760,13 @@ async function buildShield() {
       ? 'Open a site to see what is stopped on it.'
       : st.paused
         ? 'Everything on ' + st.host + ' is let through.'
-        : (st.n === 1 ? 'ad or tracker' : 'ads and trackers') + ' stopped on ' + st.host + '.';
+        : st.level === 1 ? (st.n === 1 ? 'ad or tracker' : 'ads and trackers') + ' stopped on ' + st.host + ', nothing hidden.' : (st.n === 1 ? 'ad or tracker' : 'ads and trackers') + ' stopped on ' + st.host + '.';
     list.replaceChildren(...st.top.map(([host, n]) => h('div', { class: 'row' }, h('span', null, host), h('i', null, String(n)))));
-    site.hidden = !st.host;
-    site.textContent = st.paused ? 'Block on ' + st.host + ' again' : 'Let ' + st.host + ' through';
-    site.onclick = () => api.send('shield:site', st.host);
+    level.hidden = names.hidden = says.hidden = !st.host;
+    if (document.activeElement !== level) level.value = String(st.level);
+    says.textContent = SAYS[+level.value];
+    level.oninput = () => { says.textContent = SAYS[+level.value]; };
+    level.onchange = () => api.send('shield:level', { host: st.host, level: +level.value });
     // Two clicks, because it signs you out of the site.
     forget.hidden = !st.host;
     if (sure !== st.host) forget.textContent = 'Forget ' + st.host;
@@ -1783,7 +1788,7 @@ async function buildShield() {
         ? 'The block lists could not load: ' + st.error
         : st.total.toLocaleString('en-GB') + ' stopped since Kani opened. Lists from Ghostery, refreshed weekly.';
   };
-  sheet.replaceChildren(h('header', null, h('h1', null, 'Blocking')), h('div', { class: 'scroll' }, big, what, list, h('div', { class: 'acts' }, site, forget), foot));
+  sheet.replaceChildren(h('header', null, h('h1', null, 'Blocking')), h('div', { class: 'scroll' }, big, what, level, names, says, list, h('div', { class: 'acts' }, forget), foot));
   await shieldDraw();
 }
 
@@ -2825,11 +2830,6 @@ function popKeys(el) {
     if (to) (e.preventDefault(), to.focus());
   });
 }
-function buildClaude(root) {
-  const log = h('div', { class: 'talk' });
-  const placeBtn = h('button', { class: 'spot', title: 'Talk about this page, or in one of your T3 projects' });
-  const placeList = h('div', { class: 'pop spots', hidden: '' });
-  const openT3 = h('button', { class: 'opt', title: 'Open this chat in T3', hidden: '' }, 'T3');
 // Chat text as Claude and T3 write it (markdown), drawn as real type: bold, lists, code, links, headings.
 // Built node by node, never as HTML, so nothing in a message can run or restyle the panel.
 function mdInline(s) {
@@ -2898,6 +2898,11 @@ function mdNodes(text) {
   return out;
 }
 
+function buildClaude(root) {
+  const log = h('div', { class: 'talk' });
+  const placeBtn = h('button', { class: 'spot', title: 'Talk about this page, or in one of your T3 projects' });
+  const placeList = h('div', { class: 'pop spots', hidden: '' });
+  const openT3 = h('button', { class: 'opt', title: 'Open this chat in T3', hidden: '' }, 'T3');
   let openProj = ''; // the project whose chats are showing in the list
   let quick = []; // the page chat, kept while a T3 chat is shown
   const drawPlace = () => {
@@ -2990,20 +2995,6 @@ function mdNodes(text) {
   loadProjects();
   const box = h('textarea', { rows: 1, placeholder: 'Ask about this page' });
   const fresh = h('button', { class: 'opt', title: 'Start a new conversation' }, 'New');
-  const ask = async (text) => {
-    text = text.trim();
-    if ((!text && !files.length) || (talking && !where.project)) return;
-    const going = files;
-    files = [];
-    drawTray();
-    let paths = [];
-    if (going.length) {
-      const saved = (await api.invoke('chat:files', await Promise.all(going.map(async (f) => ({ name: f.name, buf: await f.file.arrayBuffer() }))))) || [];
-      paths = saved.map((s) => s.path);
-      text = (text || 'See the attached.') + '\n\n' + saved.map((s, i) => '[Attached ' + kindOf(going[i]) + ' "' + s.name + '" is saved at: ' + s.path + ']').join('\n');
-    }
-    // which account, model and effort it goes to; an existing T3 chat keeps its own, which shows once T3 has it
-    talk.push({ who: 'me', text, files: going, notes: [], by: where.thread ? null : now && { ...now } });
   // Photos, videos and other files waiting to go with the next message: dropped on the panel, pasted, or picked.
   let files = [];
   const tray = h('div', { class: 'tray', hidden: '' });
@@ -3032,6 +3023,20 @@ function mdNodes(text) {
   // The "[Attached … is saved at: …]" lines are for Claude; you see the pictures, or just the file's name.
   const cleanSent = (m) => m.text.replace(/\n*\[Attached (image|video|file) "([^"]*)" is saved at: [^\]]*\]/g, (x, kind, name) => (m.files && m.files.length ? '' : '\n*' + kind + ': ' + name + '*')).trim();
   const kindOf = (f) => (f && f.type.startsWith('image/') ? 'image' : f && f.type.startsWith('video/') ? 'video' : 'file');
+  const ask = async (text) => {
+    text = text.trim();
+    if ((!text && !files.length) || (talking && !where.project)) return;
+    const going = files;
+    files = [];
+    drawTray();
+    let paths = [];
+    if (going.length) {
+      const saved = (await api.invoke('chat:files', await Promise.all(going.map(async (f) => ({ name: f.name, buf: await f.file.arrayBuffer() }))))) || [];
+      paths = saved.map((s) => s.path);
+      text = (text || 'See the attached.') + '\n\n' + saved.map((s, i) => '[Attached ' + kindOf(going[i]) + ' "' + s.name + '" is saved at: ' + s.path + ']').join('\n');
+    }
+    // which account, model and effort it goes to; an existing T3 chat keeps its own, which shows once T3 has it
+    talk.push({ who: 'me', text, files: going, notes: [], by: where.thread ? null : now && { ...now } });
     talking = true;
     box.value = '';
     fit();
@@ -3060,15 +3065,15 @@ function mdNodes(text) {
     box.style.height = Math.min(box.scrollHeight, 160) + 'px';
   };
   box.addEventListener('input', fit);
+  box.addEventListener('paste', (e) => {
+    const got = e.clipboardData && e.clipboardData.files;
+    if (got && got.length) (e.preventDefault(), addFiles(got));
+  });
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), ask(box.value));
   });
   fresh.onclick = () => {
     if (where.project) return choose(where.project, '');
-  box.addEventListener('paste', (e) => {
-    const got = e.clipboardData && e.clipboardData.files;
-    if (got && got.length) (e.preventDefault(), addFiles(got));
-  });
     talk.length = 0;
     talkFill = { used: 0, room: 0 };
     talking = false;
@@ -3384,14 +3389,14 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
       h(
         'div',
         { class: 'lk-set' },
+      h('h2', null, 'Material'),
+      h('p', null, 'Glass lets the page show through what floats over it, bent at the rim. Matte is solid.'),
+      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['planet', 'Planet']]),
       h('h2', null, 'Sounds'),
       h('p', null, 'Made by Kani itself: tabs, tiles, panels, bookmarks, sent mail, and a note for every look.'),
       seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']]),
       h('h2', null, 'Search with'),
       seg('search', Object.entries(ENGINES)),
-      h('h2', null, 'Material'),
-      h('p', null, 'Glass lets the page show through what floats over it, bent at the rim. Matte is solid.'),
-      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['planet', 'Planet']]),
       h('h2', null, 'Proton Pass'),
       h('p', null, pass),
       S.pass.state === 'ready' && h('button', { class: 'opt', onclick: () => closeUi().then(() => api.send('pass:open')) }, 'Open Proton Pass'),
@@ -3754,15 +3759,15 @@ async function openEmoji(a) {
     const r = focused.getBoundingClientRect();
     x = Math.max(12, Math.min(st.width - W - 12, r.left - st.left));
     y = r.top - st.top - H - 8 >= 8 ? r.top - st.top - H - 8 : Math.min(st.height - H - 8, r.bottom - st.top + 8);
+  } else if (a && a.at) {
+    // opened from its button: under the button
+    x = Math.max(12, Math.min(st.width - W - 12, a.at.right - st.left - W));
+    y = 8;
   }
   emojiEl.style.left = x + 'px';
   emojiEl.style.top = Math.max(8, y) + 'px';
   emojiEl.hidden = false;
   emojiDraw();
-  } else if (a && a.at) {
-    // opened from its button: under the button
-    x = Math.max(12, Math.min(st.width - W - 12, a.at.right - st.left - W));
-    y = 8;
   emojiList.scrollTop = 0;
   emojiSpy();
   Sound.play('panelOpen');
@@ -3842,11 +3847,6 @@ $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-claude').onclick = () => openSheet('claude');
 $('#b-look').onclick = () => openSheet('look');
-$('#b-about').onclick = () => openSheet('about');
-$('#b-mail').onclick = () => openMail();
-$('#b-pass').onclick = () => api.send('pass:open');
-$('#b-shield').onclick = () => openSheet('shield');
-// Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
 // The emoji button keeps the cursor where it was (no focus taken), so a pick lands in the field you were in.
 $('#b-emoji').onpointerdown = (e) => e.preventDefault();
 $('#b-emoji').onclick = (e) => {
@@ -3858,6 +3858,11 @@ $('#b-emoji').onclick = (e) => {
   }
   openEmoji({ at: e.currentTarget.getBoundingClientRect() });
 };
+$('#b-about').onclick = () => openSheet('about');
+$('#b-mail').onclick = () => openMail();
+$('#b-pass').onclick = () => api.send('pass:open');
+$('#b-shield').onclick = () => openSheet('shield');
+// Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
 for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-mail', 'mail'], ['#b-claude', 'claude']]) {
   onMenu($(sel), () => {
     const now = placeOf(kind);
@@ -3958,13 +3963,13 @@ api.on('state', (s) => {
   const was = S;
   S = s;
   Sound.setLevel(S.settings.sound);
+  Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
+  Planet.set(S.settings.material === 'planet');
   if (first) {
     const p = padState();
     if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start]), 600);
   }
   if (was) {
-  Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
-  Planet.set(S.settings.material === 'planet');
     const a0 = was.tabs.find((t) => t.id === was.activeId);
     const a1 = active();
     if (S.tabs.length > was.tabs.length) Sound.play('tabOpen');

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kani: Projects, Boards, Grow</title>
+<!-- Mockup for Sean, 11-11. Three panels for Kani, shown in his "Bone and cobalt" look, with his real projects
+     and real leads. 1 Projects: every project as a row with its live link, repo, last change and what is next.
+     2 Boards: a board per project to write and pin things on; Claude can read and add to them when asked.
+     3 Grow: the business side: the lead pipeline, posts to make, the career track. Nothing here is built. -->
+<style>
+  :root { --a: #ebe6dc; --b: #1f33d6; --a2: #e2dccf; --a3: #d6cfbf; --b2: #5563d9; --ink: #1d2340; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #cfc9bc; font: 14px/1.45 Bahnschrift, "Segoe UI", system-ui, sans-serif; color: var(--ink); padding: 26px 16px 60px; }
+  .intro { max-width: 1280px; margin: 0 auto 18px; }
+  .intro h1 { margin: 0 0 4px; font-size: 22px; } .intro p { margin: 0; color: #4b5068; }
+  .pick { display: flex; gap: 22px; margin: 16px 0 0; }
+  .pick button { background: none; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: 15px; padding: 4px 0; color: #4b5068; cursor: pointer; }
+  .pick button[aria-pressed="true"] { color: var(--b); border-color: var(--b); }
+  .pick b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--b); color: var(--a); font-size: 11px; margin-right: 6px; }
+  .win { max-width: 1280px; margin: 0 auto; background: var(--a); border-radius: 10px; overflow: hidden; height: 760px; display: grid; grid-template-rows: 40px 1fr; }
+  .strip { display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--a2); font-size: 12.5px; }
+  .strip .t { padding: 6px 12px; border-radius: 7px; color: #5a607a; white-space: nowrap; }
+  .strip .t.on { background: var(--b); color: var(--a); }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0; }
+  .page { padding: 34px 40px; overflow: hidden; }
+  .page h2 { margin: 0; font-size: 38px; color: var(--b); letter-spacing: -.01em; } .page .bar { margin: 18px 0; background: var(--b); color: var(--a); border-radius: 8px; padding: 12px 16px; font-size: 15px; opacity: .92; }
+  .page .faint { color: #8a8ea3; }
+  aside { background: var(--a2); border-left: 1px solid var(--a3); overflow: auto; padding: 18px 18px 24px; }
+  aside h3 { margin: 0 0 12px; font-size: 19px; color: var(--b); display: flex; justify-content: space-between; align-items: baseline; }
+  aside h3 small { font-size: 12px; color: #6a708a; font-weight: 400; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; padding: 10px 0; border-top: 1px solid var(--a3); cursor: pointer; }
+  .row b { font-weight: 600; } .row .u { color: var(--b); font-size: 12.5px; } .row .m { grid-column: 1 / -1; color: #5a607a; font-size: 12.5px; }
+  .row .n { grid-column: 1 / -1; font-size: 12.5px; } .row .n::before { content: "Next: "; color: var(--b); }
+  .row:hover b { color: var(--b); }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--a3); align-self: start; }
+  .tag.live { background: var(--b); color: var(--a); }
+  /* boards */
+  .bpick { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 12px; font-size: 13px; }
+  .bpick button { background: none; border: 0; padding: 2px 0; font: inherit; color: #5a607a; cursor: pointer; border-bottom: 1.5px solid transparent; }
+  .bpick button[aria-pressed="true"] { color: var(--b); border-color: var(--b); }
+  .board { display: grid; gap: 10px; }
+  .card { background: var(--a); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .card small { display: block; color: #8a8ea3; font-size: 11.5px; margin-top: 4px; }
+  .card.claude small { color: var(--b2); }
+  .card ul { margin: 4px 0 0; padding-left: 18px; } .card li { margin: 1px 0; }
+  .card input[type=checkbox] { accent-color: var(--b); margin: 0 6px 0 0; vertical-align: -2px; }
+  .add { width: 100%; border: 0; border-radius: 8px; padding: 10px 12px; background: var(--a); font: inherit; font-size: 13px; color: var(--ink); }
+  .add::placeholder { color: #8a8ea3; }
+  /* grow */
+  .sec { margin: 0 0 20px; } .sec h4 { margin: 0 0 6px; font-size: 13px; color: var(--b); }
+  .pipe { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .pipe div { background: var(--a); border-radius: 8px; padding: 8px; font-size: 12px; min-height: 110px; }
+  .pipe div > b { display: block; font-size: 22px; color: var(--b); line-height: 1; margin-bottom: 4px; }
+  .pipe span { display: block; color: #5a607a; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .todo label { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; font-size: 13px; border-top: 1px solid var(--a3); }
+  .todo input { accent-color: var(--b); } .todo input:checked + span { text-decoration: line-through; color: #8a8ea3; }
+  .num { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; border-top: 1px solid var(--a3); } .num b { color: var(--b); }
+  [hidden] { display: none !important; }
+  @media (max-width: 900px) { .body { grid-template-columns: 1fr; } .page { display: none; } .win { height: auto; min-height: 600px; } }
+</style></head>
+<body>
+<div class="intro"><h1>Kani: three panels</h1><p>Mockups, nothing built. Each docks on the right of any page, or floats, or opens as a tab, like the Look panel.</p>
+  <div class="pick"><button aria-pressed="true" data-p="1"><b>1</b>Projects</button><button aria-pressed="false" data-p="2"><b>2</b>Boards</button><button aria-pressed="false" data-p="3"><b>3</b>Grow</button></div></div>
+
+<div class="win">
+  <div class="strip"><span class="t">Home / X</span><span class="t">Prettier Web</span><span class="t on">New tab</span><span class="t">LinkedIn</span><span class="t">daygo.city</span></div>
+  <div class="body">
+    <div class="page"><h2>Wednesday 11 November</h2><div class="bar">Search, type an address, or &gt; for every command</div><p class="faint">The usual new tab sits here. The panel on the right is the new part.</p></div>
+
+    <aside data-panel="1">
+      <h3>Projects <small>9, Ctrl Shift P</small></h3>
+      <div id="projects"></div>
+    </aside>
+
+    <aside data-panel="2" hidden>
+      <h3>Boards <small>one per project</small></h3>
+      <div class="bpick" id="bpick"></div>
+      <div class="board" id="board"></div>
+    </aside>
+
+    <aside data-panel="3" hidden>
+      <h3>Grow <small>the business side</small></h3>
+      <div class="sec"><h4>Websites for San Diego spots</h4>
+        <div class="pipe">
+          <div><b>35</b>To message<span>Rise + Shine…</span><span>S&amp;N Barber</span><span>Hilberto's</span></div>
+          <div><b>9</b>Sent<span>Contodo</span><span>El Prieto</span><span>Ay Jalisco</span></div>
+          <div><b>1</b>Replied<span>Hairworks (auto)</span></div>
+          <div><b>0</b>Building<span>next yes</span></div>
+        </div></div>
+      <div class="sec todo"><h4>Today</h4>
+        <label><input type="checkbox"><span>10 DMs from the list (open dm-list)</span></label>
+        <label><input type="checkbox"><span>Follow up Contodo and El Prieto (day 4 is Nov 15)</span></label>
+        <label><input type="checkbox" checked><span>Security+ on LinkedIn</span></label>
+        <label><input type="checkbox"><span>One clip on X @prettierweb: the Paddock desktop</span></label>
+        <label><input type="checkbox"><span>Point prettierweb.com at the site</span></label></div>
+      <div class="sec"><h4>Track</h4>
+        <div class="num"><span>X followers, @prettierweb</span><b>since Nov 11</b></div>
+        <div class="num"><span>Posts this week</span><b>0 of 7</b></div>
+        <div class="num"><span>Paying clients</span><b>0</b></div>
+        <div class="num"><span>Monthly from upkeep</span><b>$0 of $200</b></div>
+        <div class="num"><span>Security+ renews</span><b>Nov 2029</b></div></div>
+    </aside>
+  </div>
+</div>
+<script>
+  const P = [
+    ["Prettier Web", "prettierweb.pages.dev", "live", "sound added today", "Phone layout fixed; connect prettierweb.com"],
+    ["Atrium", "Windows app", "app", "Looks change the wallpaper", "Installer and a download page"],
+    ["Daygo City", "daygo.city", "live", "Old Town, stadiums, night lights", "Del Mar grandstand"],
+    ["The Grid", "gridon.life", "live", "Paper cube icon", "Widgets restyle, gym Live Activity"],
+    ["Can't Mute Me", "cantmute.me", "live", "Kani planet in the sky", "Sound for the planet"],
+    ["Needle House", "needle.house", "live", "Three ways in", "Check it loads on Spectrum"],
+    ["Paddock", "Windows app", "app", "Web demo for Prettier Web", "Icons flipped in its site"],
+    ["Canopy", "Unity game", "game", "Kalua: arrival scene", "A clip for Prettier Web"],
+    ["Kani", "this browser", "app", "Projects, Boards, Grow (mockups)", "Pick which to build"],
+  ];
+  document.getElementById("projects").innerHTML = P.map(([n, u, k, last, next]) => `<div class="row"><b>${n}</b><span class="tag ${k === "live" ? "live" : ""}">${k}</span><span class="u">${u}</span><span class="m">Last: ${last}</span><span class="n">${next}</span></div>`).join("");
+
+  const B = {
+    "Prettier Web": [["Ideas", "<ul><li>Sound everywhere (done)</li><li>\"What's the password?\" Easter egg, own soldiers</li><li>Canopy section</li></ul>"], ["c", "Claude added: the phone layout fix went out; prettierweb.com still points nowhere.", "Claude, today"], ["t", "<label><input type=checkbox>Pick: Kani planet hero or cat hero</label>"]],
+    "Daygo City": [["Goal", "As close to 1:1 San Diego as possible. One day: events and services on it, a 3D Snap Map."], ["Places to build", "<ul><li>Del Mar grandstand</li><li>Seaport Village</li><li>SDSU</li></ul>"]],
+    "Canopy": [["Kalua", "Arrival scene, prison island plan, menu mock."], ["c", "Claude added: c417 is fixing doorways and hard-to-open things.", "Claude, today"]],
+    "Kani": [["Next", "<ul><li>Projects panel</li><li>Boards</li><li>Claude in the browser (local only)</li></ul>"]],
+  };
+  const bp = document.getElementById("bpick"), bd = document.getElementById("board");
+  function board(n) {
+    bp.innerHTML = Object.keys(B).map(k => `<button data-b="${k}" aria-pressed="${k === n}">${k}</button>`).join("");
+    bd.innerHTML = B[n].map(([h, t, by]) => h === "c" ? `<div class="card claude">${t}<small>${by}</small></div>` : h === "t" ? `<div class="card">${t}</div>` : `<div class="card"><b>${h}</b>${t.startsWith("<") ? t : `<div>${t}</div>`}<small>Sean, Nov 11</small></div>`).join("") + `<input class="add" placeholder="Write something, or drop a link or picture">`;
+  }
+  bp.addEventListener("click", e => { const b = e.target.closest("button"); if (b) board(b.dataset.b); });
+  bd.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.value.trim()) { const n = bp.querySelector('[aria-pressed="true"]').dataset.b; B[n].push(["Note", e.target.value.trim()]); board(n); } });
+  board("Prettier Web");
+
+  for (const b of document.querySelectorAll(".pick button")) b.addEventListener("click", () => {
+    for (const o of document.querySelectorAll(".pick button")) o.setAttribute("aria-pressed", o === b);
+    for (const a of document.querySelectorAll("aside")) a.hidden = a.dataset.panel !== b.dataset.p;
+  });
+</script>
+</body></html>

@@ -366,6 +366,9 @@ button:disabled { opacity: .5; }
 .shield .num { font-size: 72px; line-height: 1; font-weight: 700; font-stretch: 75%; font-variant-numeric: tabular-nums; }
 .shield .num + p { margin: 8px 0 18px; color: var(--b2); line-height: 1.45; }
 .shield .hosts { margin-bottom: 18px; }
+.shield input[type=range] { display: block; width: 100%; margin: 4px 0 6px; }
+.shield .lv { display: flex; justify-content: space-between; font-size: 12px; color: var(--b2); }
+.shield .lvs { margin: 8px 0 18px; font-size: 13px; line-height: 1.45; }
 .shield .hosts .row { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--a3); font-size: 13px; }
 .shield .hosts .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shield .hosts .row i { font-style: normal; color: var(--b2); font-variant-numeric: tabular-nums; }

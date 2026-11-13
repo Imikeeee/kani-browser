@@ -1799,6 +1799,8 @@ function applyLook() {
 function loadData() {
   saved = readJson('state.json', {});
   settings = { ...DEFAULTS, ...(saved.settings || {}) };
+  // Dev only: --level=0|1 opens the --open site with the blocking slider at that level.
+  if (SHOT && arg('level') && arg('open')) settings[arg('level') === '0' ? 'paused' : 'light'] = [hostOf(arg('open'))];
   const h = readJson('history.json', {});
   icons = h.icons || {};
   history = new Map((h.visits || []).map((v) => [v.url, v]));
@@ -2289,7 +2291,7 @@ function setupIpc() {
   handle('shield', () => {
     const t = tabs.get(activeId);
     const host = t ? hostOf(t.url) : '';
-    return { host, paused: settings.paused.includes(host), ...shield.stats(t ? t.view.webContents.id : -1) };
+    return { host, paused: settings.paused.includes(host), level: settings.paused.includes(host) ? 0 : (settings.light || []).includes(host) ? 1 : 2, ...shield.stats(t ? t.view.webContents.id : -1) };
   });
   handle('chat:opts', () => chat.options());
   // how much each account has left this week (usage.js): numbers only, never a sign-in
@@ -2410,6 +2412,19 @@ function setupIpc() {
   // Let one site through, or block it again, then reload it so the change shows.
   on('live:start', (o) => liveStart(o));
   on('live:stop', (key) => (key === '*' ? [...lives.keys()].forEach(liveStop) : liveStop(String(key))));
+  // The blocking slider, per site: 0 nothing stopped, 1 ads and trackers stopped but nothing hidden on the page
+  // (for sites whose own boxes the hiding breaks), 2 everything. Then reload so the change shows.
+  on('shield:level', (o) => {
+    const host = String((o && o.host) || '');
+    const level = Math.max(0, Math.min(2, Number(o && o.level)));
+    if (!host || Number.isNaN(level)) return;
+    settings.paused = settings.paused.filter((x) => x !== host);
+    settings.light = (settings.light || []).filter((x) => x !== host);
+    if (level === 0) settings.paused.push(host);
+    if (level === 1) settings.light.push(host);
+    push();
+    for (const t of tabs.values()) if (hostOf(t.url) === host && !t.lazy) t.view.webContents.reload();
+  });
   on('shield:site', (host) => {
     host = String(host || '');
     if (!host) return;
@@ -2546,6 +2561,7 @@ function shotRun() {
     // --do=lookpair --pair=N: that look applied and the Look sheet open.
     else if (act === 'lookpair') {
       settings.pair = +arg('pair') || 0;
+      if (arg('glass')) settings.material = arg('glass') === 'planet' ? 'planet' : 'glass';
       setTimeout(() => cmd('look'), 4500);
       if (arg('scroll')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelector('#sheet .scroll').scrollTop = ${+arg('scroll')}`), 6000);
     }
@@ -2561,7 +2577,6 @@ function shotRun() {
       setTimeout(() => lives.forEach((l) => l.w.webContents.on('paint', count)), 8000);
       setTimeout(() => console.log('live frames in 3s:', n, 'live pages:', lives.size), 11000);
     }
-      if (arg('glass')) settings.material = arg('glass') === 'planet' ? 'planet' : 'glass';
     else if (act === 'maildock') {
       settings.places = { mail: 'right' };
       setTimeout(() => cmd('mail'), 4500);
@@ -2882,6 +2897,7 @@ app.whenReady().then(async () => {
     skip: (wc) => !!ctxOf(wc),
     paused: (wc) => settings.paused.includes(hostOf(wc.getURL())) || signIn(wc.getURL()),
     allow: antiBot,
+    light: (wc) => (settings.light || []).includes(hostOf(wc.getURL())),
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
   });
 });

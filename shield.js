@@ -43,7 +43,7 @@ const SCRIPTED = /^(youtube.com|youtube-nocookie.com|twitch.tv)$/;
 
 // paused(wc): true when that page's site is let through. skip(wc): never touch it (Kani's own UI).
 let engineNow = null; // kept so a private window's own session can be covered too
-async function init(ses, { dir, paused, skip, changed, allow = () => false }) {
+async function init(ses, { dir, paused, skip, changed, allow = () => false, light = () => false }) {
   const file = path.join(dir, 'blocklists.bin');
   try {
     const age = Date.now() - fs.statSync(file).mtimeMs;
@@ -60,7 +60,7 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false }) {
     const cosmetic = engine.onInjectCosmeticFilters;
     engine.onInjectCosmeticFilters = (e, url, msg) => {
       if (process.argv.includes('--nocosmetic')) return;
-      if (!/^https?:/.test(url) || skip(e.sender) || paused(e.sender)) return;
+      if (!/^https?:/.test(url) || skip(e.sender) || paused(e.sender) || light(e.sender)) return; // light: this site keeps its own boxes, only requests are stopped
       // Hiding ad boxes with CSS is safe everywhere. Scripts that change how a page's own code runs are not:
       // sites' bot checks notice them (X refused every sign-in). So scripts only go into the few sites whose
       // ads cannot be stopped any other way.
