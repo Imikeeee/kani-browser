@@ -36,7 +36,7 @@ if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 
-const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null };
+const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0 };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',

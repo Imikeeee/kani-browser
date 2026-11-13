@@ -30,6 +30,7 @@ asks for something new. Order inside a section = build order.
 ## Look
 
 - [x] Two, three, four and five tone looks; hue and strength sliders.
+- [x] Roll makes the number of tones you pick (Any, 2, 3, 4, 5); picking a number rolls one at once.
 - [ ] Mockups A (colour wheel), B (palette from a picture), C (saved looks): waiting on Sean's pick.
 - [ ] Save the current tuned look under a name; saved looks first in the list.
 - [ ] Per-site look (Tint, Reader) also offers "use this site's own colours for Kani".

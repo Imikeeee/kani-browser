@@ -66,7 +66,8 @@ const Roll = (() => {
 
   const WAYS = [['complementary', [180]], ['split-complementary', [150, 210]], ['triadic', [120, 240]], ['analogous', [32, -32]]];
 
-  function roll() {
+  // want: how many tones (2 to 5); anything else lets the roll choose 3, 4 or 5.
+  function roll(want) {
     const kind = pick(['deep', 'deep', 'pale', 'pale', 'bold', 'bold']);
     const H = rnd(0, 360);
     let g = kind === 'deep' ? { L: rnd(0.15, 0.27), C: rnd(0.02, 0.085), H }
@@ -88,11 +89,12 @@ const Roll = (() => {
 
     const p = { a: hex(g), b: hex(b), c: hex(c), dark };
     // Sometimes a surface tone (d) a step from the ground, and a quiet ink (e) on the harmony's other leg.
-    const tones = Math.random();
-    if (tones > 0.45) {
+    const r = Math.random();
+    const n = want >= 2 && want <= 5 ? want : r > 0.72 ? 5 : r > 0.45 ? 4 : 3;
+    if (n >= 4) {
       const d = { L: g.L + (dark ? 0.05 : -0.045), C: g.C * 1.08, H: H + pick([0, 0, 10, -10]) };
       p.d = hex(d);
-      if (tones > 0.72) {
+      if (n === 5) {
         const eH = steps.length > 1 && how !== 'analogous' ? H + steps.find((s) => turn(H + s) !== turn(cH)) : (H + cH) / 2 + (Math.abs(cH - H) > 100 ? 90 : 0);
         p.e = hex(clear({ L: dark ? 0.74 : 0.46, C: rnd(0.06, 0.11), H: eH }, d, 4.6, dark));
       }
@@ -101,6 +103,11 @@ const Roll = (() => {
     let ca = nameOf(c);
     if (ga === ca) ca = NAMES[dark ? 'bright' : 'mid'][(Math.round(turn(c.H) / 30) + 1) % 12];
     p.name = ga + ' and ' + ca.toLowerCase();
+    // Two tones: no accent of its own, the ink is the accent.
+    if (n === 2) {
+      delete p.c;
+      p.name = ga + ' and ' + nameOf(b).toLowerCase();
+    }
     p.how = how;
     p.id = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
     return p;

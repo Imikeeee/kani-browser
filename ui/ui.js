@@ -110,7 +110,7 @@ const curPal = () => {
 };
 // Roll: a new look worked out in ui/roll.js. The last eight stay in Look as "Rolled".
 function rollLook() {
-  const p = Roll.roll();
+  const p = Roll.roll(S.settings.rollTones);
   Sound.play('look', p.name.length);
   // Kept here at once too, so two quick presses do not lose the first roll.
   S.settings.rolls = [p, ...(S.settings.rolls || [])].slice(0, 8);
@@ -3382,6 +3382,17 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
+        // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
+        h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 a surface, 5 a quiet ink' }, h('label', null, 'Roll'), (() => {
+          const box = h('div', { class: 'seg' });
+          for (const [v, label] of [[0, 'Any'], [2, '2 tones'], [3, '3'], [4, '4'], [5, '5']]) box.append(h('button', { class: 'opt' + ((S.settings.rollTones || 0) === v ? ' sel' : ''), onclick: (e) => {
+            [...box.children].forEach((b) => b.classList.toggle('sel', b === e.currentTarget));
+            S.settings.rollTones = v;
+            set({ rollTones: v });
+            rollLook();
+          } }, label));
+          return box;
+        })()),
         h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), seg('siteAccent', [[false, 'From the look'], [true, 'From the site']])),
         ),
         presets,
