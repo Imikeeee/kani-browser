@@ -1774,9 +1774,15 @@ function tintTab(t) {
 }
 
 const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || 'off';
-const lookPal = () => sitelook.palette(curPal(), settings.swap);
+const lookPal = () => sitelook.palette(curPal(), settings.swap, settings.material === 'planet');
+// A tinted page with Planet on is see-through where its ground was, so the tab itself must not paint white under it.
+function viewGround(t, look) {
+  if (!t || t.view.webContents.isDestroyed()) return;
+  t.view.setBackgroundColor(look === 'tint' && settings.material === 'planet' ? '#00000000' : '#ffffff');
+}
 function lookOn(wc) {
   const look = lookOf(wc.getURL());
+  viewGround([...tabs.values()].find((x) => x.view.webContents === wc), look);
   if (look !== 'off') sitelook.apply(wc, look, lookPal());
 }
 // Off reloads the page as its makers drew it; tint and reader go straight onto it.
@@ -1786,6 +1792,7 @@ async function showLook(host, look) {
     if (hostOf(t.url) !== host || t.lazy || t.app) continue;
     const wc = t.view.webContents;
     await sitelook.clear(wc);
+    viewGround(t, look);
     if (look !== 'off') await sitelook.apply(wc, look, lookPal());
   }
 }
@@ -2262,7 +2269,7 @@ function setupIpc() {
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     applyLook();
     if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
-    if (patch && ('pair' in patch || 'swap' in patch || 'custom' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') sitelook.apply(t.view.webContents, 'tint', lookPal());
+    if (patch && ('pair' in patch || 'swap' in patch || 'custom' in patch || 'material' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') (viewGround(t, 'tint'), sitelook.apply(t.view.webContents, 'tint', lookPal()));
     push();
   });
   on('marks:toggle', () => markKey());

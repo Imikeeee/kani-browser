@@ -54,7 +54,10 @@ function tint(pal) {
     if (o.bg && o.bg[3] > 0.05) {
       // Backgrounds stay near the ground; the further a background was from the page's own, the more ink it takes.
       ground = mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4));
-      s.setProperty('background-color', css(ground, o.bg[3]), 'important');
+      // With Planet on, whatever was the page's own ground opens up, so the world shows through behind the page;
+      // cards and boxes that stood apart from the ground stay solid, so words keep a surface under them.
+      const open = P.see && depth(o.bg) < 0.06;
+      s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
     if (o.fg) {
       const t = depth(o.fg);
@@ -70,7 +73,7 @@ function tint(pal) {
     if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) paint(el);
   }
   const start = () => {
-    document.documentElement.style.setProperty('background-color', css(K.pal.a), 'important');
+    document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see ? 0.74 : 1), 'important');
     document.documentElement.style.setProperty('color-scheme', light(K.pal.a) > 0.5 ? 'light' : 'dark');
     sweep(document.documentElement);
   };
@@ -159,7 +162,8 @@ const hex = (h) => {
   const v = s.length === 3 ? s.split('').map((x) => x + x).join('') : s;
   return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) || 0);
 };
-const palette = (p, swap) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b) });
+// see: the page's ground lets the world behind it through (Planet).
+const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b), see: !!see });
 
 // Runs inside the page: takes Tint or Reader off again, leaving the page as the site made it.
 function undo() {
@@ -175,6 +179,7 @@ function undo() {
     if (o && o.own) for (const [k, v, pr] of o.own) v ? el.style.setProperty(k, v, pr) : el.style.removeProperty(k);
   }
   document.documentElement.style.removeProperty('color-scheme');
+  document.documentElement.style.removeProperty('background-color');
   delete window.__kaniTint;
   return true;
 }
