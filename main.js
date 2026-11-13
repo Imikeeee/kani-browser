@@ -1774,7 +1774,9 @@ function tintTab(t) {
 }
 
 const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || 'off';
-const lookPal = () => sitelook.palette(curPal(), settings.swap, settings.material === 'planet');
+// Planet: the darker tone is always the ground, as in the UI (ui.js applyLook), so the page and Kani agree.
+const darkFirst = (p) => { const v = sitelook.palette(p, false); const l = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return l(v.a) > l(v.b); };
+const lookPal = () => (settings.material === 'planet' ? sitelook.palette(curPal(), darkFirst(curPal()), true) : sitelook.palette(curPal(), settings.swap, false));
 // A tinted page with Planet on is see-through where its ground was, so the tab itself must not paint white under it.
 function viewGround(t, look) {
   if (!t || t.view.webContents.isDestroyed()) return;

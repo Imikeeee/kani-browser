@@ -74,7 +74,8 @@ function tint(pal) {
   }
   const start = () => {
     document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see ? 0.74 : 1), 'important');
-    document.documentElement.style.setProperty('color-scheme', light(K.pal.a) > 0.5 ? 'light' : 'dark');
+    // Always dark: switching it made sites like X swap their own theme mid-tint and rebuild half the page.
+    document.documentElement.style.setProperty('color-scheme', 'dark');
     sweep(document.documentElement);
   };
   start();
