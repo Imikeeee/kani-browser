@@ -826,6 +826,8 @@ body.glass .tab:not(.on) { background: color-mix(in oklch, var(--b) 8%, transpar
 body.glass #strip button:hover { background: color-mix(in oklch, var(--b) 12%, transparent); }
 body.glass .pane .shot { box-shadow: 0 20px 60px -26px rgb(0 0 0 / .6); }
 body.glass .pop { background: color-mix(in oklch, var(--a) 62%, transparent); -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); }
+/* The Claude panel's lists sit over chat text, which shows through glass and makes the rows unreadable: solid ground there. */
+body.glass .claude .pop { background: var(--a); -webkit-backdrop-filter: none; backdrop-filter: none; }
 body.glass .claude .say.me, body.glass .dock .seg .opt:not(.sel) { background: color-mix(in oklch, var(--b) 9%, transparent); }
 body.glass .dock .look .pin { background: color-mix(in oklch, var(--a) 50%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); margin-inline: -8px; padding-inline: 8px; border-radius: 8px; }
 
