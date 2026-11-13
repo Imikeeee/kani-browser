@@ -172,6 +172,7 @@ async function setShot(id, src) {
 
 function coverOn(why) {
   covers.add(why);
+  document.body.classList.add('covered');
   if (!coverP) {
     coverP = (async () => {
       if (S.shown.length) {
@@ -232,6 +233,8 @@ function coverOff(why) {
   coverP = null;
   sendRects();
   api.send('ui:cover', false);
+  // Once the pages are back, their kept pictures go: under a see-through page (Planet) they would show as a ghost.
+  setTimeout(() => covers.size || document.body.classList.remove('covered'), 200);
 }
 
 /* ---------- geometry ---------- */

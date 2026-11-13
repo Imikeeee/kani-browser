@@ -843,6 +843,7 @@ body.planet { background: var(--a); }
 body.planet #home { background: color-mix(in oklch, var(--a) 18%, transparent); }
 body.planet #stage:has(> #home:not([hidden])) #panes { visibility: hidden; }
 body.planet .pane .shot { background: transparent; } /* under a tinted page the world shows through its ground */
+body.planet:not(.covered) .pane.has img.page { display: none; }
 
 /* the gap between tiles: drag to resize, double-click to even out */
 .tgut { position: absolute; z-index: 3; cursor: ew-resize; }
