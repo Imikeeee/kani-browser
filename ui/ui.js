@@ -128,10 +128,9 @@ function applyLook() {
   const { hue } = S.settings;
   if (onLook) onLook();
   const p = curPal();
-  // The planet is night: a light look turns to its dark side over it (its ink becomes the ground), so the words
-  // stay readable on space. Its accent stays its own.
-  const night = S.settings.material === 'planet' && lightColour(p.a);
-  const swap = night ? !S.settings.swap : S.settings.swap;
+  // The planet is night: whatever Swap says, the darker tone is the ground and the lighter one the ink, so the
+  // words stay readable on space.
+  const swap = S.settings.material === 'planet' ? lightColour(p.a) : S.settings.swap;
   const shift = (c) => (hue ? `oklch(from ${c} l c calc(h + ${hue}))` : c);
   // Strength turns the ground colour down towards grey and leaves the ink and accent alone.
   const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
@@ -142,7 +141,10 @@ function applyLook() {
   // Accent from the site: the tab you are on gives the accent (its theme colour, else its favicon's), set to a
   // lightness that reads on this ground. --c eases, so it crosses over as you change tabs.
   const site = S.settings.siteAccent && (active() || {}).tint;
-  root.setProperty('--c', site ? Roll.onto(site, swap ? p.b : p.a) : shift(p.c && (!swap || night) ? p.c : swap ? p.a : p.b));
+  // A look's own accent keeps its hue but moves in lightness until it reads on the ground it lands on, so a
+  // swapped look (or one turned dark for the planet) keeps its accent instead of going muddy.
+  const g = swap ? p.b : p.a;
+  root.setProperty('--c', site ? Roll.onto(site, g) : shift(p.c ? Roll.onto(p.c, g) : swap ? p.a : p.b));
   // Five-tone looks also name the surface (strip, cards, sheets) and the quiet ink; the rest mix them.
   if (p.d && !swap) {
     root.setProperty('--a2', ground(p.d));
