@@ -31,6 +31,8 @@ asks for something new. Order inside a section = build order.
 
 - [x] Two, three, four and five tone looks; hue and strength sliders.
 - [x] Roll makes the number of tones you pick (Any, 2, 3, 4, 5); picking a number rolls one at once.
+- [ ] New materials beside Glass (Sean 11-12, wants whole-app feel changes like Liquid Glass): Paper, Print (two inks a hair off), E-ink (dots, flash on page change), Metal (light follows pointer). Waiting on his pick. He liked: links grow into pages, site-coloured tabs, follow the sun. Not: paper stack back, deck, develop.
+- [ ] Home empty space (Sean 11-12): playing now under Loop, today by the hour along the bottom, halfway-read pages on the right. Waiting on his pick.
 - [ ] Mockups A (colour wheel), B (palette from a picture), C (saved looks): waiting on Sean's pick.
 - [ ] Save the current tuned look under a name; saved looks first in the list.
 - [ ] Per-site look (Tint, Reader) also offers "use this site's own colours for Kani".
