@@ -42,15 +42,28 @@ function tint(pal) {
     let o = K.orig.get(el);
     if (!o) {
       const cs = getComputedStyle(el);
-      o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A' };
+      o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A',
+        // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
+        mask: !!cs.webkitMaskImage && cs.webkitMaskImage !== 'none',
+        // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
+        grad: /gradient\(/.test(cs.backgroundImage),
+        // the same fades drawn by ::before or ::after, which no inline style reaches: a class turns them off
+        fade: ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)) };
+      if (o.fade) el.classList.add('__kfade');
       // what the element said for itself, so the tint can be taken off again
-      o.own = ['background-color', 'color', 'border-color'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
+      o.own = ['background-color', 'background-image', 'color', 'border-color'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
       K.orig.set(el, o);
       K.done.add(el);
     }
     const P = K.pal;
     const s = el.style;
     let ground = P.a;
+    if (o.mask) {
+      // icons take the text colour, so they read on the ground like the words beside them
+      if (o.bg && o.bg[3] > 0.05) s.setProperty('background-color', css(o.link ? readable(P.c, P.a, 3) : mix(P.a, P.b, 0.8), o.bg[3]), 'important');
+      return;
+    }
+    if (o.grad) s.setProperty('background-image', 'none', 'important');
     if (o.bg && o.bg[3] > 0.05) {
       // Backgrounds stay near the ground; the further a background was from the page's own, the more ink it takes.
       ground = mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4));
@@ -66,13 +79,19 @@ function tint(pal) {
       const fg = o.link || colourful ? readable(P.c, ground, 3.5) : readable(mix(P.a, P.b, 0.55 + 0.45 * t), ground, 4.5);
       s.setProperty('color', css(fg, o.fg[3]), 'important');
     }
-    if (o.bd && o.bw > 0) s.setProperty('border-color', css(mix(P.a, P.b, 0.22)), 'important');
+    if (o.bd && o.bw > 0 && o.bd[3] > 0.05) s.setProperty('border-color', css(mix(P.a, P.b, 0.22)), 'important');
   }
   function sweep(root) {
     paint(root);
     if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) paint(el);
   }
   const start = () => {
+    if (!document.getElementById('__kani_fade')) {
+      const st = document.createElement('style');
+      st.id = '__kani_fade';
+      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; }';
+      (document.head || document.documentElement).append(st);
+    }
     document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see ? 0.74 : 1), 'important');
     // Always dark: switching it made sites like X swap their own theme mid-tint and rebuild half the page.
     document.documentElement.style.setProperty('color-scheme', 'dark');
@@ -168,7 +187,8 @@ const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a
 
 // Runs inside the page: takes Tint or Reader off again, leaving the page as the site made it.
 function undo() {
-  for (const id of ['__kani_reader', '__kani_reader_css']) {
+  for (const el of document.querySelectorAll('.__kfade')) el.classList.remove('__kfade');
+  for (const id of ['__kani_reader', '__kani_reader_css', '__kani_fade']) {
     const el = document.getElementById(id);
     if (el) el.remove();
   }

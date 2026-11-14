@@ -552,6 +552,9 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 /* Where to talk, and account, model and effort: one button each, opening a list laid out like T3's sidebar and
    T3's model picker. The two letters in a square are T3's too. */
 .claude .mono { flex: none; width: 18px; height: 18px; border-radius: 25%; display: inline-grid; place-items: center; font: 700 9px/1 'Cascadia Mono', Consolas, monospace; color: oklch(from var(--c) l c calc(h + var(--t, 0))); background: color-mix(in oklch, currentColor 16%, transparent); }
+/* project badges keep their own colour on every look: a fixed hue per project at a strength any ground shows,
+   with lightness taken from the look's text so they read on light and dark grounds alike */
+.claude .mono[style*="--t"] { color: oklch(from var(--c) clamp(.6, l, .84) .15 var(--t)); background: color-mix(in oklch, currentColor 22%, transparent); }
 .claude .out > .mono { opacity: .45; }
 .claude .spot { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 6px; border-radius: 6px; font-size: 13px; }
 .claude .spot:hover, .claude .spot.open { background: var(--a2); }
