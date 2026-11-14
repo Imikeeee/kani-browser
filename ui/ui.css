@@ -394,6 +394,17 @@ button:disabled { opacity: .5; }
 .hist .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--b2); font-size: 12px; }
 .hist .row i { font-style: normal; color: var(--b2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hist .row > :first-child { flex: none; }
+.histtabs { display: flex; }
+.hist h2.site { display: flex; align-items: center; gap: 10px; color: var(--b); margin-top: 22px; }
+.hist h2.site span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hist h2.site i { flex: 1; font-style: normal; font-weight: 400; color: var(--b2); font-size: 12px; }
+.hist .row.sub { padding-left: 36px; }
+.hist .trashhead { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
+.hist .trashhead p { flex: 1; margin: 0; }
+.hist .row.trash { cursor: default; }
+.hist .row.trash .opt { height: 28px; padding: 0 10px; font-size: 12.5px; flex: none; }
+.opt.quiet { background: none; color: var(--b2); }
+.opt.quiet:hover { background: var(--a2); color: var(--b); }
 
 /* ---------- tabs: titles, tile groups, sound, drag to tile ---------- */
 .tab.tiny .name, .tab.tiny .x, .tab.tiny .snd { display: none; }

@@ -1102,6 +1102,7 @@ function actions() {
   add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
   add('History', 'Ctrl+H', () => openSheet('history'), { stay: true });
+  add('Trash', 'deleted pages and bookmarks', () => ((histView = 'trash'), openSheet('history')), { stay: true });
   add('Home', 'Ctrl+T', () => openBar('new'), { stay: true });
   add('What Kani can do', '', () => openSheet('about'), { stay: true });
   add('Look and settings', 'Ctrl+,', () => openSheet('look'), { stay: true });
@@ -1885,7 +1886,7 @@ async function buildMarks(startFolder, keep) {
     ['Undo last change', () => edit({ do: 'undo' })],
   ]);
   root.replaceChildren(
-    h('header', null, h('h1', null, 'Bookmarks'), h('p', null, `${all.length} saved. Right-click to edit, drag to move.`)),
+    h('header', null, h('h1', null, 'Bookmarks'), h('p', null, `${all.length} saved. Right-click to edit, drag to move.`), h('button', { class: 'opt quiet', title: 'Deleted bookmarks wait here for 30 days', onclick: () => ((histView = 'trash'), openSheet('history')) }, 'Trash')),
     body,
   );
   if (keep) {
@@ -2814,11 +2815,63 @@ function buildMail(root) {
 
 /* ---------- history ---------- */
 
-async function buildHistory() {
+// History has three views: by day (as visited), by site (each site once, its pages under it) and Trash (what was
+// deleted from history and bookmarks in the last 30 days; each one can be put back).
+let histView = 'day';
+async function buildHistory(view) {
+  if (view) histView = view;
   const filter = h('input', { id: 'filter', placeholder: 'Find a page by its name, or by anything it said', spellcheck: 'false' });
   const list = h('div', { class: 'hist' });
+  const tabs = h('div', { class: 'lktabs histtabs' });
+  const seg = [['day', 'By day'], ['site', 'By site'], ['trash', 'Trash']].map(([k, label]) => {
+    const b = h('button', { class: k === histView ? 'on' : '' }, label);
+    b.onclick = () => {
+      histView = k;
+      seg.forEach((x) => x.classList.toggle('on', x === b));
+      filter.hidden = k === 'trash';
+      draw();
+    };
+    return b;
+  });
+  tabs.append(...seg);
+  filter.hidden = histView === 'trash';
   let rows = [];
   let seq = 0;
+  const ago = (t) => {
+    const m = Math.round((Date.now() - t) / 60000);
+    return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + (m < 2880 ? ' day ago' : ' days ago');
+  };
+  const KIND = { visit: 'Page', site: 'Whole site', mark: 'Bookmark' };
+  const drawTrash = async (mine) => {
+    const all = (await api.invoke('trash')) || [];
+    if (mine !== seq) return;
+    if (!all.length) return list.replaceChildren(h('p', null, 'Nothing in the trash. Pages, sites and bookmarks you delete wait here for 30 days.'));
+    let sure = false;
+    const empty = h('button', { class: 'opt' }, 'Empty trash');
+    empty.onclick = async () => {
+      if (!sure) return (sure = true), (empty.textContent = 'Delete all ' + all.length + ' for good?');
+      await api.invoke('trash:do', { act: 'empty' });
+      draw();
+    };
+    const head = h('div', { class: 'trashhead' }, h('p', null, all.length + ' deleted in the last 30 days. Each is gone for good 30 days after it was deleted.'), empty);
+    list.replaceChildren(head, ...all.map((x) => {
+      const act = (what) => async (e) => {
+        e.stopPropagation();
+        await api.invoke('trash:do', { id: x.id, act: what });
+        draw();
+      };
+      return h('div', { class: 'row trash' },
+        h('b', null, x.label || x.sub),
+        h('span', null, KIND[x.kind] + (x.sub && x.sub !== x.label ? ', ' + x.sub : '')),
+        h('i', null, ago(x.at)),
+        h('button', { class: 'opt', onclick: act('restore') }, 'Put back'),
+        h('button', { class: 'opt quiet', title: 'Delete for good', onclick: act('delete') }, 'Delete'));
+    }));
+  };
+  const forgetSite = async (host) => {
+    await api.invoke('marks:edit', { do: 'forget', host });
+    draw();
+  };
   const day = (t) => {
     const d = new Date(t);
     const today = new Date();
@@ -2827,11 +2880,31 @@ async function buildHistory() {
   };
   const draw = async () => {
     const mine = ++seq;
+    if (histView === 'trash') return drawTrash(mine);
     const got = (await api.invoke('history', filter.value)) || [];
     if (mine !== seq) return;
     rows = got;
     const out = [];
     let last = '';
+    if (histView === 'site') {
+      // Each site once, the most visited first, with its latest pages under it.
+      const by = new Map();
+      for (const v of rows) {
+        const k = hostOf(v.url) || v.url;
+        if (!by.has(k)) by.set(k, []);
+        by.get(k).push(v);
+      }
+      for (const [host, pages] of [...by].sort((a, b) => b[1].length - a[1].length)) {
+        out.push(h('h2', { class: 'site' }, fav(pages[0].icon, host), h('span', null, host), h('i', null, pages.length + (pages.length === 1 ? ' page' : ' pages')), h('button', { class: 'opt quiet', title: "Moves all of this site's history to the trash", onclick: () => forgetSite(host) }, 'Forget this site')));
+        for (const v of pages.slice(0, 6)) {
+          const row = h('div', { class: 'row sub', title: v.url }, h('b', null, v.title), h('span', null, v.url.replace(/^https?:\/\/(www\.)?[^/]+/, '') || '/'), h('i', null, day(v.t)));
+          row.addEventListener('click', (e) => leaveTo(v.url, e));
+          out.push(row);
+        }
+      }
+      list.replaceChildren(...(out.length ? out : [h('p', null, filter.value ? 'Nothing you visited matches that.' : 'Nothing visited yet.')]));
+      return;
+    }
     for (const v of rows) {
       // Pages found by what they said come after the ones found by name, under their own heading.
       const d = v.snip ? 'Said inside the page' : day(v.t);
@@ -2854,6 +2927,7 @@ async function buildHistory() {
           await api.invoke('suggest:forget', v.url);
           draw();
         }],
+        ['Forget all of ' + hostOf(v.url), () => forgetSite(hostOf(v.url))],
       ]);
       out.push(row);
     }
@@ -2861,7 +2935,7 @@ async function buildHistory() {
   };
   filter.addEventListener('input', draw);
   filter.addEventListener('keydown', (e) => e.key === 'Enter' && rows[0] && leaveTo(rows[0].url, e));
-  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'History')), h('div', { class: 'bm' }, filter, list));
+  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'History'), tabs), h('div', { class: 'bm' }, filter, list));
   await draw();
   setTimeout(() => filter.focus(), 60);
 }

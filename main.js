@@ -190,6 +190,55 @@ const saveHistory = () =>
 const saveDls = () => saveSoon('downloads.json', () => dls.filter((d) => d.state !== 'going'));
 const saveMarks = () => saveSoon('bookmarks.json', () => marks);
 
+/* ---------- trash ---------- */
+// What you delete (a page from history, a whole site's history, a bookmark) waits here for 30 days and can be put
+// back. Clearing all history from Look is the one thing that does not come here: that is meant to be gone.
+let trash = [];
+const TRASH_DAYS = 30;
+const saveTrash = () => saveSoon('trash.json', () => trash);
+function toTrash(kind, label, sub, data) {
+  trash.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind, label: String(label || '').slice(0, 200), sub: String(sub || '').slice(0, 300), at: Date.now(), data });
+  if (trash.length > 2000) trash.length = 2000;
+  saveTrash();
+}
+// A bookmark's place, by folder names, so it can go back to the same folder even after other changes.
+function markTrail(path) {
+  const names = [];
+  let list = marks;
+  for (const i of path.slice(0, -1)) {
+    if (!list[i] || !list[i].children) break;
+    names.push(list[i].title);
+    list = list[i].children;
+  }
+  return names;
+}
+function trashDo({ id, act } = {}) {
+  if (act === 'empty') return (trash = []), saveTrash(), true;
+  const k = trash.findIndex((x) => x.id === id);
+  if (k < 0) return false;
+  const [it] = trash.splice(k, 1);
+  if (act === 'restore') {
+    const d = it.data || {};
+    if (it.kind === 'visit' && d.entry) history.set(d.entry.url, d.entry);
+    if (it.kind === 'site') for (const e of d.entries || []) history.set(e.url, e);
+    if (it.kind === 'visit' || it.kind === 'site') saveHistory();
+    const marksBack = it.kind === 'mark' ? [{ trail: d.trail, node: d.node }] : d.marks || [];
+    for (const m of marksBack) {
+      let list = marks;
+      for (const name of m.trail || []) {
+        const f = list.find((n) => n.children && n.title === name);
+        if (!f) break;
+        list = f.children;
+      }
+      list.push(m.node);
+    }
+    if (marksBack.length) (indexMarks(), saveMarks());
+  }
+  saveTrash();
+  push();
+  return true;
+}
+
 /* ---------- urls ---------- */
 
 const isWeb = (u) => {
@@ -501,6 +550,8 @@ function editMarks(op) {
   const text = (v, max) => String(v || '').slice(0, max).trim();
   if (op.do === 'copy') return clipboard.writeText(text(op.url, 2000)), true;
   if (op.do === 'forget') {
+    const gone = [...history.values()].filter((v) => hostOf(v.url) === op.host);
+    if (gone.length) toTrash('site', op.host, gone.length + (gone.length === 1 ? ' page' : ' pages') + ' of history', { entries: gone });
     for (const k of [...history.keys()]) if (hostOf(k) === op.host) history.delete(k);
     saveHistory();
     return true;
@@ -535,6 +586,7 @@ function editMarks(op) {
       if (!node.children && op.url && isWeb(resolveInput(text(op.url, 2000)))) node.url = resolveInput(text(op.url, 2000));
       ok = true;
     } else if (op.do === 'remove') {
+      toTrash('mark', node.title, node.children ? 'Bookmark folder' : node.url, { node, trail: markTrail(op.path) });
       parent.splice(i, 1);
       ok = true;
     } else if (op.do === 'move') {
@@ -1910,6 +1962,7 @@ function loadData() {
   icons = h.icons || {};
   history = new Map((h.visits || []).map((v) => [v.url, v]));
   dls = readJson('downloads.json', []).filter((d) => d && d.path);
+  trash = readJson('trash.json', []).filter((x) => x && x.id && Date.now() - x.at < TRASH_DAYS * 864e5);
   marks = readJson('bookmarks.json', null);
   if (!marks) {
     marks = [];
@@ -2402,19 +2455,24 @@ function setupIpc() {
   // Take one address out of what the bar offers: its history entry, and its bookmark if it has one.
   handle('suggest:forget', (url) => {
     url = String(url || '');
+    const entry = history.get(url);
+    const lost = [];
     history.delete(url);
     read.forget(url);
     if (markSet.has(url)) {
-      const strip = (list) => list.filter((n) => (n.children ? ((n.children = strip(n.children)), true) : n.url !== url));
-      marks = strip(marks);
+      const strip = (list, trail) => list.filter((n) => (n.children ? ((n.children = strip(n.children, [...trail, n.title])), true) : n.url !== url || (lost.push({ trail, node: n }), false)));
+      marks = strip(marks, []);
       indexMarks();
       saveMarks();
     }
+    if (entry || lost.length) toTrash('visit', (entry && entry.title) || (lost[0] && lost[0].node.title) || url, url, { entry, marks: lost });
     saveHistory();
     push();
     return true;
   });
   handle('marks:get', () => ({ tree: marks, icons }));
+  handle('trash', () => trash.map(({ id, kind, label, sub, at }) => ({ id, kind, label, sub, at })));
+  handle('trash:do', (m) => trashDo(m || {}));
   handle('home', () => {
     const d = home();
     snapLater(d.sites);
