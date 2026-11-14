@@ -233,6 +233,19 @@ document.addEventListener('scroll', (e) => {
   if (pin) pin.classList.toggle('stuck', e.target.scrollTop > 4);
 }, true);
 
+// A swatch's name is set in its own ink when that reads (4.5:1); otherwise in near-black or near-white.
+function nameInk(p) {
+  const rgb = (h) => { const v = String(h).replace('#', ''); const x = v.length === 3 ? v.replace(/./g, 'function coverOff(why) {function coverOff(why) {') : v.slice(0, 6); return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16) / 255); };
+  const lum = (h) => { const [r, g, b] = rgb(h).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (x, y) => { const [a, b] = [lum(x), lum(y)].sort((m, n) => n - m); return (a + 0.05) / (b + 0.05); };
+  try {
+    if (ratio(p.b, p.a) >= 4.5) return p.b;
+    return ratio('#16141a', p.a) >= ratio('#f6f3ef', p.a) ? '#16141a' : '#f6f3ef';
+  } catch {
+    return p.b;
+  }
+}
+
 function coverOff(why) {
   covers.delete(why);
   if (covers.size) return;
@@ -3452,7 +3465,7 @@ function buildLook() {
     mineSig = sig;
     const isKept = cur && kept.some((p) => p.id === cur.id);
     const group = (title, items, act) => (items.length ? [h('h3', { class: 'mine' }, title, act), h('div', { class: 'pairs' }, items.map((p) =>
-      h('button', { class: 'pair' + (cur && cur.id === p.id ? ' sel' : ''), title: p.name + ', ' + p.how, style: `background:${p.a};color:${p.b}`, onclick: () => (Sound.play('look', p.name.length), set({ custom: p, hue: 0, swap: false })) },
+      h('button', { class: 'pair' + (cur && cur.id === p.id ? ' sel' : ''), title: p.name + ', ' + p.how, style: `background:${p.a};color:${nameInk(p)}`, onclick: () => (Sound.play('look', p.name.length), set({ custom: p, hue: 0, swap: false })) },
         h('i', null, ...[p.c, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name))))] : []);
     mine.replaceChildren(
       ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep')),
@@ -3468,7 +3481,7 @@ function buildLook() {
       box = h('div', { class: 'pairs' });
       presets.append(h('h3', null, group), box);
     }
-    const btn = h('button', { class: 'pair' + (!s.custom && i === s.pair ? ' sel' : ''), title: p.name, style: `background:${p.a};color:${p.b}` }, h('i', null, ...[p.c || p.b, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name));
+    const btn = h('button', { class: 'pair' + (!s.custom && i === s.pair ? ' sel' : ''), title: p.name, style: `background:${p.a};color:${nameInk(p)}` }, h('i', null, ...[p.c || p.b, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name));
     btn.addEventListener('click', () => {
       presets.querySelectorAll('.pair').forEach((b) => b.classList.toggle('sel', b === btn));
       hue.value = 0;
@@ -3564,7 +3577,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
         'div',
         { class: 'lk-set' },
       h('h2', null, 'Material'),
-      h('p', null, 'Glass lets the page show through what floats over it, bent at the rim. Matte is solid.'),
+      h('p', null, 'Matte is solid. Glass lets the page show through what floats over it, bent at the rim. Planet puts a turning world behind everything, and behind sites set to Tint.'),
       seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['planet', 'Planet']]),
       h('h2', null, 'Sounds'),
       h('p', null, 'Made by Kani itself: tabs, tiles, panels, bookmarks, sent mail, and a note for every look.'),

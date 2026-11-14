@@ -192,7 +192,9 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 #sheet { container-type: inline-size; min-width: 380px; min-height: 260px; max-width: 100%; max-height: 100%; }
 #sheet > header { cursor: grab; user-select: none; }
 #sheet > header:active { cursor: grabbing; }
-#sheet { position: absolute; z-index: 7; top: 24px; bottom: 24px; left: 0; right: 0; margin-inline: auto; width: min(1040px, calc(100% - 96px)); border-radius: 10px; background: var(--a); border: 1px solid var(--a3); display: flex; flex-direction: column; overflow: hidden; }
+#sheet { position: absolute; z-index: 7; top: 24px; bottom: 24px; left: 0; right: 0; margin-inline: auto; width: min(1040px, calc(100% - 96px)); border-radius: 10px; background: var(--a); border: 1px solid var(--a3); display: flex; flex-direction: column; overflow: hidden;
+  /* Matte still sits above the page: a soft drop and a hair of light along the top edge. */
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--b) 7%, transparent), 0 28px 70px -30px rgb(0 0 0 / .55), 0 2px 8px -4px rgb(0 0 0 / .3); }
 #sheet header, .app header { padding: 24px 28px 16px; display: flex; align-items: baseline; gap: 16px; }
 #sheet h1, .app h1 { font-size: 30px; font-weight: 700; font-stretch: 75%; }
 #sheet header p, .app header p { color: var(--b2); }
@@ -594,7 +596,8 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 .claude .ask textarea { width: 100%; resize: none; border: 0; outline: 0; background: transparent; color: var(--b); font: inherit; line-height: 1.5; }
 /* the place buttons */
 .places { margin-left: auto; display: flex; gap: 2px; align-self: center; }
-.places .place { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--b2); }
+.places .place { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--b); opacity: .7; }
+.places .place:hover, .places .place.on { opacity: 1; }
 .places .place:hover { background: var(--a2); color: var(--b); }
 .places .place.on { background: var(--a3); color: var(--b); }
 /* full page */
@@ -634,7 +637,9 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 
 /* Fills the empty margin left of the home column, and stays put while the shelves scroll. Each instrument has
    its own colour: empty squares carry a trace of it, placed notes are the full colour. */
-#pad { position: fixed; left: 28px; top: 248px; bottom: 24px; overflow: hidden auto; width: min(440px, calc((100vw - 1136px) / 2 + 48px - 60px)); padding-right: 4px; }
+#pad { position: fixed; left: 28px; top: 248px; bottom: 24px; overflow: hidden auto; width: min(440px, calc((100vw - 1136px) / 2 + 48px - 60px)); padding-right: 4px; transition: opacity .25s; }
+/* With a panel open the pad steps back, so it doesn't compete with what you opened; it keeps playing. */
+body:has(#sheet:not([hidden])) #pad:not(:hover) { opacity: .35; }
 @media (max-width: 1480px) { #pad { display: none; } }
 #home.typing #pad { opacity: .18; }
 #pad .phead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
