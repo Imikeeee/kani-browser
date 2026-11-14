@@ -38,7 +38,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
+const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, siteLook: null, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1875,7 +1875,10 @@ function tintTab(t) {
   });
 }
 
-const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || 'off';
+// Every site's look unless set for that site. Unset, it follows the material: Planet tints every site, so the world
+// shows behind all of them, not only the ones picked one by one.
+const allLook = () => settings.siteLook || (settings.material === 'planet' ? 'tint' : 'off');
+const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || allLook();
 // Planet: the darker tone is always the ground, as in the UI (ui.js applyLook), so the page and Kani agree.
 const darkFirst = (p) => { const v = sitelook.palette(p, false); const l = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return l(v.a) > l(v.b); };
 const lookPal = () => (settings.material === 'planet' ? sitelook.palette(curPal(), darkFirst(curPal()), true) : sitelook.palette(curPal(), settings.swap, false));
@@ -1903,7 +1906,7 @@ async function showLook(host, look) {
 function setLook(host, look) {
   if (!host) return;
   settings.looks = { ...(settings.looks || {}) };
-  if (look === 'off') delete settings.looks[host];
+  if (look === allLook()) delete settings.looks[host];
   else settings.looks[host] = look;
   showLook(host, look);
   push();
@@ -2381,7 +2384,8 @@ function setupIpc() {
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     applyLook();
     if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
-    if (patch && ('pair' in patch || 'swap' in patch || 'custom' in patch || 'material' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') (viewGround(t, 'tint'), sitelook.apply(t.view.webContents, 'tint', lookPal()));
+    if (patch && ('material' in patch || 'siteLook' in patch)) for (const host of new Set([...tabs.values()].filter((t) => !t.lazy && !t.app).map((t) => hostOf(t.url)))) showLook(host, lookOf('https://' + host + '/'));
+    else if (patch && ('pair' in patch || 'swap' in patch || 'custom' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') (viewGround(t, 'tint'), sitelook.apply(t.view.webContents, 'tint', lookPal()));
     push();
   });
   on('marks:toggle', () => markKey());

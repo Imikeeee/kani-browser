@@ -157,6 +157,8 @@ asks for something new. Order inside a section = build order.
 
 - [x] Resting on Off / Tint / Reader in the menu shows it on the page; it stays only if you click. No reloads.
 - [ ] The same preview when resting on a swatch in Look (whole browser), back to yours when you leave.
+- [x] Planet tints every website by default so the world shows behind all of them; Look > Websites switches it (Follow material, As made, Tint). Sean, Nov 13.
+- [ ] Tint quality: quiet text too dim, sticky fades show as white bars, icon buttons get boxes (seen on Wikipedia).
 
 ## Launch
 
