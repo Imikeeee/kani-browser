@@ -1728,6 +1728,51 @@ async function openSheet(kind, arg) {
   renderTabs();
 }
 
+// Tidy up: lists the same page saved twice (every copy but the first ticked) and pages that no longer load (ticked).
+// Nothing goes until you press the button, and what goes waits in the Trash.
+async function tidyMarks(root, back) {
+  const body = $('.bm', root);
+  if (!body) return;
+  body.replaceChildren(h('p', { class: 'tidywait' }, 'Checking every bookmark. Pages that take long are left alone.'));
+  const r = await api.invoke('marks:check');
+  const picked = new Map();
+  const line = (m, on, why) => {
+    const box = h('input', { type: 'checkbox' });
+    box.checked = on;
+    picked.set(box, m.path);
+    return h('label', { class: 'tidyrow' }, box, fav('', hostOf(m.url)), h('b', null, m.title || m.url), h('span', null, why || m.where || 'Unsorted'));
+  };
+  const out = [];
+  if (r.dupes.length) {
+    // Copies in different folders are often on purpose (SoundCloud under Music and Social), so only a copy that
+    // sits in Unsorted or in the same folder as another is ticked.
+    out.push(h('h2', null, 'Saved more than once'), h('p', null, 'Ticked: copies in Unsorted, or twice in one folder. Copies in different folders are left unticked.'));
+    for (const g of r.dupes) {
+      const seen = new Set();
+      g.forEach((m, i) => {
+        const extra = i > 0 && (!m.where || seen.has(m.where));
+        seen.add(m.where);
+        out.push(line(m, extra, m.where || 'Unsorted'));
+      });
+    }
+  }
+  if (r.broken.length) {
+    out.push(h('h2', null, 'No longer loading'));
+    // A site that no longer exists is ticked. A missing page is not: some sites say so to anyone not signed in.
+    out.push(h('p', null, 'Ticked: sites that no longer exist. Pages a site says are missing are left for you to check.'));
+    for (const m of r.broken) out.push(line(m, m.why === 'Site no longer exists', m.why + ', ' + (m.where || 'Unsorted')));
+  }
+  const go = h('button', { class: 'opt' }, 'Move ticked to trash');
+  const cancel = h('button', { class: 'opt quiet', onclick: () => back() }, 'Back to bookmarks');
+  go.onclick = async () => {
+    const paths = [...picked].filter(([b]) => b.checked).map(([, p]) => p);
+    if (paths.length) await api.invoke('marks:edit', { do: 'removeMany', paths });
+    back();
+  };
+  if (!out.length) return body.replaceChildren(h('p', null, 'All ' + r.total + ' bookmarks are different pages and all still load.'), cancel);
+  body.replaceChildren(h('div', { class: 'tidy' }, ...out, h('div', { class: 'tidygo' }, go, cancel)));
+}
+
 async function buildMarks(startFolder, keep) {
   const { tree, icons } = await api.invoke('marks:get');
   const folders = [];
@@ -1886,7 +1931,7 @@ async function buildMarks(startFolder, keep) {
     ['Undo last change', () => edit({ do: 'undo' })],
   ]);
   root.replaceChildren(
-    h('header', null, h('h1', null, 'Bookmarks'), h('p', null, `${all.length} saved. Right-click to edit, drag to move.`), h('button', { class: 'opt quiet', title: 'Deleted bookmarks wait here for 30 days', onclick: () => ((histView = 'trash'), openSheet('history')) }, 'Trash')),
+    h('header', null, h('h1', null, 'Bookmarks'), h('p', null, `${all.length} saved. Right-click to edit, drag to move.`), h('button', { class: 'opt quiet', title: 'Finds bookmarks saved twice and pages that no longer load', onclick: () => tidyMarks(root, again) }, 'Tidy up'), h('button', { class: 'opt quiet', title: 'Deleted bookmarks wait here for 30 days', onclick: () => ((histView = 'trash'), openSheet('history')) }, 'Trash')),
     body,
   );
   if (keep) {

@@ -549,6 +549,25 @@ function editMarks(op) {
   };
   const text = (v, max) => String(v || '').slice(0, max).trim();
   if (op.do === 'copy') return clipboard.writeText(text(op.url, 2000)), true;
+  if (op.do === 'removeMany' && Array.isArray(op.paths)) {
+    const before = JSON.stringify(marks);
+    const cmp = (a, b) => { for (let k = 0; k < Math.max(a.length, b.length); k++) { if (a[k] === undefined) return 1; if (b[k] === undefined) return -1; if (a[k] !== b[k]) return b[k] - a[k]; } return 0; };
+    let n = 0;
+    for (const p of op.paths.filter(isPath).sort(cmp)) {
+      const parent = listAt(p.slice(0, -1));
+      const node = parent && parent[p[p.length - 1]];
+      if (!node || node.children) continue;
+      toTrash('mark', node.title, node.url, { node, trail: markTrail(p) });
+      parent.splice(p[p.length - 1], 1);
+      n++;
+    }
+    if (!n) return false;
+    undoMarks = before;
+    indexMarks();
+    saveMarks();
+    push();
+    return n;
+  }
   if (op.do === 'forget') {
     const gone = [...history.values()].filter((v) => hostOf(v.url) === op.host);
     if (gone.length) toTrash('site', op.host, gone.length + (gone.length === 1 ? ' page' : ' pages') + ' of history', { entries: gone });
@@ -2484,6 +2503,39 @@ function setupIpc() {
     return list;
   });
   handle('marks:edit', (op) => editMarks(op));
+  // Tidy up: the same page saved more than once, and pages that no longer load. Paths are index paths in the tree.
+  handle('marks:check', async () => {
+    const found = [];
+    const walk = (list, at, trail) => list.forEach((n, i) => (n.children ? walk(n.children, at.concat(i), trail.concat(n.title)) : n.url && found.push({ path: at.concat(i), title: n.title, url: n.url, where: trail.join(' / ') })));
+    walk(marks, [], []);
+    const key = (u) => String(u).replace(/^https?:\/\/(www\.)?/, '').replace(/[#?].*$/, '').replace(/\/$/, '').toLowerCase();
+    const groups = new Map();
+    for (const m of found) groups.set(key(m.url), [...(groups.get(key(m.url)) || []), m]);
+    const dupes = [...groups.values()].filter((g) => g.length > 1 && !/^[-s]*$/.test(g[0].title || '') && /^https?:/.test(g[0].url));
+    // A page counts as gone only when its server says so (404, 410) or its name no longer exists; sign-in walls,
+    // 403s and slow servers are left alone, they still work in the browser.
+    const web = found.filter((m) => /^https?:/.test(m.url) && !/^[-\s]*$/.test(m.title || '') && !/^(localhost|127\.|192\.168\.)/.test(hostOf(m.url)));
+    const broken = [];
+    let next = 0;
+    const one = async () => {
+      while (next < web.length) {
+        const m = web[next++];
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 8000);
+        try {
+          // Asked with your own cookies: a private repo or a dashboard says 404 to anyone signed out.
+          const r = await session.defaultSession.fetch(m.url, { method: 'GET', redirect: 'follow', signal: ctl.signal, credentials: 'include', headers: { 'user-agent': CHROME_UA() } });
+          if (r.status === 404 || r.status === 410) broken.push({ ...m, why: r.status === 404 ? 'Page not found' : 'Gone' });
+          r.body && r.body.cancel().catch(() => {});
+        } catch (e) {
+          if (/ERR_NAME_NOT_RESOLVED|ERR_NAME_RESOLUTION_FAILED/.test(String(e && e.message))) broken.push({ ...m, why: 'Site no longer exists' });
+        }
+        clearTimeout(t);
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, one));
+    return { total: found.length, dupes, broken };
+  });
   handle('menu', (items) => uiMenu(items));
   handle('mail', (op) => mailOp(op));
   handle('shield', () => {
