@@ -736,6 +736,8 @@ function renderTabs(anim) {
     el.classList.toggle('on', t.id === S.activeId);
     el.classList.toggle('shown', shown);
     el.classList.toggle('loading', t.loading);
+    el.classList.toggle('asleep', !!t.asleep);
+    el.title = t.asleep ? t.title + ' (asleep: loads again when you open it)' : el.title;
     // Tabs tiled together sit joined, with one line under them.
     const ix = S.tabs.indexOf(t);
     const same = (o) => !!t.group && !!o && o.group === t.group;
@@ -3733,6 +3735,9 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
       h('h2', null, 'Websites'),
       h('p', null, 'As made shows sites in their own colours. Tint gives every site your two tones (and with Planet, the world behind it). A site set on its own, from the look button by the address, keeps its setting.'),
       seg('siteLook', [[null, 'Follow material'], ['off', 'As made'], ['tint', 'Tint']]),
+      h('h2', null, 'Tabs sleep after'),
+      h('p', null, 'A tab you have not opened for this long lets its page go, so it uses no memory, and loads again when you open it. Tabs playing sound never sleep.'),
+      seg('sleepMin', [[0, 'Never'], [10, '10 min'], [30, '30 min'], [120, '2 hours']]),
       h('h2', null, 'Sounds'),
       h('p', null, 'Made by Kani itself: tabs, tiles, panels, bookmarks, sent mail, and a note for every look.'),
       seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']]),

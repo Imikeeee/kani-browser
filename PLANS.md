@@ -85,7 +85,7 @@ asks for something new. Order inside a section = build order.
 - [x] Middle click and the x keep tab widths while the pointer stays on the strip; a bounced second middle click is ignored.
 
 - [x] Reorder by drag, open behind, Ctrl+Tab switcher, titles kept.
-- [ ] Sleep tabs not used for a while (keep their picture), wake on click. Setting for how long.
+- [x] Sleep tabs not used for a while (keep their picture), wake on click. Setting for how long (Look > Tabs sleep after, 30 min default). Back and Forward kept; pages with unsaved typing, sound or loading never sleep.
 - [ ] Tab groups with a name and colour (reuses the account colour picker).
 - [ ] Vertical tab list as a panel (placeable like the others).
 - [ ] Minimise a busy set of tabs into one block, restore with a click.

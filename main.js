@@ -38,7 +38,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, siteLook: null, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
+const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, siteLook: null, sleepMin: 30, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1162,6 +1162,7 @@ function snapshot() {
         tint: (hasHue(t.theme) && t.theme) || t.iconTint || '',
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
+        asleep: !!t.asleep,
         group: t.group,
         phone: t.phone ? `${t.phone}, ${phoneOf(t.phone).w} × ${phoneOf(t.phone).h}` : '',
         audible: !!t.audible,
@@ -1201,8 +1202,10 @@ function layoutViews() {
     // Tabs from last time load the first time you look at them (so 30 tabs do not all load at start-up).
     if (wanted && t.lazy) {
       t.lazy = false;
-      t.view.webContents.loadURL(t.url).catch(() => {});
+      if (t.asleep) wake(t);
+      else t.view.webContents.loadURL(t.url).catch(() => {});
     }
+    if (wanted) t.usedAt = Date.now();
     // A page goes on screen once it has something to show. Until then the UI shows its last picture, not white.
     const visible = wanted && t.painted;
     t.view.setVisible(visible);
@@ -1249,7 +1252,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
-  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, snap: '', app, painted: false, w: here };
+  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, usedAt: Date.now(), snap: '', app, painted: false, w: here };
   tabs.set(id, t);
   order.splice(at, 0, id);
   win.contentView.addChildView(view);
@@ -1260,7 +1263,8 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   fitUA(wc);
   if (!here.private) pass.addTab(wc, win);
   // whatever the page does is about the window it is in (a tab can move to another one)
-  const on = (ev, fn) => wc.on(ev, (...a) => (enter(t.w), fn(...a)));
+  // A sleeping tab's page is a blank one standing in for it: nothing that happens there is about the tab.
+  const on = (ev, fn) => wc.on(ev, (...a) => (t.asleep ? undefined : (enter(t.w), fn(...a))));
   const sync = () => {
     t.url = wc.getURL();
     visit(t.url, '');
@@ -1328,6 +1332,16 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     push();
     setTimeout(() => (enter(t.w), capture(id)), 600);
     setTimeout(() => keepWords(t), 1800);
+  });
+  // A page with something typed in it asks to be kept: going to sleep backs off and the page stays as it was.
+  wc.on('will-prevent-unload', () => {
+    if (!t.asleep) return;
+    t.asleep = t.lazy = false;
+    t.painted = true;
+    t.usedAt = Date.now();
+    enter(t.w);
+    layoutViews();
+    push();
   });
   // "Leave site? Changes you made may not be saved": the page asked to be kept; you choose.
   on('will-prevent-unload', (e) => {
@@ -1477,11 +1491,52 @@ function go({ text, newTab, beside, bg }) {
   if (bg) return void createTab(url, { activate: false, at: t ? order.indexOf(activeId) + 1 + bgRun++ : order.length });
   if (newTab || !t || t.app) return void createTab(url, { at: t ? order.indexOf(activeId) + 1 : order.length });
   t.url = url;
-  t.lazy = false;
+  t.lazy = t.asleep = false;
   t.view.webContents.loadURL(url).catch(() => {});
   layoutViews();
   push();
 }
+
+// Sleeping tabs: a tab you have not looked at for a while (Look > Tabs sleep after) lets its page go, so it costs
+// no memory or processor, and keeps its picture and name in the strip. Looking at it loads the page again, and its
+// Back and Forward are kept. Never put to sleep: what is on screen, what plays sound, what is still loading.
+function sleepTab(t) {
+  const wc = t.view.webContents;
+  t.sleepAt = wc.navigationHistory.getActiveIndex();
+  t.asleep = t.lazy = true;
+  t.painted = false;
+  t.view.setVisible(false);
+  wc.loadURL('about:blank').catch(() => {});
+}
+function wake(t) {
+  t.asleep = false;
+  const wc = t.view.webContents;
+  const at = t.sleepAt;
+  wc.loadURL(t.url).then(() => {
+    // the blank page that stood in, and the old copy of this one, leave the history
+    const nav = wc.navigationHistory;
+    const e = nav.getAllEntries();
+    if (e[at + 1] && e[at + 1].url === 'about:blank') (nav.removeEntryAtIndex(at + 1), nav.removeEntryAtIndex(at));
+  }).catch(() => {});
+}
+function sleepSweep() {
+  const min = +settings.sleepMin || 0;
+  if (!min) return;
+  const now = Date.now();
+  each(() => {
+    const shown = new Set(shownIds());
+    let n = 0;
+    for (const id of order) {
+      const t = tabs.get(id);
+      if (!t || t.lazy || t.app || !isWeb(t.url) || t.loading || t.audible || shown.has(id) || id === activeId) continue;
+      if (!live(t) || t.view.webContents.isDevToolsOpened() || now - (t.usedAt || now) < min * 60000) continue;
+      sleepTab(t);
+      n++;
+    }
+    if (n) push();
+  });
+}
+setInterval(sleepSweep, SHOT && arg('sleepms') ? +arg('sleepms') : 60000);
 
 function tile(id) {
   const a = tabs.get(activeId);
