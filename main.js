@@ -69,7 +69,26 @@ let marks = [];
 let markSet = new Set();
 let history = new Map();
 let icons = {};
+// Recently closed: each closed tab (address, title, icon, where it sat) or a whole closed window as one entry.
+// Kept across restarts, the last 60. Private windows leave nothing here.
 const closed = [];
+const saveClosed = () => saveSoon('closed.json', () => closed);
+function noteClosed(t, i) {
+  if (!t.url || t.app || t.w.private) return;
+  closed.push({ url: t.url, title: t.title || '', icon: t.favicon || '', i, at: Date.now() });
+  if (closed.length > 60) closed.shift();
+  saveClosed();
+}
+function reopen(entry) {
+  if (!entry) return;
+  if (entry.tabs) {
+    entry.tabs.forEach((x, k) => createTab(x.url, { activate: k === 0, title: x.title }));
+  } else {
+    createTab(entry.url, { at: Math.min(Number.isInteger(entry.i) ? entry.i : order.length, order.length), title: entry.title });
+  }
+  saveClosed();
+}
+const reopenLast = () => reopen(closed.pop());
 // Downloads: the list you see, newest first, and the ones still running.
 let dls = [];
 const dlLive = new Map();
@@ -1386,8 +1405,8 @@ const live = (t) => {
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
-  if (t.url && !t.w.private) closed.push(t.url);
   const i = order.indexOf(id);
+  noteClosed(t, i);
   order.splice(i, 1);
   tabs.delete(id);
   delete rects[id];
@@ -1624,7 +1643,7 @@ function onKey(e, input, tab) {
   const wc = activeWc();
   let hit = true;
   if (c && !s && k === 't') newTab();
-  else if (c && s && k === 't') closed.length && createTab(closed.pop());
+  else if (c && s && k === 't') closed.length && reopenLast();
   else if (c && k === 'n') newWindow(s);
   else if (c && s && k === 'm') activeId && phoneView(activeId);
   else if (c && !s && k === 'w') activeId && closeTab(activeId);
@@ -1707,7 +1726,7 @@ function tabMenu(id) {
     { label: 'Close', hint: 'Ctrl+W', click: () => closeTab(id) },
     { label: 'Close other tabs', enabled: order.length > 1, click: () => order.filter((x) => x !== id).forEach(closeTab) },
     { label: 'Close tabs to the right', enabled: right.length > 0, click: () => right.forEach(closeTab) },
-    { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
+    { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && reopenLast() },
   );
   menu.popup(win, items);
 }
@@ -1780,7 +1799,7 @@ function stripMenu() {
     { label: 'New tab', hint: 'Ctrl+T', click: () => newTab() },
     { label: 'New window', hint: 'Ctrl+N', click: () => newWindow() },
     { label: 'New private window', hint: 'Ctrl+Shift+N', click: () => newWindow(true) },
-    { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && createTab(closed.pop()) },
+    { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && reopenLast() },
     { type: 'separator' },
     ...spaceItems(),
     { type: 'separator' },
@@ -1981,6 +2000,7 @@ function loadData() {
   icons = h.icons || {};
   history = new Map((h.visits || []).map((v) => [v.url, v]));
   dls = readJson('downloads.json', []).filter((d) => d && d.path);
+  closed.splice(0, closed.length, ...readJson('closed.json', []).filter((x) => x && (x.url || x.tabs)).map((x) => (typeof x === 'string' ? { url: x, title: '', at: 0 } : x)));
   trash = readJson('trash.json', []).filter((x) => x && x.id && Date.now() - x.at < TRASH_DAYS * 864e5);
   marks = readJson('bookmarks.json', null);
   if (!marks) {
@@ -2071,10 +2091,16 @@ function createWindow(init = {}) {
 function dropWindow(w) {
   enter(w);
   if (w.discard) {
+    // A closed window is one entry, so Ctrl+Shift+T brings all of its tabs back together.
+    const all = order.map((id) => tabs.get(id)).filter((t) => t && t.url && !t.app);
+    if (all.length && !w.private) {
+      closed.push(all.length === 1 ? { url: all[0].url, title: all[0].title || '', icon: all[0].favicon || '', at: Date.now() } : { tabs: all.map((t) => ({ url: t.url, title: t.title || '', icon: t.favicon || '' })), at: Date.now() });
+      if (closed.length > 60) closed.shift();
+      saveClosed();
+    }
     for (const id of order) {
       const t = tabs.get(id);
       if (!t) continue;
-      if (t.url && !w.private) closed.push(t.url);
       tabs.delete(id);
       try {
         t.view.webContents.close();
@@ -2319,7 +2345,7 @@ function setupIpc() {
     layoutViews();
     push();
   });
-  on('tab:reopen', () => closed.length && createTab(closed.pop()));
+  on('tab:reopen', () => closed.length && reopenLast());
   on('nav:go', (m) => go(m || {}));
   on('nav:back', () => back(activeWc()));
   // The page has shrunk out of sight under its picture: now really go back.
@@ -2490,6 +2516,8 @@ function setupIpc() {
     return true;
   });
   handle('marks:get', () => ({ tree: marks, icons }));
+  handle('closed', () => closed.map((x, k) => ({ k, url: x.url || '', title: x.title || (x.tabs ? x.tabs.length + ' tabs' : ''), icon: x.icon || '', at: x.at || 0, tabs: x.tabs ? x.tabs.map((y) => ({ title: y.title, url: y.url, icon: y.icon })) : null })).reverse());
+  handle('closed:open', (k) => (Number.isInteger(k) && closed[k] ? (reopen(closed.splice(k, 1)[0]), true) : false));
   handle('trash', () => trash.map(({ id, kind, label, sub, at }) => ({ id, kind, label, sub, at })));
   handle('trash:do', (m) => trashDo(m || {}));
   handle('home', () => {

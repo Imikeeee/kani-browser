@@ -1102,6 +1102,7 @@ function actions() {
   add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
   add('History', 'Ctrl+H', () => openSheet('history'), { stay: true });
+  add('Recently closed', 'tabs and windows', () => ((histView = 'closed'), openSheet('history')), { stay: true });
   add('Trash', 'deleted pages and bookmarks', () => ((histView = 'trash'), openSheet('history')), { stay: true });
   add('Home', 'Ctrl+T', () => openBar('new'), { stay: true });
   add('What Kani can do', '', () => openSheet('about'), { stay: true });
@@ -2868,18 +2869,18 @@ async function buildHistory(view) {
   const filter = h('input', { id: 'filter', placeholder: 'Find a page by its name, or by anything it said', spellcheck: 'false' });
   const list = h('div', { class: 'hist' });
   const tabs = h('div', { class: 'lktabs histtabs' });
-  const seg = [['day', 'By day'], ['site', 'By site'], ['trash', 'Trash']].map(([k, label]) => {
+  const seg = [['day', 'By day'], ['site', 'By site'], ['closed', 'Closed tabs'], ['trash', 'Trash']].map(([k, label]) => {
     const b = h('button', { class: k === histView ? 'on' : '' }, label);
     b.onclick = () => {
       histView = k;
       seg.forEach((x) => x.classList.toggle('on', x === b));
-      filter.hidden = k === 'trash';
+      filter.hidden = k === 'trash' || k === 'closed';
       draw();
     };
     return b;
   });
   tabs.append(...seg);
-  filter.hidden = histView === 'trash';
+  filter.hidden = histView === 'trash' || histView === 'closed';
   let rows = [];
   let seq = 0;
   const ago = (t) => {
@@ -2926,6 +2927,23 @@ async function buildHistory(view) {
   const draw = async () => {
     const mine = ++seq;
     if (histView === 'trash') return drawTrash(mine);
+    if (histView === 'closed') {
+      const all = (await api.invoke('closed')) || [];
+      if (mine !== seq) return;
+      if (!all.length) return list.replaceChildren(h('p', null, 'No closed tabs yet. Closed tabs and windows show here, newest first; Ctrl+Shift+T brings back the last one.'));
+      return list.replaceChildren(...all.map((x) => {
+        const row = h('div', { class: 'row', title: x.tabs ? x.tabs.map((y) => y.title || y.url).join('\n') : x.url },
+          x.tabs ? h('span', { class: 'fav stack' }, String(x.tabs.length)) : fav(x.icon, hostOf(x.url)),
+          h('b', null, x.tabs ? 'Window with ' + x.tabs.length + ' tabs' : x.title || x.url),
+          h('span', null, x.tabs ? x.tabs.map((y) => hostOf(y.url)).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4).join(', ') : hostOf(x.url)),
+          h('i', null, x.at ? ago(x.at) : ''));
+        row.addEventListener('click', async () => {
+          await api.invoke('closed:open', x.k);
+          draw();
+        });
+        return row;
+      }));
+    }
     const got = (await api.invoke('history', filter.value)) || [];
     if (mine !== seq) return;
     rows = got;

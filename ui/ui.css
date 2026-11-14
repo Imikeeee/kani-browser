@@ -395,6 +395,7 @@ button:disabled { opacity: .5; }
 .hist .row i { font-style: normal; color: var(--b2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .hist .row > :first-child { flex: none; }
 .histtabs { display: flex; }
+.hist .fav.stack { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; background: var(--a3); color: var(--b); font-size: 10px; font-weight: 700; }
 .hist h2.site { display: flex; align-items: center; gap: 10px; color: var(--b); margin-top: 22px; }
 .hist h2.site span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hist h2.site i { flex: 1; font-style: normal; font-weight: 400; color: var(--b2); font-size: 12px; }
