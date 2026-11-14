@@ -3023,7 +3023,9 @@ async function buildDownloads() {
     list.replaceChildren(
       ...all.map((d) => {
         const going = d.state === 'going';
-        const says = going ? size(d.got) + (d.total ? ' of ' + size(d.total) : '') : d.state === 'done' ? size(d.got) : d.state === 'cancelled' ? 'Cancelled' : 'Failed';
+        const left = d.rate > 0 && d.total ? Math.round((d.total - d.got) / d.rate) : -1;
+        const time = left < 0 ? '' : left < 60 ? ', ' + left + ' s left' : ', ' + Math.round(left / 60) + ' min left';
+        const says = going ? (d.paused ? 'Paused, ' : '') + size(d.got) + (d.total ? ' of ' + size(d.total) : '') + (d.paused ? '' : (d.rate ? ', ' + size(d.rate) + '/s' : '') + time) : d.missing ? 'Moved or deleted' : d.state === 'done' ? size(d.got) + (d.from ? ', from ' + hostOf(d.from) : '') : d.state === 'cancelled' ? 'Cancelled' : 'Failed';
         const fill = h('i');
         fill.style.width = (d.total ? Math.round((d.got / d.total) * 100) : 5) + '%';
         const row = h(
@@ -3035,13 +3037,18 @@ async function buildDownloads() {
           h(
             'div',
             { class: 'acts' },
-            d.state === 'done' && h('a', { onclick: () => act(d.id, 'open') }, 'Open'),
-            d.state === 'done' && h('a', { onclick: () => act(d.id, 'show') }, 'Show in folder'),
+            d.state === 'done' && !d.missing && h('a', { onclick: () => act(d.id, 'open') }, 'Open'),
+            d.state === 'done' && !d.missing && h('a', { onclick: () => act(d.id, 'show') }, 'Show in folder'),
+            going && h('a', { onclick: () => act(d.id, d.paused ? 'resume' : 'pause') }, d.paused ? 'Resume' : 'Pause'),
             going && h('a', { onclick: () => act(d.id, 'cancel') }, 'Cancel'),
+            !going && d.url && (d.missing || d.state !== 'done') && h('a', { onclick: () => act(d.id, 'retry') }, 'Download again'),
+            !going && h('a', { title: 'Takes it off this list; the file stays where it is', onclick: () => act(d.id, 'remove') }, 'Remove'),
           ),
         );
         // A finished download is the file itself: drag the row out to a folder, the desktop, another app or a page.
-        if (d.state === 'done') {
+        if (d.missing) row.classList.add('gone');
+        onMenu(row, () => [d.from && ['Open the page it came from', () => act(d.id, 'page')], d.url && ['Copy download link', () => navigator.clipboard.writeText(d.url)]].filter(Boolean));
+        if (d.state === 'done' && !d.missing) {
           row.draggable = true;
           row.addEventListener('dragstart', (e) => {
             e.preventDefault();

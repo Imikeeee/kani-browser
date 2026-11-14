@@ -206,6 +206,13 @@ const saveHistory = () =>
     icons,
     visits: [...history.values()].sort((a, b) => b.t - a.t).slice(0, 3000),
   }));
+// The Windows taskbar button fills as files come in, the way Explorer shows a copy.
+function taskbarProgress() {
+  const going = dls.filter((d) => d.state === 'going' && d.total > 0);
+  const got = going.reduce((a, d) => a + d.got, 0);
+  const total = going.reduce((a, d) => a + d.total, 0);
+  for (const w of wins) if (w.win && !w.win.isDestroyed()) w.win.setProgressBar(total ? got / total : -1, { mode: going.some((d) => d.paused) ? 'paused' : 'normal' });
+}
 const saveDls = () => saveSoon('downloads.json', () => dls.filter((d) => d.state !== 'going'));
 const saveMarks = () => saveSoon('bookmarks.json', () => marks);
 
@@ -2594,7 +2601,8 @@ function setupIpc() {
   });
   handle('downloads', () => {
     for (const d of dls) if (d.state === 'done') dragIcon(d.path);
-    return dls;
+    // A finished file that was moved or deleted since says so, and offers to download it again.
+    return dls.map((d) => (d.state === 'done' && !fs.existsSync(d.path) ? { ...d, missing: true } : d));
   });
   // Dragging a finished download out of the list hands Windows the real file.
   on('download:drag', (id) => {
@@ -2654,6 +2662,13 @@ function setupIpc() {
     else if (act === 'open') shell.openPath(d.path);
     else if (act === 'show') revealFile(d.path);
     else if (act === 'cancel' && dlLive.has(id)) dlLive.get(id).cancel();
+    else if (act === 'pause' && dlLive.has(id)) dlLive.get(id).pause();
+    else if (act === 'resume' && dlLive.has(id) && dlLive.get(id).canResume()) dlLive.get(id).resume();
+    else if (act === 'remove' && !dlLive.has(id)) dls = dls.filter((x) => x !== d);
+    else if (act === 'retry' && d.url && !dlLive.has(id)) {
+      dls = dls.filter((x) => x !== d);
+      session.defaultSession.downloadURL(d.url);
+    } else if (act === 'page' && isWeb(d.from)) go({ text: d.from, newTab: true });
     saveDls();
     push();
   });
@@ -3231,17 +3246,25 @@ app.whenReady().then(async () => {
     let full = path.join(dir, name);
     if (saveTo) { full = saveTo; name = path.basename(saveTo); saveTo = null; } // named in Atrium's save window
     item.setSavePath(full);
-    const d = { id: Date.now() * 10 + (dls.length % 10), name, path: full, state: 'going', got: 0, total: item.getTotalBytes(), t: Date.now() };
+    const d = { id: Date.now() * 10 + (dls.length % 10), name, path: full, state: 'going', got: 0, total: item.getTotalBytes(), t: Date.now(), url: item.getURL(), from: owner ? owner.url : '', rate: 0 };
     dls.unshift(d);
     if (dls.length > 60) dls.length = 60;
     dlLive.set(d.id, item);
     sfx('downStart');
     let last = 0;
+    let lastGot = 0;
     item.on('updated', () => {
       d.got = item.getReceivedBytes();
       d.total = item.getTotalBytes();
+      d.paused = item.isPaused();
       if (Date.now() - last > 400) {
+        // bytes a second, smoothed so the time left doesn't jump about
+        const dt = (Date.now() - (last || d.t)) / 1000;
+        const now = dt > 0 ? (d.got - lastGot) / dt : 0;
+        d.rate = d.paused ? 0 : d.rate ? d.rate * 0.7 + now * 0.3 : now;
+        lastGot = d.got;
         last = Date.now();
+        taskbarProgress();
         push();
       }
     });
@@ -3250,6 +3273,7 @@ app.whenReady().then(async () => {
       d.got = item.getReceivedBytes();
       sfx(d.state === 'done' ? 'downDone' : d.state === 'failed' ? 'nope' : 'tap');
       dlLive.delete(d.id);
+      taskbarProgress();
       saveDls();
       push();
     });

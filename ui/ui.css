@@ -405,6 +405,7 @@ button:disabled { opacity: .5; }
 .hist .row.trash { cursor: default; }
 .hist .row.trash .opt { height: 28px; padding: 0 10px; font-size: 12.5px; flex: none; }
 .opt.quiet { background: none; color: var(--b2); }
+.dl .row.gone b { color: var(--b2); text-decoration: line-through; text-decoration-thickness: 1px; }
 .tidy { padding: 0 28px 24px; max-width: 820px; }
 .dock .tidy { padding: 0 18px 18px; }
 .tidy h2 { font-size: 15px; font-weight: 600; margin: 18px 0 4px; }
