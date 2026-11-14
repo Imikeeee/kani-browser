@@ -38,6 +38,13 @@ function tint(pal) {
 
   const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR']);
   function paint(el) {
+    // A light site's drawn logo (an SVG file, a word mark or a small icon) is dark ink meant for white; on a dark
+    // ground it vanished (Wikipedia's name). It is turned light, keeping its hues. Photos are never touched.
+    if (el && el.tagName === 'IMG' && lightPage && light(K.pal.a) < 0.4 && !K.orig.has(el) && /\.svg(\?|#|$)/i.test(el.currentSrc || el.src) && el.getBoundingClientRect().height <= 120) {
+      K.orig.set(el, { own: [['filter', el.style.getPropertyValue('filter'), el.style.getPropertyPriority('filter')]] });
+      K.done.add(el);
+      el.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
+    }
     if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return;
     let o = K.orig.get(el);
     if (!o) {
