@@ -245,22 +245,26 @@ function firstWords(buf, part, decoded) {
       t = t
         .replace(/<(head|style|script|title)\b[\s\S]*?(<\/\1\s*>|$)/gi, ' ')
         .replace(/<!--[\s\S]*?(-->|$)/g, ' ')
-        .replace(/<[^>]*(>|$)/g, ' ')
-        .replace(/&#(x?)([0-9a-f]+);?/gi, (_, x, n) => {
-          const c = parseInt(n, x ? 16 : 10);
-          return c > 31 && c < 0x10ffff && c !== 847 ? String.fromCodePoint(c) : ' ';
-        })
-        .replace(/&([a-z]+);/gi, (m, k) => (k.toLowerCase() in ENT ? ENT[k.toLowerCase()] : ' '))
-        .replace(/&[a-z#0-9]*$/i, '');
+        .replace(/<[^>]*(>|$)/g, ' ');
     } else {
       t = t
         .split(/\r?\n/)
         .filter((l) => !/^\s*>/.test(l) && !/^\s*On .{4,120} wrote:\s*$/.test(l) && !/^[-_=*\s]{4,}$/.test(l))
-        .join(' ');
+        .join(' ')
+        // senders put Outlook's hidden comments in the plain part too (Google's account mail)
+        .replace(/<!--[\s\S]*?(-->|$)/g, ' ');
     }
+    // Character codes become what they stand for, in both parts: PlayStation's plain part was full of &#8199;.
+    // The invisible ones senders pad previews with (figure space, joiners, soft hyphens) become nothing.
     return t
+      .replace(/&#(x?)([0-9a-f]+);?/gi, (_, x, n) => {
+        const c = parseInt(n, x ? 16 : 10);
+        return c > 31 && c < 0x10ffff ? String.fromCodePoint(c) : ' ';
+      })
+      .replace(/&([a-z]+);/gi, (m, k) => (k.toLowerCase() in ENT ? ENT[k.toLowerCase()] : ' '))
+      .replace(/&[a-z#0-9]*$/i, '')
       .replace(/https?:\/\/\S+/g, ' ')
-      .replace(/[\u200b-\u200f\u2060\ufeff\u00ad\u034f\ufffd]/g, '')
+      .replace(/[\u200b-\u200f\u2060\ufeff\u00ad\u034f\u2007\u180e\ufffd]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 200);

@@ -606,6 +606,8 @@ function layoutPanes(anim) {
 // under the pointer is the next one along, never a stranger that grew there.
 let holdTabs = false;
 let lastMid = 0;
+let midDown = 0;
+document.addEventListener('mousedown', (e) => e.button === 1 && (midDown = performance.now()), true);
 function mouseClose(id) {
   holdTabs = true;
   api.send('tab:close', id);
@@ -651,7 +653,10 @@ function makeTab(t) {
     const now = performance.now();
     // A worn middle button can bounce a second click 200-300 ms later, onto the tab that just slid under the
     // pointer. Two real middle clicks that fast are rare, so the second one waits out 400 ms.
-    if (now - lastMid < 400) return;
+    // Bounces also came later than that (Sean, Nov 14: one middle click, two tabs gone, now and then). A bounce is
+    // a press of a few milliseconds, a finger's press is longer, so a quick press soon after a close is ignored too.
+    const press = now - midDown;
+    if (now - lastMid < 400 || (now - lastMid < 900 && press < 45)) return;
     lastMid = now;
     mouseClose(t.id);
   });
@@ -1723,7 +1728,9 @@ async function openSheet(kind, arg) {
   sheet.hidden = false;
   Sound.play('panelOpen');
   // The panel grows out of the toolbar button that stands for it, and goes back into it when it closes.
-  if (fromButton(kind)) M.animate(sheet, { scale: [0.35, 1], opacity: [0, 1] }, { scale: { ...SP, bounce: 0.06, visualDuration: 0.34 }, opacity: { type: 'tween', duration: 0.12 } });
+  // Once grown, the panel drops its scale: kept on, Chromium could leave the text drawn at the small starting size
+  // and stretched, so Mail opened blurred everywhere but its faded preview lines (Sean's clip, Nov 14).
+  if (fromButton(kind)) M.animate(sheet, { scale: [0.35, 1], opacity: [0, 1] }, { scale: { ...SP, bounce: 0.06, visualDuration: 0.34 }, opacity: { type: 'tween', duration: 0.12 } }).then(() => { sheet.style.transform = ''; sheet.style.willChange = ''; });
   else M.animate(sheet, { y: [16, 0], opacity: [0, 1] }, { ...SOFT, visualDuration: 0.26 });
   M.animate(scrim, { opacity: [0, 1] }, SOFT);
   renderTabs();
@@ -2145,7 +2152,7 @@ function buildMail(root) {
     const tab = (id, label, n) => h('button', { class: 'srow' + (cur === id ? ' sel' : ''), onclick: () => ((cur = id), drawFlip(), drawList()) }, h('span', null, label), n > 0 && h('i', null, String(n)));
     const unread = (id) => msgs.filter((m) => !m.seen && (id === 'all' || m.acct === id)).length;
     flip.replaceChildren(
-      accts.length > 1 && tab('all', 'All accounts', unread('all')),
+      ...(accts.length > 1 ? [tab('all', 'All accounts', unread('all'))] : []),
       ...accts.map((a) => {
         const b = tab(a.id, show(a), unread(a.id));
         b.title = a.email;
