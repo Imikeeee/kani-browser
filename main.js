@@ -2924,7 +2924,15 @@ function shotRun() {
       if (arg('back')) setTimeout(() => back(activeWc()), +arg('back'));
     }
     // --do=applink: the page sends itself to an app's link, as claude.ai does to finish the Claude app's sign-in; Kani must ask
-    else if (act === 'applink') setTimeout(() => activeWc().executeJavaScript("location.href = 'kanitestapp://signed-in?x=1'", true), 5000);
+    else if (act === 'applink') {
+      setTimeout(() => activeWc().executeJavaScript(`location.href = '${arg('link') || 'kanitestapp://signed-in?x=1'}'`, true), 5000);
+      setTimeout(async () => {
+        if (!lastAsk || lastAsk.isDestroyed()) return console.log('applink: no box');
+        fs.writeFileSync(SHOT.replace(/\.png$/, '-ask.png'), (await lastAsk.webContents.capturePage()).toPNG());
+        await lastAsk.webContents.executeJavaScript("document.querySelector('.no').click()");
+        console.log('applink: box shown, cancelled');
+      }, 8000);
+    }
     // --do=opener: the first page opens example.com in a new tab by script; prints whether that tab can still reach the page that opened it.
     else if (act === 'opener') {
       setTimeout(() => activeWc().executeJavaScript("window.__w = window.open('https://example.com/', '_blank'); 'opened'", true), 5000);
@@ -3242,7 +3250,6 @@ app.whenReady().then(async () => {
     const url = (details && details.requestingUrl) || wc.getURL();
     const host = hostOf(url);
     if (!scheme || NEVER.test(scheme) || isWeb(ext) || !host) return cb(false);
-    if (SHOT) return (console.log('OPENAPP asked', scheme, 'from', host), cb(false));
     const perms = settings.perms || (settings.perms = {});
     const k = 'open:' + scheme.toLowerCase();
     const mine = perms[host] || {};
@@ -3250,13 +3257,29 @@ app.whenReady().then(async () => {
     const key = host + '|' + k;
     if (!pending.has(key)) {
       sfx('ask');
-      const name = scheme.charAt(0).toUpperCase() + scheme.slice(1).toLowerCase();
-      pending.set(key, dialog
-        .showMessageBox(win, { type: 'question', message: `Open the ${name} app?`, detail: `${host} wants to hand a link to an app on this PC.`, buttons: ['Open', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true, checkboxLabel: `Always let ${host} open ${name} links`, checkboxChecked: false })
-        .then(({ response, checkboxChecked }) => {
+      const fallback = scheme.charAt(0).toUpperCase() + scheme.slice(1).toLowerCase();
+      // the app Windows has for this link, with its own name and icon
+      const info = app.getApplicationInfoForProtocol(ext).catch(() => null);
+      pending.set(key, info
+        .then(async (i) => {
+          if (i && /OpenWith\.exe$/i.test(i.path || '')) i = null; // nothing set up for it: Windows' own "Pick an app"
+          const name = (i && i.name && i.name.replace(/\.exe$/i, '')) || fallback;
+          let icon = i && i.icon && !i.icon.isEmpty() ? i.icon.toDataURL() : '';
+          // a Store app gives Windows no icon to hand over; the site's own icon stands in (claude.ai's is Claude's)
+          const tab = [...tabs.values()].find((t) => t.view.webContents === wc);
+          if (!icon && tab && /^https:/.test(tab.favicon || '')) {
+            try {
+              const res = await wc.session.fetch(tab.favicon);
+              const buf = Buffer.from(await res.arrayBuffer());
+              if (res.ok && buf.length < 400000) icon = 'data:' + (res.headers.get('content-type') || 'image/png').split(';')[0] + ';base64,' + buf.toString('base64');
+            } catch {}
+          }
+          return askBox({ title: true, icon, who: `Open ${name}?`, msg: `${host} wants to hand this link to ${name}.`, check: `Always allow on ${host}`, yes: 'Open ' + name });
+        })
+        .then((r) => {
           pending.delete(key);
-          const ok = response === 0;
-          if (checkboxChecked && ok) {
+          const ok = !!(r && r.ok);
+          if (ok && r.check) {
             perms[host] = { ...(perms[host] || {}), [k]: true };
             saveState();
           }

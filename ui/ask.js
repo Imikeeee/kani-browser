@@ -16,6 +16,11 @@ const inputs = (q.fields || []).map((f) => {
   return i;
 });
 $('.yes').textContent = q.yes || 'OK';
+$('.no').textContent = q.no || 'Cancel';
+// an app being opened shows its own icon; a box with a tick to remember the answer sends { ok, check }
+if (q.icon) ($('.icon').src = q.icon), ($('.icon').hidden = false);
+if (q.title) document.body.classList.add('titled');
+if (q.check) ($('.check').hidden = false), ($('.check span').textContent = q.check);
 let sent = false;
 const done = (v) => {
   if (sent) return;
@@ -24,6 +29,7 @@ const done = (v) => {
 };
 $('#f').addEventListener('submit', (e) => {
   e.preventDefault();
+  if (q.check) return done({ ok: true, check: $('.check input').checked });
   done(inputs.length > 1 ? inputs.map((i) => i.value) : inputs.length ? inputs[0].value : true);
 });
 $('.no').addEventListener('click', () => done(null));
