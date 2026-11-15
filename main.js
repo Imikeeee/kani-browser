@@ -381,8 +381,11 @@ function popupHandler(at, opts = {}) {
     // payment pop-ups talk back to the page that opened them) and loads itself, form posts and referrer included.
     if (!opts.plain) {
       const where = at();
+      // outlivesOpener: Electron otherwise destroys the new page when the one that opened it closes, so closing a
+      // tab took the tab it had just opened with it (Sean, Nov 15: one middle click, two tabs gone).
       return {
         action: 'allow',
+        outlivesOpener: true,
         createWindow: (o) => {
           const id = createTab(target, { at: where, adopt: o.webContents, activate: disposition !== 'background-tab' });
           return tabs.get(id).view.webContents;
@@ -2923,6 +2926,12 @@ function shotRun() {
       // then the page closes the tab it opened, as x.com does: the tab must go, and Kani must stay up
       setTimeout(() => tabs.get(order[0]).view.webContents.executeJavaScript('window.__w.close()'), 9500);
       setTimeout(() => console.log('OPENER after close, tabs', order.length), 10500);
+      // --do=opener --closer: the opener tab is closed instead; the tab it opened must stay
+      if (arg('closer')) {
+        setTimeout(() => activeWc().executeJavaScript("window.open('https://example.com/', '_blank'); 'opened'", true), 11000);
+        setTimeout(() => (console.log('CLOSER before', order.length), closeTab(order[0])), 14000);
+        setTimeout(() => console.log('CLOSER after closing the opener, tabs', order.length), 16000);
+      }
     }
     // --do=lookpair --pair=N: that look applied and the Look sheet open.
     else if (act === 'lookpair') {
