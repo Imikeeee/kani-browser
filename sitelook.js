@@ -61,6 +61,11 @@ function tint(pal) {
       o.own = ['background-color', 'background-image', 'color', 'border-color'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
       K.orig.set(el, o);
       K.done.add(el);
+    } else if (!(o.bg && o.bg[3] > 0.05) && !o.mask) {
+      // It had no ground of its own when first seen. Sites give parts one later by switching a class (YouTube's
+      // theatre mode and next video), which left them near-black on a tinted page; look again.
+      const now = parse(getComputedStyle(el).backgroundColor);
+      if (now && now[3] > 0.05) o.bg = now;
     }
     const P = K.pal;
     const s = el.style;
@@ -108,7 +113,10 @@ function tint(pal) {
   // New parts of the page (feeds, menus, comments) get painted as they arrive, a batch at a time.
   if (!K.obs) {
     K.obs = new MutationObserver((list) => {
-      for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1) K.queue.add(n);
+      for (const m of list) {
+        if (m.type === 'attributes') K.queue.add(m.target);
+        else for (const n of m.addedNodes) if (n.nodeType === 1) K.queue.add(n);
+      }
       if (K.busy) return;
       K.busy = true;
       requestAnimationFrame(() => {
@@ -118,7 +126,7 @@ function tint(pal) {
         for (const n of q) if (n.isConnected) sweep(n);
       });
     });
-    K.obs.observe(document.documentElement, { childList: true, subtree: true });
+    K.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected'] });
   }
   return true;
 }
