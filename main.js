@@ -2928,6 +2928,8 @@ function shotRun() {
       setTimeout(() => activeWc().executeJavaScript(`location.href = '${arg('link') || 'kanitestapp://signed-in?x=1'}'`, true), 5000);
       setTimeout(async () => {
         if (!lastAsk || lastAsk.isDestroyed()) return console.log('applink: no box');
+        await lastAsk.webContents.executeJavaScript("document.querySelector('.check input') && document.querySelector('.check input').click()");
+        await new Promise((r) => setTimeout(r, 300));
         fs.writeFileSync(SHOT.replace(/\.png$/, '-ask.png'), (await lastAsk.webContents.capturePage()).toPNG());
         await lastAsk.webContents.executeJavaScript("document.querySelector('.no').click()");
         console.log('applink: box shown, cancelled');

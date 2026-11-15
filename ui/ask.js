@@ -18,7 +18,7 @@ const inputs = (q.fields || []).map((f) => {
 $('.yes').textContent = q.yes || 'OK';
 $('.no').textContent = q.no || 'Cancel';
 // an app being opened shows its own icon; a box with a tick to remember the answer sends { ok, check }
-if (q.icon) ($('.icon').src = q.icon), ($('.icon').hidden = false);
+if (q.icon) ($('.icon').src = q.icon), ($('.icon').hidden = false), document.body.classList.add('iconed');
 if (q.title) document.body.classList.add('titled');
 if (q.check) ($('.check').hidden = false), ($('.check span').textContent = q.check);
 let sent = false;
