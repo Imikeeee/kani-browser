@@ -3079,7 +3079,7 @@ function handed(argv) {
     if (a.startsWith('--')) continue;
     if (isWeb(a)) return a;
     try {
-      if (/^[a-z]:[\\/]/i.test(a) && /\.(html?|xhtml|pdf|svg)$/i.test(a) && fs.statSync(a).isFile()) return pathToFileURL(a).href;
+      if (/^[a-z]:[\\/]/i.test(a) && /\.(html?|xhtml|pdf|svg|png|jpe?g|gif|webp|avif|bmp|ico|txt|md|json|mp4|webm|mp3|wav|ogg)$/i.test(a) && fs.statSync(a).isFile()) return pathToFileURL(a).href;
     } catch {}
   }
   return null;
@@ -3091,6 +3091,9 @@ app.on('second-instance', (_e, argv) => {
   if (!w) return;
   enter(w);
   if (win.isMinimized()) win.restore();
+  // handed a link or file by another app (T3's "Open in Kani"): come to the front, not just flash in the taskbar
+  app.focus({ steal: true });
+  win.moveTop();
   win.focus();
   // A web address or a local .html file handed to Kani.exe opens as a new tab.
   const url = handed(argv);
