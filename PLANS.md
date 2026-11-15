@@ -77,6 +77,7 @@ asks for something new. Order inside a section = build order.
 - [ ] Threads (replies grouped), read images on request (blocked by default, privacy), attachments open in a tab.
 - [ ] Unread count on the toolbar icon; a quiet Windows notification for new mail (optional).
 - [ ] Keyboard like Gmail: j/k move, e archive, r reply, c compose, / search.
+- [x] Snooze (B, a button, or the list menu): gone until later today, tomorrow 8, the weekend or next week, then back at the top marked Back. A Snoozed row lists what is waiting. Kept on this computer only.
 - [ ] Outlook and iCloud accounts.
 
 ## Tabs

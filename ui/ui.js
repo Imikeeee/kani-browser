@@ -2210,8 +2210,84 @@ function buildMail(root) {
   const USES = [['\\Inbox', 'Inbox'], ['\\Flagged', 'Starred'], ['\\Sent', 'Sent'], ['\\Drafts', 'Drafts'], ['\\All', 'All mail'], ['\\Archive', 'Archive'], ['\\Junk', 'Spam'], ['\\Trash', 'Trash']];
   const ofAcct = () => (found || msgs).filter((m) => cur === 'all' || m.acct === cur);
   // Gmail sorts its inbox into Primary, Promotions and so on; the list follows it when any of this mail is sorted.
+  // Snooze: a message leaves the inbox until a time you pick, then comes back at the top. Kept on this computer.
+  const SNZ = 'kani.snooze';
+  let snz = {};
+  try {
+    snz = JSON.parse(localStorage.getItem(SNZ) || '{}');
+  } catch {}
+  const snzKeep = () => {
+    try {
+      localStorage.setItem(SNZ, JSON.stringify(snz));
+    } catch {}
+  };
+  const skey = (m) => m.acct + '|' + m.box + '|' + m.uid;
+  const sleeping = (m) => (snz[skey(m)] || 0) > Date.now();
+  const woke = (m) => (snz[skey(m)] || Infinity) <= Date.now();
+  const snoozedView = () => !!place && !!place.snoozed;
   const sorted = () => !place && !found && !!cat && ofAcct().some((m) => m.cat);
-  const shownList = () => (sorted() ? ofAcct().filter((m) => (m.cat || 'primary') === cat) : ofAcct());
+  const shownList = () => {
+    if (snoozedView()) return ofAcct().filter(sleeping).sort((a, b) => snz[skey(a)] - snz[skey(b)]);
+    let L = sorted() ? ofAcct().filter((m) => woke(m) || (m.cat || 'primary') === cat) : ofAcct();
+    if (place || found) return L;
+    L = L.filter((m) => !sleeping(m));
+    const back = L.filter(woke).sort((a, b) => snz[skey(b)] - snz[skey(a)]);
+    return back.length ? [...back, ...L.filter((m) => !woke(m))] : L;
+  };
+  const at8 = (d) => (d.setHours(8, 0, 0, 0), d);
+  const snoozeTimes = () => {
+    const now = new Date();
+    const out = [];
+    if (now.getHours() < 18) out.push(['Later today', new Date(Math.ceil((Date.now() + 3 * 36e5) / 36e5) * 36e5)]);
+    out.push(['Tomorrow', at8(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))]);
+    const day = now.getDay();
+    if (day >= 1 && day <= 4) out.push(['This weekend', at8(new Date(now.getFullYear(), now.getMonth(), now.getDate() + (6 - day)))]);
+    out.push(['Next week', at8(new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((8 - day) % 7 || 7)))]);
+    return out;
+  };
+  const untilText = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const snooze = (m, t) => {
+    const was = snz[skey(m)];
+    snz[skey(m)] = +t;
+    snzKeep();
+    if (open === m) {
+      open = null;
+      openDo = {};
+      pane.classList.remove('reading');
+      pane.replaceChildren(h('p', { class: 'none' }, 'Snoozed until ' + untilText(t) + '.'));
+    }
+    drawFlip();
+    drawList();
+    Sound.play('drop');
+    const undo = h('a', { onclick: () => {
+      if (was) snz[skey(m)] = was;
+      else delete snz[skey(m)];
+      snzKeep();
+      drawFlip();
+      drawList();
+      status.textContent = 'Back where it was.';
+    } }, 'Undo');
+    status.replaceChildren('Snoozed until ' + untilText(t) + '. ', undo);
+  };
+  const unsnooze = (m) => {
+    delete snz[skey(m)];
+    snzKeep();
+  };
+  const snoozeMenu = (m) => (sleeping(m)
+    ? [['Back in the inbox now', () => snooze(m, Date.now())], ...snoozeTimes().map(([n, t]) => [n + ', ' + untilText(t), () => snooze(m, t)])]
+    : snoozeTimes().map(([n, t]) => [n + ', ' + untilText(t), () => snooze(m, t)]));
+  // a message that wakes while Mail is open moves to the top then; old entries are let go
+  setInterval(() => {
+    const now = Date.now();
+    let changed = false;
+    for (const k in snz) {
+      if (snz[k] <= now && snz[k] > now - 61000) changed = true;
+      if (snz[k] < now - 3 * 864e5) (delete snz[k], (changed = true));
+    }
+    if (!changed) return;
+    snzKeep();
+    if (root.isConnected) (drawFlip(), drawList());
+  }, 60000);
   const cats = h('div', { class: 'mcats' });
   const go = (p) => {
     place = p;
@@ -2226,7 +2302,8 @@ function buildMail(root) {
   // The side column's lower part: the inbox and, on Gmail, the tabs it is sorted into; the other folders; labels.
   const drawCats = () => {
     const mine = cur === 'all' ? accts : accts.filter((a) => a.id === cur);
-    const all = ofAcct();
+    const all = ofAcct().filter((m) => !sleeping(m));
+    const napping = (place || found) && !snoozedView() ? 0 : ofAcct().filter(sleeping).length;
     const gm = mine.some((a) => a.kind === 'gmail');
     if (!gm) cat = '';
     const inbox = !place && !found;
@@ -2243,6 +2320,7 @@ function buildMail(root) {
     cats.replaceChildren(
       row('Inbox', inbox && !cat, toInbox(''), unread('')),
       ...(gm ? Object.keys(CAT).map((k) => row(CAT[k], inbox && cat === k, toInbox(k), unread(k), 'in')) : []),
+      ...(napping > 0 || snoozedView() ? [row('Snoozed', snoozedView(), () => go({ name: 'Snoozed', snoozed: true }), napping)] : []),
       ...USES.slice(1).filter(([u]) => has(u)).map(([u, n]) => row(n, !found && !!place && place.use === u, () => go({ name: n, use: u }))),
       ...labelled.flatMap(([a, list]) => [
         h('h3', null, (labelled.length > 1 || (cur === 'all' && accts.length > 1) ? show(a) + ' ' : '') + (a.kind === 'gmail' ? 'labels' : 'folders')),
@@ -2307,7 +2385,9 @@ function buildMail(root) {
         const row = h(
           'div',
           { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), style: accts.find((a) => a.id === m.acct)?.color ? `--acct:${accts.find((a) => a.id === m.acct).color}` : null, onclick: () => read(m) },
-          h('div', { class: 'top' }, h('b', null, m.from), m.star && starIcon(), m.clip && clipIcon(), h('time', { title: new Date(m.date).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, when(m.date))),
+          h('div', { class: 'top' }, h('b', null, m.from), m.star && starIcon(), m.clip && clipIcon(), snz[skey(m)] && !place && !found
+            ? h('time', { title: 'Snoozed until ' + new Date(snz[skey(m)]).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, (woke(m) ? 'Back ' : '') + when(snz[skey(m)]))
+            : snoozedView() ? h('time', { title: 'Comes back then' }, untilText(snz[skey(m)])) : h('time', { title: new Date(m.date).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, when(m.date))),
           // who it came to (always when it is one of your other addresses, the account when All mixes several), then its labels
           h('div', { class: 'sub' }, h('span', null, m.subject), tags(m) && h('i', { title: tags(m) }, tags(m))),
           m.preview && h('div', { class: 'pre' }, m.preview),
@@ -2323,6 +2403,7 @@ function buildMail(root) {
           [m.star ? 'Take the star off' : 'Star', () => flag(m, 'star', !m.star)],
           '-',
           ['Archive', () => move(m, 'archive')],
+          ['Snooze', snoozeMenu(m)],
           ['Delete', () => move(m, 'trash')],
           ...placesFor(m),
           '-',
@@ -2346,7 +2427,7 @@ function buildMail(root) {
     }
     status.textContent = 'Checking mail.';
     const at = place;
-    const ask = place ? { use: place.use, acct: place.acct, path: place.path } : {};
+    const ask = place && !place.snoozed ? { use: place.use, acct: place.acct, path: place.path } : {};
     // what was here last time shows at once; the fresh answer replaces it
     if (!msgs.length) {
       const was = await mail({ do: 'inbox', cached: true, ...ask });
@@ -2387,6 +2468,7 @@ function buildMail(root) {
     drawList();
     Sound.play('drop');
     const r = (await mail({ do: 'move', acct: m.acct, uid: m.uid, box: m.box, where, to })) || { error: 'Could not move it.' };
+    if (!r.error) unsnooze(m);
     if (r.error) {
       all.splice(Math.min(at, all.length), 0, m);
       drawFlip();
@@ -2492,6 +2574,7 @@ function buildMail(root) {
       h('p', { class: 'meta' }, `${m.from}, ${new Date(m.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.`),
       h('div', { class: 'acts' },
         h('button', { class: 'opt', title: 'Archive: out of the inbox, kept (E)', onclick: () => move(m, 'archive') }, 'Archive'),
+        h('button', { class: 'opt', title: 'Snooze: gone until the time you pick, then back at the top (B)', onclick: () => menu(snoozeMenu(m)) }, 'Snooze'),
         h('button', { class: 'opt', title: 'Delete (Delete)', onclick: () => move(m, 'trash') }, 'Delete'),
         h('button', { class: 'opt', title: 'Mark as unread (U)', onclick: () => flag(m, 'seen', false) }, 'Unread'),
       ),
@@ -2516,6 +2599,7 @@ function buildMail(root) {
       r.others.length > 0 && h('button', { class: 'opt', title: 'Reply to everyone on it (A)', onclick: openDo.a }, 'Reply all'),
       h('button', { class: 'opt', title: 'Forward, with its files (F)', onclick: openDo.f }, 'Forward'),
       h('button', { class: 'opt', title: 'Archive: out of the inbox, kept (E)', onclick: () => move(m, 'archive') }, 'Archive'),
+        h('button', { class: 'opt', title: 'Snooze: gone until the time you pick, then back at the top (B)', onclick: () => menu(snoozeMenu(m)) }, 'Snooze'),
       h('button', { class: 'opt', title: 'Delete (Delete)', onclick: () => move(m, 'trash') }, 'Delete'),
       h('button', { class: 'opt', title: 'Move it to a folder, or put a label on it', onclick: () => menu(placesFor(m)) }, placesFor(m)[1] ? 'Move or label' : 'Move'),
       h('button', { class: 'opt', title: 'Star it, or take the star off (S)', onclick: (e) => (flag(m, 'star', !m.star), (e.currentTarget.textContent = m.star ? 'Starred' : 'Star')) }, m.star ? 'Starred' : 'Star'),
@@ -2576,6 +2660,7 @@ function buildMail(root) {
       const n = L[at < 0 ? 0 : at + (k === 'j' ? 1 : -1)];
       if (n) read(n);
     } else if (k === 'e' && open) move(open, 'archive');
+    else if (k === 'b' && open) menu(snoozeMenu(open));
     else if ((k === '#' || k === 'Delete') && open) move(open, 'trash');
     else if (k === 'u' && open) flag(open, 'seen', false);
     else if (k === 's' && open) flag(open, 'star', !open.star);
