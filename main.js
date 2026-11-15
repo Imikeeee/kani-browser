@@ -278,7 +278,11 @@ const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100
 // Local files (your own index.html and the like) open when you ask for them, and their links may go to other
 // local files. A web page can never send you to one.
 const isFile = (u) => /^file:\/\//i.test(String(u || ''));
-const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u);
+// Links for an app on this PC (claude://, zoommtg://) go on to Chromium, which asks Kani (the openExternal
+// permission) before Windows opens them. Schemes Windows has been attacked through never do.
+const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail)$/i;
+const appLink = (u) => { const m = /^([a-z][a-z0-9+.-]*):/i.exec(String(u || '')); return !!m && !isWeb(u) && !NEVER.test(m[1]); };
+const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u) || appLink(u);
 // Signing in. Pages on these hosts, or with a sign-in path, are never blocked: blockers break logins
 // (X said "Something went wrong" with two of its own requests stopped). Requests to the anti-bot and
 // captcha services sign-in pages lean on are never blocked on any page.
@@ -2919,6 +2923,8 @@ function shotRun() {
       setTimeout(() => activeWc().executeJavaScript("[...document.querySelectorAll('#mw-content-text a')].filter((x) => x.href.includes('/wiki/') && !x.href.split('/wiki/')[1].includes(':'))[12].click()"), 5000);
       if (arg('back')) setTimeout(() => back(activeWc()), +arg('back'));
     }
+    // --do=applink: the page sends itself to an app's link, as claude.ai does to finish the Claude app's sign-in; Kani must ask
+    else if (act === 'applink') setTimeout(() => activeWc().executeJavaScript("location.href = 'kanitestapp://signed-in?x=1'", true), 5000);
     // --do=opener: the first page opens example.com in a new tab by script; prints whether that tab can still reach the page that opened it.
     else if (act === 'opener') {
       setTimeout(() => activeWc().executeJavaScript("window.__w = window.open('https://example.com/', '_blank'); 'opened'", true), 5000);
@@ -3228,9 +3234,41 @@ app.whenReady().then(async () => {
       ? ((details && details.mediaTypes) || []).map((m) => (m === 'video' ? 'camera' : 'microphone'))
       : ASKS[permission] ? [permission] : [];
   const pending = new Map(); // one box per site and ask, however many times the page asks
+  // A page handing a link to an app on this PC (claude:// to finish the Claude app's sign-in, zoommtg://, slack://):
+  // asked once per site and app, as Chrome does. Schemes Windows has been attacked through stay closed.
+  function openApp_(wc, details, cb) {
+    const ext = String((details && details.externalURL) || '');
+    const scheme = (/^([a-z][a-z0-9+.-]*):/i.exec(ext) || [])[1] || '';
+    const url = (details && details.requestingUrl) || wc.getURL();
+    const host = hostOf(url);
+    if (!scheme || NEVER.test(scheme) || isWeb(ext) || !host) return cb(false);
+    if (SHOT) return (console.log('OPENAPP asked', scheme, 'from', host), cb(false));
+    const perms = settings.perms || (settings.perms = {});
+    const k = 'open:' + scheme.toLowerCase();
+    const mine = perms[host] || {};
+    if (mine[k] === true || mine[k] === false) return cb(mine[k]);
+    const key = host + '|' + k;
+    if (!pending.has(key)) {
+      sfx('ask');
+      const name = scheme.charAt(0).toUpperCase() + scheme.slice(1).toLowerCase();
+      pending.set(key, dialog
+        .showMessageBox(win, { type: 'question', message: `Open the ${name} app?`, detail: `${host} wants to hand a link to an app on this PC.`, buttons: ['Open', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true, checkboxLabel: `Always let ${host} open ${name} links`, checkboxChecked: false })
+        .then(({ response, checkboxChecked }) => {
+          pending.delete(key);
+          const ok = response === 0;
+          if (checkboxChecked && ok) {
+            perms[host] = { ...(perms[host] || {}), [k]: true };
+            saveState();
+          }
+          return ok;
+        }));
+    }
+    pending.get(key).then(cb);
+  }
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
     const asker = [...tabs.values()].find((t) => t.view.webContents === wc);
     if (asker) enter(asker.w);
+    if (permission === 'openExternal') return openApp_(wc, details, cb);
     if (allowed.has(permission) || trusted(details && details.requestingUrl)) return cb(true);
     const url = (details && details.requestingUrl) || wc.getURL();
     const host = hostOf(url);
