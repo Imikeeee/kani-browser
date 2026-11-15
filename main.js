@@ -38,7 +38,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, siteLook: null, sleepMin: 30, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
+const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1418,15 +1418,51 @@ let bgRun = 0;
 let mru = [];
 function activate_(id) {
   if (!tabs.has(id)) return;
+  const was = activeId;
   activeId = id;
   bgRun = 0;
   mru = [id, ...mru.filter((x) => x !== id && tabs.has(x))];
   layoutViews();
   const t = tabs.get(id);
   pass.selectTab(t.view.webContents);
+  // a video playing in the tab you leave follows you in a small window; it goes back when you return
+  if (was && was !== id && settings.autoPip !== false && !shownIds().includes(was)) pipAway(tabs.get(was));
+  if (t.pipAuto) pipBack(t);
   if (t.app) win.webContents.focus();
   else if (!cover) t.view.webContents.focus();
   push();
+}
+
+// Picture in picture: Chromium's own floating video window. A tab's video goes into it by Alt+P, right-click on a
+// video, or on its own when you leave a tab where one is playing (and comes back when you return).
+const PIP_TOGGLE = `(async () => {
+  if (document.pictureInPictureElement) return (await document.exitPictureInPicture(), 'out');
+  const v = [...document.querySelectorAll('video')].filter((v) => v.readyState > 0 && !v.disablePictureInPicture)
+    .sort((a, b) => (b.paused ? 0 : 1) - (a.paused ? 0 : 1) || b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (!v) return 'none';
+  await v.requestPictureInPicture();
+  return 'in';
+})()`;
+const PIP_AWAY = `(async () => {
+  if (document.pictureInPictureElement) return '';
+  const v = [...document.querySelectorAll('video')].find((v) => !v.paused && !v.ended && !v.muted && v.clientWidth >= 200 && !v.disablePictureInPicture);
+  if (!v) return '';
+  try { await v.requestPictureInPicture(); return 'in'; } catch { return ''; }
+})()`;
+function pipToggle(t) {
+  if (!live(t)) return;
+  t.view.webContents.executeJavaScript(PIP_TOGGLE, true).then((r) => {
+    t.pipAuto = false;
+    if (r === 'none') cmd('say', 'No video on this page');
+  }).catch(() => cmd('say', 'This video cannot float'));
+}
+function pipAway(t) {
+  if (!live(t) || !t.audible) return;
+  t.view.webContents.executeJavaScript(PIP_AWAY, true).then((r) => r === 'in' && (t.pipAuto = true)).catch(() => {});
+}
+function pipBack(t) {
+  t.pipAuto = false;
+  if (live(t)) t.view.webContents.executeJavaScript('document.pictureInPictureElement && document.exitPictureInPicture()', true).catch(() => {});
 }
 
 // Whether a tab still has its page. Asking a destroyed view for its page throws, so that counts as no.
@@ -1767,6 +1803,7 @@ function onKey(e, input, tab) {
   else if (c && k === 'n') newWindow(s);
   else if (c && s && k === 'm') activeId && phoneView(activeId);
   else if (c && !s && k === 'w') activeId && closeTab(activeId);
+  else if (input.alt && !c && !s && k === 'p') activeId && pipToggle(tabs.get(activeId));
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
   else if (c && (k === ' ' || (!s && k === 'g'))) cmd('overview');
   else if (c && !s && k === 'b') cmd('marks');
@@ -2060,6 +2097,7 @@ function pageMenu(id, p) {
     for (const fix of (p.dictionarySuggestions || []).slice(0, 5)) items.push({ label: fix, click: () => wc.replaceMisspelling(fix) });
     items.push({ label: 'Add “' + p.misspelledWord.slice(0, 30) + '” to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
   }
+  if (p.mediaType === 'video') items.push({ label: 'Picture in picture', hint: 'Alt+P', click: () => pipToggle(t) }, { type: 'separator' });
   if (p.linkURL && isWeb(p.linkURL)) {
     items.push(
       { label: 'Open link in new tab', click: () => createTab(p.linkURL, { activate: false, at: order.indexOf(id) + 1 }) },
@@ -2975,6 +3013,20 @@ function shotRun() {
     else if (act === 'grow') {
       setTimeout(() => activeWc().executeJavaScript("[...document.querySelectorAll('#mw-content-text a')].filter((x) => x.href.includes('/wiki/') && !x.href.split('/wiki/')[1].includes(':'))[12].click()"), 5000);
       if (arg('back')) setTimeout(() => back(activeWc()), +arg('back'));
+    }
+    // --do=pip: the page's video goes into picture in picture; prints whether it worked
+    else if (act === 'pip') {
+      setTimeout(async () => console.log('PIP', await activeWc().executeJavaScript(`(async () => { const v = document.querySelector('video'); if (!v) return 'no video'; try { v.muted = true; await v.play().catch(() => 0); await v.requestPictureInPicture(); return 'in pip: ' + !!document.pictureInPictureElement; } catch (e) { return 'error ' + e.message; } })()`, true)), 6000);
+    }
+    // --do=autopip: the page's video plays, then another tab is opened: the video must float, and go back on return
+    else if (act === 'autopip') {
+      const first = () => tabs.get(order[0]);
+      setTimeout(() => first().view.webContents.executeJavaScript(`document.querySelector('video').play().then(() => 'playing', (e) => e.message)`, true).then((r) => console.log('AUTOPIP play', r)), 5000);
+      setTimeout(() => console.log('AUTOPIP audible', first().audible), 7000);
+      setTimeout(() => createTab('https://example.com/'), 7200);
+      setTimeout(async () => console.log('AUTOPIP after leaving, floating:', await first().view.webContents.executeJavaScript('!!document.pictureInPictureElement')), 9000);
+      setTimeout(() => activate_(order[0]), 9500);
+      setTimeout(async () => console.log('AUTOPIP after return, floating:', await first().view.webContents.executeJavaScript('!!document.pictureInPictureElement')), 11000);
     }
     // --do=translate: the first page is translated after 6 s; prints what the toolbar is told
     else if (act === 'translate') {

@@ -114,7 +114,7 @@ asks for something new. Order inside a section = build order.
 - [ ] Still missing next to Vivaldi: no PaymentRequest (Google Pay, Apple Pay buttons); passkeys untested; private-window pop-ups share the normal session.
 
 - [ ] Spotify, Netflix (DRM): needs castlabs Electron (Widevine). Swap the Electron build, test sign-in.
-- [ ] Picture in picture for any video, as a floating tile.
+- [x] Picture in picture: Alt+P, right-click a video, and on its own when you leave a tab playing video (back on return). Look > Video when you switch tabs.
 - [ ] Ad blocking on YouTube checked again on the real screen after the scriptlet change.
 
 ## Waiting on Sean
