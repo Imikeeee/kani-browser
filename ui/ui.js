@@ -43,6 +43,7 @@ const ICONS = {
   paint: '<path d="M8 2.2a5.8 5.8 0 1 0 0 11.6c.9 0 1.3-.6 1-1.4-.3-.8.2-1.6 1.1-1.6h1.3a2.4 2.4 0 0 0 2.4-2.4C13.8 4.9 11.2 2.2 8 2.2z"/><circle class="fill" cx="5.3" cy="7" r=".9"/><circle class="fill" cx="8" cy="5.2" r=".9"/><circle class="fill" cx="10.7" cy="7" r=".9"/>',
   shield: '<path d="M8 1.8 2.8 3.8v4c0 3 2.2 5.2 5.2 6.4 3-1.2 5.2-3.4 5.2-6.4v-4z"/>',
   pass: '<circle cx="5" cy="8" r="2.5"/><path d="M7.5 8H14M12 8v2.5"/>',
+  translate: '<path d="M1.8 3.6h6.4M5 2v1.6M3.4 3.6c.6 2.1 2.1 3.7 4.2 4.6M6.6 3.6C6 5.8 4.4 7.6 2 8.7"/><path d="m8.6 14 2.9-7.2 2.9 7.2M9.7 11.4h3.6"/>',
   look: '<circle cx="8" cy="8" r="5.5"/><path class="fill" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
   clip: '<path d="M13 7.5 8 12.5a3 3 0 0 1-4.3-4.3l5.6-5.6a2 2 0 0 1 2.9 2.9L6.8 10.9a1 1 0 0 1-1.5-1.5l4.7-4.7"/>',
   emoji: '<circle cx="8" cy="8" r="5.5"/><path d="M5.7 9.3a2.7 2.7 0 0 0 4.6 0M6.2 6.5v.4M9.8 6.5v.4"/>',
@@ -765,6 +766,11 @@ function renderTabs(anim) {
   $('#fwd').disabled = !a || !a.canFwd;
   $('#reload').disabled = !a;
   $('#b-pass').hidden = S.pass.state !== 'ready';
+  // Translate shows on a page in another language, and stays lit on a translated one (click for the original)
+  const tb = $('#b-tr');
+  tb.hidden = !a || (!a.lang && !a.translated);
+  tb.classList.toggle('live', !!(a && a.translated));
+  tb.title = a && a.translated ? (a.translated === 'working' ? 'Translating' : 'Translated' + (a.lang ? ' from ' + a.lang : '') + ': click for the original') : 'This page is in ' + ((a && a.lang) || 'another language') + ': translate it to English';
   $('#b-over').classList.toggle('live', ui === 'over');
   $('#b-marks').classList.toggle('live', ui === 'marks' || isDocked('marks'));
   $('#b-look').classList.toggle('live', ui === 'look' || isDocked('look'));
@@ -4293,6 +4299,7 @@ $('#b-about').onclick = () => openSheet('about');
 $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
+$('#b-tr').onclick = () => S.activeId && api.send('tab:translate', S.activeId);
 // Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
 for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-mail', 'mail'], ['#b-claude', 'claude']]) {
   onMenu($(sel), () => {

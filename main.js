@@ -1170,6 +1170,9 @@ function snapshot() {
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
         asleep: !!t.asleep,
+        // a page in another language offers Translate; a translated one says so and offers the original
+        lang: t.lang && t.lang !== 'en' ? Tr.nameOf(t.lang) || t.lang : '',
+        translated: t.tr ? t.tr.state : '',
         group: t.group,
         phone: t.phone ? `${t.phone}, ${phoneOf(t.phone).w} × ${phoneOf(t.phone).h}` : '',
         audible: !!t.audible,
@@ -1283,6 +1286,8 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (wc.getZoomLevel() !== z) wc.setZoomLevel(z);
     if (t.phone) emulate(wc);
     shield.reset(wc.id);
+    trStop(t);
+    t.lang = '';
     t.favicon = '';
     t.theme = t.iconTint = t.tintOf = '';
     sync();
@@ -1339,6 +1344,8 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     push();
     setTimeout(() => (enter(t.w), capture(id)), 600);
     setTimeout(() => keepWords(t), 1800);
+    // what language the page is in, so one in another language can offer Translate
+    if (isWeb(t.url) && !t.tr) Tr.pageLang(wc).then((l) => { if (l !== t.lang) (t.lang = l, push()); });
   });
   // A page with something typed in it asks to be kept: going to sleep backs off and the page stays as it was.
   wc.on('will-prevent-unload', () => {
@@ -1430,6 +1437,50 @@ const live = (t) => {
     return false;
   }
 };
+// Translate: the page's words swapped for English where they stand; words the page adds later (as you scroll) are
+// translated as they come, every two seconds, until Show original or the page changes.
+const Tr = require('./translate');
+function trStop(t) {
+  if (!t.tr) return;
+  clearInterval(t.tr.timer);
+  t.tr = null;
+}
+async function translateTab(id) {
+  const t = tabs.get(id);
+  if (!t || !live(t)) return;
+  const wc = t.view.webContents;
+  if (t.tr) {
+    trStop(t);
+    await Tr.original(wc);
+    return push();
+  }
+  const tr = (t.tr = { state: 'working', to: 'en', busy: true });
+  push();
+  try {
+    const r = await Tr.more(wc, tr.to);
+    if (t.tr !== tr) return;
+    if (r.lang && !t.lang) t.lang = r.lang;
+    tr.state = 'done';
+  } catch (e) {
+    if (t.tr !== tr) return;
+    trStop(t);
+    troubleNote('translate: ' + e.message);
+    if (SHOT) console.log('TR failed', e.message);
+    cmd('say', 'Could not translate this page');
+    return push();
+  }
+  tr.busy = false;
+  push();
+  tr.timer = setInterval(async () => {
+    if (t.tr !== tr || tr.busy || !live(t)) return;
+    tr.busy = true;
+    try {
+      await Tr.more(wc, tr.to);
+    } catch {}
+    tr.busy = false;
+  }, 2000);
+}
+
 function closeTab(id) {
   const t = tabs.get(id);
   if (!t) return;
@@ -2043,6 +2094,7 @@ function pageMenu(id, p) {
     { type: 'separator' },
     ...markItems(t),
     { type: 'separator' },
+    { label: t.tr ? 'Show original' : 'Translate to English', enabled: isWeb(t.url), click: () => translateTab(id) },
     { label: 'View as a phone', submenu: phoneItems(id) },
     { label: 'Print', hint: 'Ctrl+P', click: () => wc.print({ printBackground: true }) },
     { label: 'Save page', hint: 'Ctrl+S', click: () => savePage() },
@@ -2353,6 +2405,7 @@ function setupIpc() {
   on('tab:activate', (id) => activate_(id));
   on('tab:menu', (id) => tabMenu(id));
   on('tab:mute', (id) => muteTab(id));
+  on('tab:translate', (id) => translateTab(id));
   on('tab:tile', (id) => tile(id));
   on('tab:untile', (id) => untile(id));
   // A layout picked in the grid and the cards clicked into it, in order. One card: that page on its own.
@@ -2922,6 +2975,12 @@ function shotRun() {
     else if (act === 'grow') {
       setTimeout(() => activeWc().executeJavaScript("[...document.querySelectorAll('#mw-content-text a')].filter((x) => x.href.includes('/wiki/') && !x.href.split('/wiki/')[1].includes(':'))[12].click()"), 5000);
       if (arg('back')) setTimeout(() => back(activeWc()), +arg('back'));
+    }
+    // --do=translate: the first page is translated after 6 s; prints what the toolbar is told
+    else if (act === 'translate') {
+      setTimeout(() => console.log('TR lang before', tabs.get(order[0]).lang), 5500);
+      setTimeout(() => translateTab(order[0]), 6000);
+      setTimeout(() => { const t = tabs.get(order[0]); console.log('TR after', t.tr && t.tr.state, 'lang', t.lang); }, 11000);
     }
     // --do=applink: the page sends itself to an app's link, as claude.ai does to finish the Claude app's sign-in; Kani must ask
     else if (act === 'applink') {
