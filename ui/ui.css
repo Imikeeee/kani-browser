@@ -316,7 +316,7 @@ button.feat:hover { background: var(--a2); }
 .mrow.starred .star { color: var(--c); }
 .mrow .acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; padding: 2px; border-radius: 8px; background: var(--a2); }
 .mrow:hover .acts { display: flex; }
-.mrow:hover > .top time { visibility: hidden; }
+.mrow:hover > .top time, .mrow:hover > .sub i { visibility: hidden; }
 .mrow .acts button { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--b2); cursor: pointer; }
 .mrow .acts button:hover { background: var(--a3); color: var(--b); }
 .mrow .acts svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }

@@ -3071,6 +3071,8 @@ function shotRun() {
     // --do=tip: rests the pointer on the grid button, so its hint is pictured
     if (act === 'tip') setTimeout(() => win.webContents.executeJavaScript("document.querySelector('#b-over').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))"), 4000);
     if (act === 'mailtest') {
+      // --pair=N: in that look (6 is a light one, Bone and cobalt)
+      if (arg('pair')) settings.pair = +arg('pair');
       setTimeout(() => cmd('mail'), 3500);
       setTimeout(() => win.webContents.executeJavaScript("document.querySelector('.mrow').click()"), 5500);
       if (arg('compose')) setTimeout(() => win.webContents.executeJavaScript("[...document.querySelectorAll('header .opt')].find((b) => b.textContent === 'Compose').click()"), 6500);
