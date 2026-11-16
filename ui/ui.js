@@ -61,6 +61,10 @@ const ICONS = {
   check: '<path d="m3.5 8.5 3 3 6-7"/>',
   search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3.5 3.5"/>',
   clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/>',
+  archive: '<rect x="2" y="3" width="12" height="3" rx="1"/><path d="M3 6v6.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 9h3"/>',
+  trash: '<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 8.6a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9l.7-8.6"/>',
+  envelope: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="m2.5 4.5 5.5 4 5.5-4"/>',
+  staro: '<path d="M8 1.6l1.9 4.1 4.5.5-3.3 3.1.9 4.4L8 11.5l-4 2.2.9-4.4-3.3-3.1 4.5-.5z"/>',
 };
 const ico = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -2388,9 +2392,19 @@ function buildMail(root) {
     const shown = shownList();
     list.replaceChildren(
       ...shown.map((m) => {
+        // what can be done to a message without opening it, shown over the time while the pointer is on the row
+        const act = (icon, title, fn) => h('button', { title, onclick: (e) => (e.stopPropagation(), fn()) }, ico(icon));
+        const acts = h('div', { class: 'acts' },
+          act('archive', 'Archive', () => move(m, 'archive')),
+          act('staro', m.star ? 'Take the star off' : 'Star', () => flag(m, 'star', !m.star)),
+          act('envelope', m.seen ? 'Mark as unread' : 'Mark as read', () => flag(m, 'seen', !m.seen)),
+          act('trash', 'Delete', () => move(m, 'trash')));
         const row = h(
           'div',
-          { class: 'mrow' + (m.seen ? '' : ' new') + (open === m ? ' sel' : ''), style: accts.find((a) => a.id === m.acct)?.color ? `--acct:${accts.find((a) => a.id === m.acct).color}` : null, onclick: () => read(m) },
+          { class: 'mrow' + (m.seen ? '' : ' new') + (m.star ? ' starred' : '') + (open === m ? ' sel' : ''), style: accts.find((a) => a.id === m.acct)?.color ? `--acct:${accts.find((a) => a.id === m.acct).color}` : null, onclick: () => read(m) },
+          // who it is from at a glance: their first letter on a colour of their own (the same one every time)
+          h('span', { class: 'av', style: `--t:${[...(m.from || '?')].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 360, 7)}` }, (m.from || '?').replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?'),
+          acts,
           h('div', { class: 'top' }, h('b', null, m.from), m.star && starIcon(), m.clip && clipIcon(), snz[skey(m)] && !place && !found
             ? h('time', { title: 'Snoozed until ' + new Date(snz[skey(m)]).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, (woke(m) ? 'Back ' : '') + when(snz[skey(m)]))
             : snoozedView() ? h('time', { title: 'Comes back then' }, untilText(snz[skey(m)])) : h('time', { title: new Date(m.date).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, when(m.date))),
