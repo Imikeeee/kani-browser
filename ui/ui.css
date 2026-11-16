@@ -821,7 +821,12 @@ body.glass .look .pin.stuck { background: color-mix(in oklch, var(--a) 72%, tran
 .claude .say .md h4 { font-size: 15px; font-weight: 700; margin-top: 14px; }
 .claude .say .md code { font: 12px/1.4 'Cascadia Mono', Consolas, monospace; padding: 1px 5px; border-radius: 4px; background: var(--a3); }
 .claude .say.claude .md code { background: var(--a2); }
-.claude .say .md pre { font: 12px/1.5 'Cascadia Mono', Consolas, monospace; padding: 10px 12px; border-radius: 8px; background: var(--a2); overflow-x: auto; white-space: pre; }
+.claude .say .md .code { position: relative; }
+body.codesel * { user-select: none; }
+body.codesel .claude .say .md pre { user-select: text; }
+.claude .say .md pre { font: 12px/1.5 'Cascadia Mono', Consolas, monospace; padding: 10px 12px 34px; border-radius: 8px; background: var(--a2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.claude .say .md .code .copy { position: absolute; right: 8px; bottom: 8px; font: 600 12px/1 'Segoe UI', sans-serif; padding: 6px 10px; border: 0; border-radius: 6px; background: var(--a3); color: inherit; cursor: pointer; }
+.claude .say .md .code .copy:hover { background: var(--b2); color: var(--a); }
 .claude .say .md a { color: var(--c); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .claude .say .md .ref { text-decoration: underline; text-decoration-color: var(--a3); text-underline-offset: 2px; }
 .claude .say .md .pic { color: var(--b2); font-size: 12px; }

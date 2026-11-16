@@ -3291,7 +3291,20 @@ function mdNodes(text) {
       list = null;
       const code = [];
       for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
-      out.push(h('pre', null, code.join('\n')));
+      const text = code.join('\n');
+      const copy = h('button', { class: 'copy', type: 'button' }, 'Copy');
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(text);
+        copy.textContent = 'Copied';
+        setTimeout(() => (copy.textContent = 'Copy'), 1400);
+      });
+      // A drag that starts in the box selects only the box, not the rest of the chat.
+      const pre = h('pre', null, text);
+      pre.addEventListener('pointerdown', () => {
+        document.body.classList.add('codesel');
+        window.addEventListener('pointerup', () => setTimeout(() => document.body.classList.remove('codesel')), { once: true });
+      });
+      out.push(h('div', { class: 'code' }, pre, copy));
       continue;
     }
     const item = line.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/);
