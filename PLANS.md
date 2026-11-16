@@ -113,7 +113,8 @@ asks for something new. Order inside a section = build order.
 - [x] Translate: a page in another language shows the Translate button (also right-click > Translate to English). Whole paragraphs go to Google with each link marked, so sentences read right and links keep their words; text the page adds later is translated as it comes; click again for the original.
 
 - [x] Shops work (11-13, PS store cart broke): store/cart/checkout pages and payment, queue and fraud-check services are never blocked; tabs a page opens by script keep window.opener (payment pop-ups); storage-access allowed for embedded checkouts; pop-up windows open at the size asked.
-- [ ] Still missing next to Vivaldi: no PaymentRequest (Google Pay, Apple Pay buttons); passkeys untested; private-window pop-ups share the normal session.
+- [x] Payment buttons (11-15): Electron had PaymentRequest with nothing behind it, so Google Pay said ready and did nothing on click. Kani hides it; Google Pay opens its own pay.google.com window (as in Firefox). Apple Pay is Safari-only.
+- [ ] Still missing next to Vivaldi: passkeys untested; private-window pop-ups share the normal session.
 
 - [ ] Spotify, Netflix (DRM): needs castlabs Electron (Widevine). Swap the Electron build, test sign-in.
 - [x] Picture in picture: Alt+P, right-click a video, and on its own when you leave a tab playing video (back on return). Look > Video when you switch tabs.

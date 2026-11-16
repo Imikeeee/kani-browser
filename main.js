@@ -3169,6 +3169,10 @@ function shotRun() {
       setTimeout(async () => { const png = await menu.shot(); if (png) fs.writeFileSync(SHOT.replace(/\.png$/, '-menu.png'), png); else console.log('FILL no menu'); menu.open('Visa'); }, 11500);
       setTimeout(async () => console.log('FILL filled', await frameVals()), 13500);
     }
+    // --do=probe: runs --js in the first page after --at ms (default 6000) and prints what it gives back
+    else if (act === 'probe') {
+      setTimeout(async () => console.log('PROBE', await tabs.get(order[0]).view.webContents.executeJavaScript(arg('js'), true).catch((e) => 'error ' + e), JSON.stringify(require('electron').webContents.getAllWebContents().map((w) => w.getURL().slice(0, 70)))), +arg('at') || 6000);
+    }
     // --do=translate: the first page is translated after 6 s; prints what the toolbar is told
     else if (act === 'translate') {
       setTimeout(() => console.log('TR lang before', tabs.get(order[0]).lang), 5500);

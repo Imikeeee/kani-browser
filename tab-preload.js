@@ -24,6 +24,11 @@ const quiet = `(() => {
   if (window.PublicKeyCredential && PublicKeyCredential.isConditionalMediationAvailable) PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);
 })();`;
 if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(quiet) });
+// Payment buttons: Electron has PaymentRequest but no payment service behind it, so Google Pay's button said ready
+// and then did nothing when clicked. Without it, Google Pay opens its own pay.google.com window (as in Firefox) and
+// shops fall back to their card form. Apple Pay only exists in Safari.
+const noPay = `for (const k of ['PaymentRequest', 'PaymentResponse', 'PaymentAddress', 'PaymentRequestUpdateEvent', 'PaymentMethodChangeEvent']) delete window[k];`;
+if (contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: new Function(noPay) });
 else webFrame.executeJavaScript(swap);
 
 // A page's "choose file" opens Atrium's picker (when Atrium is on this PC) instead of Windows' window. The files
