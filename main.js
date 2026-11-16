@@ -1131,6 +1131,81 @@ ipcMain.on('fill:offer', async (e, a) => {
   if (r) cmd('say', Fill.add(c) ? 'Address saved' : 'Could not save it: Windows encryption is off');
 });
 
+// Cards ask for Windows Hello (face, finger or PIN) before a number goes into a page, then not again for five
+// minutes. Windows' own box, through PowerShell, since Electron has no way to ask for it.
+let helloAt = 0;
+function hello(reason) {
+  if (SHOT || Date.now() - helloAt < 5 * 60e3) return Promise.resolve(true);
+  const ps = `
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null
+$m = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' } | Select-Object -First 1
+$a = $m.MakeGenericMethod([Windows.Security.Credentials.UI.UserConsentVerifierAvailability]).Invoke($null, @([Windows.Security.Credentials.UI.UserConsentVerifier]::CheckAvailabilityAsync()))
+$a.Wait()
+if ($a.Result -ne 'Available') { 'unavailable'; exit }
+$t = $m.MakeGenericMethod([Windows.Security.Credentials.UI.UserConsentVerificationResult]).Invoke($null, @([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync($env:KANI_REASON)))
+$t.Wait()
+$t.Result`;
+  return new Promise((resolve) => {
+    require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { env: { ...process.env, KANI_REASON: reason }, windowsHide: true, timeout: 120000 }, (err, out) => {
+      const r = String(out || '').trim();
+      // a PC without Hello set up has nothing to ask: its Windows sign-in already stands for you
+      const ok = !err && (r === 'Verified' || r === 'unavailable');
+      if (ok) helloAt = Date.now();
+      resolve(ok);
+    });
+  });
+}
+ipcMain.on('fill:cardfocus', (e, r) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (SHOT) console.log('FILL cardfocus', JSON.stringify(r));
+  if (!t || !r || t.cardNo === t.url || (here && here.private)) return;
+  const saved = Fill.cards();
+  if (!saved.length) return;
+  enter(t.w);
+  const cb = win.getContentBounds();
+  const vb = t.view.getBounds();
+  const at = r.top ? { x: Math.round(cb.x + vb.x + (+r.x || 0)), y: Math.round(cb.y + vb.y + (+r.y || 0) + 4) } : undefined;
+  const wc = e.sender;
+  const pick = async (c) => {
+    if (!(await hello('Kani: fill in your card'))) return cmd('say', 'Card not filled');
+    if (wc.isDestroyed()) return;
+    const card = Fill.usedCard(c.id);
+    for (const f of wc.mainFrame.framesInSubtree) {
+      try {
+        f.send('fill:card', card);
+      } catch {}
+    }
+  };
+  menu.popup(win, [
+    { label: 'Fill a card from Kani', head: true },
+    ...saved.slice(0, 8).map((c) => ({ label: Fill.cardLabel(c), click: () => pick(c) })),
+    { type: 'separator' },
+    { label: 'Forget a card', submenu: saved.map((c) => ({ label: Fill.cardLabel(c), click: () => (Fill.removeCard(c.id), cmd('say', 'Card forgotten')) })) },
+  ], { at, onClose: (picked) => picked || (t.cardNo = t.url) });
+});
+ipcMain.on('fill:cardoffer', async (e, c) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (!t || (here && here.private) || t.cardAsked === t.url || !Fill.cardIsNew(c)) return;
+  t.cardAsked = t.url;
+  enter(t.w);
+  // the expiry often sits in another frame of the page (the payment company's): read from each until found
+  if (!c.month || !c.year) {
+    for (const f of e.sender.mainFrame.framesInSubtree) {
+      const got = await f.executeJavaScript(`(() => { const v = (s) => { const e = document.querySelector(s); return (e && e.value) || ''; }; return { exp: v('[autocomplete=cc-exp], input[name*=exp i]'), month: v('[autocomplete=cc-exp-month]'), year: v('[autocomplete=cc-exp-year]') }; })()`).catch(() => null);
+      if (!got) continue;
+      const m = /(\d{1,2})\s*[/\-.]\s*(\d{2,4})/.exec(got.exp || '');
+      if (m) (c.month = m[1]), (c.year = m[2]);
+      else if (got.month && got.year) (c.month = got.month), (c.year = got.year);
+      if (c.month && c.year) break;
+    }
+  }
+  if (!Fill.cardIsNew(c)) return;
+  const k = Fill.cleanCard(c);
+  const r = await askBox({ title: true, who: 'Save this card?', msg: Fill.cardLabel(k) + '\nThe security code is never kept. Filling it in asks for Windows Hello.', yes: 'Save', no: 'Not now' });
+  if (r) cmd('say', Fill.addCard(k) ? 'Card saved' : 'Could not save it: Windows encryption is off');
+});
+
 ipcMain.on('page:zoom', (e, dir) => {
   const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
   if (!t) return;
@@ -1293,7 +1368,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   const view = new WebContentsView({
     // adopt: the page Chromium already made for a tab a site opened; it loads itself.
     ...(adopt ? { webContents: adopt } : {}),
-    webPreferences: { ...(here.private ? { session: here.ses } : {}), preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
+    webPreferences: { ...(here.private ? { session: here.ses } : {}), preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   view.setBackgroundColor('#ffffff');
   const app = isApp(url);
@@ -3078,6 +3153,22 @@ function shotRun() {
       setTimeout(async () => { const png = await menu.shot(); if (png) fs.writeFileSync(SHOT.replace(/\.png$/, '-menu.png'), png); else console.log('FILL no menu'); menu.open('Sean'); }, 11500);
       setTimeout(async () => console.log('FILL filled', await wc0().executeJavaScript(`JSON.stringify([...document.querySelectorAll('input,select')].map((e) => e.value))`)), 13000);
     }
+    // --do=card: a card typed and sent is offered for saving (yes); on a fresh load the number field offers it and fills the frame too
+    else if (act === 'card') {
+      const wc0 = () => tabs.get(order[0]).view.webContents;
+      const frameVals = async () => JSON.stringify(await Promise.all(wc0().mainFrame.framesInSubtree.map((f) => f.executeJavaScript(`[...document.querySelectorAll('input')].map((e) => e.name + '=' + e.value).join(' ')`))));
+      setTimeout(() => wc0().executeJavaScript(`(() => { document.querySelector('[name=ccname]').value = 'Sean Kanishov'; document.querySelector('#num').value = '4242 4242 4242 4242'; document.querySelector('iframe').contentDocument.querySelector('[name=exp-date]').value = '08 / 29'; document.querySelector('button').click(); })()`, true), 4000);
+      setTimeout(async () => {
+        if (!lastAsk || lastAsk.isDestroyed()) return console.log('FILL no card box');
+        fs.writeFileSync(SHOT.replace(/\.png$/, '-save.png'), (await lastAsk.webContents.capturePage()).toPNG());
+        await lastAsk.webContents.executeJavaScript("document.querySelector('.yes').click()");
+        console.log('FILL cards', JSON.stringify(Fill.cards().map(Fill.cardLabel)));
+        wc0().reload();
+      }, 6500);
+      setTimeout(() => wc0().executeJavaScript(`(() => { const e = document.getElementById('num'); e.focus(); e.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); })()`, true), 10000);
+      setTimeout(async () => { const png = await menu.shot(); if (png) fs.writeFileSync(SHOT.replace(/\.png$/, '-menu.png'), png); else console.log('FILL no menu'); menu.open('Visa'); }, 11500);
+      setTimeout(async () => console.log('FILL filled', await frameVals()), 13500);
+    }
     // --do=translate: the first page is translated after 6 s; prints what the toolbar is told
     else if (act === 'translate') {
       setTimeout(() => console.log('TR lang before', tabs.get(order[0]).lang), 5500);
@@ -3315,7 +3406,7 @@ function openApp(argv) {
     icon: okIcon || path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
-    webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+    webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
   });
   w.setMenuBarVisibility(false);
   if (process.platform === 'win32') {

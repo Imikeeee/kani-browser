@@ -108,7 +108,8 @@ asks for something new. Order inside a section = build order.
 - [ ] Nothing fades in on scroll, nothing pulses, nothing loops.
 
 ## Media and the web
-- [x] Autofill, addresses: clicking into an empty address field offers saved ones (Kani menu, under the field) and fills the whole form; sending a form with an address asks to save it. Encrypted by Windows (fill.js). Cards next.
+- [x] Autofill, addresses: clicking into an empty address field offers saved ones (Kani menu, under the field) and fills the whole form; sending a form with an address asks to save it. Encrypted by Windows (fill.js).
+- [x] Autofill, cards: number, name, expiry (never the security code), filled into payment frames like Stripe too, after Windows Hello (once per 5 min). Sending a card asks to save it.
 - [x] Translate: a page in another language shows the Translate button (also right-click > Translate to English). Whole paragraphs go to Google with each link marked, so sentences read right and links keep their words; text the page adds later is translated as it comes; click again for the original.
 
 - [x] Shops work (11-13, PS store cart broke): store/cart/checkout pages and payment, queue and fraud-check services are never blocked; tabs a page opens by script keep window.opener (payment pop-ups); storage-access allowed for embedded checkouts; pop-up windows open at the size asked.

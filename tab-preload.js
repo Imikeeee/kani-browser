@@ -47,6 +47,7 @@ if (ipcRenderer.sendSync('page:hasAtrium')) {
 // Links grow into pages: Kani is told where a clicked link sits on screen (its box only, nothing of the page),
 // so the next page can grow out of it and Back can shrink into it again.
 window.addEventListener('click', (e) => {
+  if (window !== window.top) return; // a link in a frame inside the page: its place on screen isn't known here
   if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey) return;
   const a = e.target instanceof Element && e.target.closest('a[href]');
   if (!a || (a.target && a.target !== '_self') || /^(javascript:|#)/i.test(a.getAttribute('href') || '')) return;
@@ -109,7 +110,7 @@ function put(el, v) {
 let fillFrom = null;
 document.addEventListener('focusin', (e) => {
   const el = e.composedPath()[0];
-  const k = el instanceof Element && kindOf(el);
+  const k = window === window.top && el instanceof Element && kindOf(el);
   if (!k || (el.value && el instanceof HTMLInputElement)) return;
   if (fieldsIn(scopeOf(el)).length < 2 && k !== 'email' && k !== 'tel') return;
   fillFrom = el;
@@ -141,6 +142,78 @@ document.addEventListener('click', (e) => {
   const b = e.target instanceof Element && e.target.closest('button, input[type=submit]');
   if (!b || (b.type && b.type !== 'submit' && !/continue|next|save|place order|weiter|submit/i.test(b.textContent || ''))) return;
   offer(b.form || scopeOf(b));
+}, true);
+
+// Cards: the same, for card fields. Payment pages often put each card field in its own little page from the
+// payment company (Stripe and the like), so this runs in those too, and a picked card fills every one of them.
+const CARD_AUTO = { 'cc-number': 'num', 'cc-name': 'name', 'cc-exp': 'exp', 'cc-exp-month': 'month', 'cc-exp-year': 'year', 'cc-csc': 'csc' };
+const CARD_RE = [
+  ['csc', /cvc|cvv|csc|security.?code|card.?code|pr(ü|ue)fnummer/i],
+  ['num', /card.?num|cc.?num|cardnumber|credit.?card|kartennummer|num(e|é)ro.?(de.?)?carte/i],
+  ['name', /name.?on.?card|card.?holder|cc.?name|karteninhaber|titulaire/i],
+  ['month', /exp\w*.?month|cc.?month|exp.?mm\b|\bmonth\b/i],
+  ['year', /exp\w*.?year|cc.?year|exp.?yy|\byear\b/i],
+  ['exp', /expir|exp.?date|mm.?\/.?yy|valid.?thru|ablauf|g(ü|ue)ltig/i],
+];
+function cardKindOf(el) {
+  if (!fillable(el) || el.disabled) return '';
+  const ac = (el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/).pop() || '';
+  if (CARD_AUTO[ac]) return CARD_AUTO[ac];
+  if (ac === 'off' && !/card|cc|exp/i.test(el.name + el.id)) return '';
+  const label = ((el.labels && el.labels[0] && el.labels[0].textContent.replace(el.textContent, '')) || el.getAttribute('aria-label') || '');
+  const text = [el.name, el.id, el.placeholder, label].join(' ').slice(0, 200);
+  const hit = CARD_RE.find(([, re]) => re.test(text));
+  // month and year only count beside a card number, so a date of birth is left alone
+  if (hit && (hit[0] === 'month' || hit[0] === 'year') && !document.querySelector('[autocomplete=cc-number], input[name*=card i], input[id*=card i]')) return '';
+  return hit ? hit[0] : '';
+}
+const cardFields = () => [...document.querySelectorAll('input, select')].map((el) => [el, cardKindOf(el)]).filter(([, k]) => k);
+document.addEventListener('focusin', (e) => {
+  const el = e.composedPath()[0];
+  const k = el instanceof Element && cardKindOf(el);
+  if (!k || k === 'csc' || (el instanceof HTMLInputElement && el.value)) return;
+  const r = el.getBoundingClientRect();
+  const z = webFrame.getZoomFactor();
+  // inside a payment company's frame, where the field sits on screen isn't known here: the menu opens at the pointer
+  ipcRenderer.send('fill:cardfocus', { top: window === window.top, x: r.left * z, y: r.bottom * z });
+}, true);
+ipcRenderer.on('fill:card', (_e, c) => {
+  if (!c) return;
+  let csc = null;
+  for (const [f, k] of cardFields()) {
+    if (k === 'csc') { csc = csc || f; continue; }
+    if (!c.month && (k === 'exp' || k === 'month' || k === 'year')) continue;
+    if (f instanceof HTMLInputElement && f.value && document.activeElement !== f) continue;
+    const ml = f instanceof HTMLInputElement ? f.maxLength : -1;
+    const hint = (f.placeholder || '') + ' ' + (f.getAttribute('aria-label') || '');
+    let v = '';
+    if (k === 'num') v = c.number;
+    else if (k === 'name') v = c.name;
+    else if (k === 'month') v = f instanceof HTMLSelectElement && ![...f.options].some((o) => o.value === c.month || o.text.trim() === c.month) ? String(+c.month) : c.month;
+    else if (k === 'year') v = (f instanceof HTMLSelectElement ? [...f.options].some((o) => o.value === c.year || o.text.trim() === c.year) : ml < 0 || ml >= 4) ? c.year : c.year.slice(-2);
+    else if (k === 'exp') v = c.month + (/\s\/\s/.test(hint) ? ' / ' : '/') + (/yyyy|jjjj|aaaa/i.test(hint) || (ml >= 7 && ml !== 524288 && ml < 9 && !/yy/i.test(hint)) ? c.year : c.year.slice(-2));
+    if (v) put(f, v);
+  }
+  // the security code is never kept: the field for it is where you type next
+  if (csc && !csc.value) csc.focus();
+});
+// Paying with a card typed by hand: offered for saving once the form is sent (never its security code).
+function cardOffer() {
+  const got = {};
+  for (const [f, k] of cardFields()) {
+    const v = f instanceof HTMLSelectElement ? (f.selectedOptions[0] && (f.selectedOptions[0].value || f.selectedOptions[0].text)) || '' : f.value.trim();
+    if (v && !got[k] && k !== 'csc') got[k] = v.slice(0, 40);
+  }
+  if (got.exp) {
+    const m = /(\d{1,2})\s*[/\-.]\s*(\d{2,4})/.exec(got.exp);
+    if (m) (got.month = m[1]), (got.year = m[2]);
+  }
+  if (got.num && got.num.replace(/\D/g, '').length >= 12) ipcRenderer.send('fill:cardoffer', { number: got.num, name: got.name || '', month: got.month || '', year: got.year || '' });
+}
+document.addEventListener('submit', () => cardOffer(), true);
+document.addEventListener('click', (e) => {
+  const b = e.target instanceof Element && e.target.closest('button, input[type=submit]');
+  if (b && (b.type === 'submit' || /pay|place order|buy|continue|zahlen|kaufen|bestellen/i.test(b.textContent || ''))) cardOffer();
 }, true);
 
 // Ctrl and the mouse wheel zooms the page, unless the page used the wheel itself (a map, a drawing tool).
