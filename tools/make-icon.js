@@ -1,5 +1,6 @@
 // Makes the app icon from a drawing in build/art. Run with Electron, which does the drawing:
-//   npm run icon              -> build/art/loading.svg (the loading ring with a smile)
+//   npm run icon night-planet -> build/art/night-planet.svg (the app icon since 11-16)
+//   npm run icon              -> build/art/loading.svg (the old one: the loading ring with a smile)
 //   npm run icon strip-face   -> build/art/strip-face.svg (the backup: Kani's tab strip with a face)
 // Writes build/icon.png (256) and build/icon.ico (16 to 256). Then `npm run app` to put it on the app.
 const { app, BrowserWindow } = require('electron');
