@@ -30,3 +30,4 @@ button:hover { filter: brightness(1.1); }
 .check input:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
 .titled .btns { margin-top: 18px; }
 button { white-space: nowrap; }
+.titled .msg { max-height: none; overflow: visible; }

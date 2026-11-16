@@ -1096,6 +1096,41 @@ ipcMain.on('page:prompt', (e, msg, value) => {
 });
 // Ctrl and the mouse wheel over a page: that page gets bigger or smaller, a small step per click of the wheel.
 // The page says so itself (tab-preload.js), and only when it did not use the wheel for something of its own.
+// Autofill (fill.js keeps the addresses; tab-preload.js finds the fields). Clicking into an empty address field
+// offers the saved ones in Kani's menu, under the field. Closing the menu without picking stops it offering again
+// on that page.
+const Fill = require('./fill.js');
+ipcMain.on('fill:focus', (e, r) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (SHOT) console.log('FILL focus', r && r.kind);
+  if (!t || !r || t.fillNo === t.url || (here && here.private)) return;
+  const saved = Fill.list();
+  if (!saved.length) return;
+  enter(t.w);
+  const cb = win.getContentBounds();
+  const vb = t.view.getBounds();
+  const at = { x: Math.round(cb.x + vb.x + (+r.x || 0)), y: Math.round(cb.y + vb.y + (+r.y || 0) + 4) };
+  const sender = e.sender;
+  const tpl = [
+    { label: 'Fill from Kani', head: true },
+    ...saved.slice(0, 8).map((a) => ({ label: Fill.label(a), click: () => !sender.isDestroyed() && sender.send('fill:do', Fill.used(a.id)) })),
+    { type: 'separator' },
+    { label: 'Forget an address', submenu: saved.map((a) => ({ label: Fill.label(a), click: () => (Fill.remove(a.id), cmd('say', 'Address forgotten')) })) },
+  ];
+  menu.popup(win, tpl, { at, onClose: (picked) => picked || (t.fillNo = t.url) });
+});
+// Sending a form with an address in it: asked once per page whether to keep it.
+ipcMain.on('fill:offer', async (e, a) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (!t || (here && here.private) || t.fillAsked === t.url || !Fill.isNew(a)) return;
+  t.fillAsked = t.url;
+  enter(t.w);
+  const c = Fill.clean(a);
+  const lines = [[c.given, c.family].filter(Boolean).join(' '), [c.street, c.line2].filter(Boolean).join(', '), [c.zip, c.city, c.state].filter(Boolean).join(' '), c.country, c.email, c.tel].filter(Boolean).join('\n');
+  const r = await askBox({ title: true, who: 'Save this address?', msg: lines, yes: 'Save', no: 'Not now' });
+  if (r) cmd('say', Fill.add(c) ? 'Address saved' : 'Could not save it: Windows encryption is off');
+});
+
 ipcMain.on('page:zoom', (e, dir) => {
   const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
   if (!t) return;
@@ -3027,6 +3062,21 @@ function shotRun() {
       setTimeout(async () => console.log('AUTOPIP after leaving, floating:', await first().view.webContents.executeJavaScript('!!document.pictureInPictureElement')), 9000);
       setTimeout(() => activate_(order[0]), 9500);
       setTimeout(async () => console.log('AUTOPIP after return, floating:', await first().view.webContents.executeJavaScript('!!document.pictureInPictureElement')), 11000);
+    }
+    // --do=fill: an address typed and sent is offered for saving (yes), then on a fresh load the street field offers it
+    else if (act === 'fill') {
+      const wc0 = () => tabs.get(order[0]).view.webContents;
+      setTimeout(() => wc0().executeJavaScript(`(() => { const set = (n, v) => { const e = document.querySelector('[name=' + n + ']'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }; set('first_name', 'Sean'); set('last_name', 'Kanishov'); set('address1', '12 Ruffin Road'); set('city', 'San Diego'); set('zip', '92123'); document.querySelector('[name=country]').value = 'US'; set('email', 'sean@example.com'); document.querySelector('button').click(); })()`, true), 4000);
+      setTimeout(async () => {
+        if (!lastAsk || lastAsk.isDestroyed()) return console.log('FILL no save box');
+        fs.writeFileSync(SHOT.replace(/\.png$/, '-save.png'), (await lastAsk.webContents.capturePage()).toPNG());
+        await lastAsk.webContents.executeJavaScript("document.querySelector('.yes').click()");
+        console.log('FILL saved', JSON.stringify(Fill.list().map(Fill.label)));
+        wc0().reload();
+      }, 6500);
+      setTimeout(() => (wc0().focus(), wc0().executeJavaScript(`(() => { const e = document.getElementById('street'); e.focus(); e.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); })()`, true)), 10000);
+      setTimeout(async () => { const png = await menu.shot(); if (png) fs.writeFileSync(SHOT.replace(/\.png$/, '-menu.png'), png); else console.log('FILL no menu'); menu.open('Sean'); }, 11500);
+      setTimeout(async () => console.log('FILL filled', await wc0().executeJavaScript(`JSON.stringify([...document.querySelectorAll('input,select')].map((e) => e.value))`)), 13000);
     }
     // --do=translate: the first page is translated after 6 s; prints what the toolbar is told
     else if (act === 'translate') {
