@@ -2306,6 +2306,9 @@ function createWindow(init = {}) {
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
+  // The window says it is Kani itself. Without this it carried no app ID of its own, and a taskbar that matches
+  // windows to pins (Paddock) gave it to an app shortcut that also starts Kani.exe (The Grid), so Kani never showed.
+  if (process.platform === 'win32' && !SHOT) w.win.setAppDetails({ appId: app.isPackaged ? 'com.seankani.browser' : 'com.seankani.browser.dev' });
   if (init.private) {
     // Its own cookies and storage, held in memory only and gone when the last private window closes.
     w.private = true;
