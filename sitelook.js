@@ -46,6 +46,8 @@ function tint(pal) {
       el.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
     }
     if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return;
+    // some site elements have a 'style' of their own that is not a style (YouTube's yt-attributed-string)
+    if (!el.style || typeof el.style.setProperty !== 'function') return;
     let o = K.orig.get(el);
     if (!o) {
       const cs = getComputedStyle(el);
@@ -78,30 +80,43 @@ function tint(pal) {
     if (o.grad) s.setProperty('background-image', 'none', 'important');
     if (o.bg && o.bg[3] > 0.05) {
       // Backgrounds stay near the ground; the further a background was from the page's own, the more ink it takes.
-      ground = mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4));
+      // A four or five tone look gives cards and boxes their own surface tone.
+      ground = P.d && depth(o.bg) >= 0.06 ? mix(P.d, P.b, Math.min(0.2, depth(o.bg) * 0.25)) : mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4));
       // With Planet on, whatever was the page's own ground opens up, so the world shows through behind the page;
       // cards and boxes that stood apart from the ground stay solid, so words keep a surface under them.
       const open = P.see && depth(o.bg) < 0.06;
       s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
     if (o.fg) {
-      const t = depth(o.fg);
+      // see-through text (YouTube's 70% white) is quiet text: judge it by how it shows on the page
+      const t = depth(o.fg[3] < 1 ? mix(base, o.fg, o.fg[3]) : o.fg);
       const colourful = sat(o.fg) > 0.25;
       // Quiet text (times, counts, 'Translated from') stays dimmer than the main text but never below 4.5:1.
-      const fg = o.link || colourful ? readable(P.c, ground, 3.5) : readable(mix(P.a, P.b, 0.55 + 0.45 * t), ground, 4.5);
-      s.setProperty('color', css(fg, o.fg[3]), 'important');
+      // a five tone look has a quiet ink of its own for the dimmer text
+      const fg = o.link || colourful ? readable(P.c, ground, 3.5) : P.e && t < 0.8 ? readable(P.e, ground, 4.5) : readable(mix(P.a, P.b, 0.55 + 0.45 * t), ground, 4.5);
+      s.setProperty('color', css(fg, P.e && t < 0.8 && !o.link && !colourful ? 1 : o.fg[3]), 'important');
     }
     if (o.bd && o.bw > 0 && o.bd[3] > 0.05) s.setProperty('border-color', css(mix(P.a, P.b, 0.22)), 'important');
   }
   function sweep(root) {
-    paint(root);
-    if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) paint(el);
+    // one odd element must not stop the rest of the page being painted
+    const one = (el) => {
+      try {
+        paint(el);
+      } catch (e) {
+        K.err = K.err || String(e && e.stack || e) + ' @ ' + el.tagName;
+      }
+    };
+    one(root);
+    if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) one(el);
   }
   const start = () => {
     if (!document.getElementById('__kani_fade')) {
       const st = document.createElement('style');
       st.id = '__kani_fade';
-      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; }';
+      // YouTube's ambient mode paints a blurred copy of the video behind the player, up under the header: on a
+      // tinted page it showed as a near-black block. It goes while the tint is on.
+      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; } #cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; }';
       (document.head || document.documentElement).append(st);
     }
     document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see ? 0.74 : 1), 'important');
@@ -198,7 +213,8 @@ const hex = (h) => {
   return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) || 0);
 };
 // see: the page's ground lets the world behind it through (Planet).
-const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b), see: !!see });
+// Four and five tone looks: d is the surface (cards, boxes, bars), e the quiet ink (times, counts, names).
+const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b), d: p.d && !swap ? hex(p.d) : null, e: p.e && !swap ? hex(p.e) : null, see: !!see });
 
 // Runs inside the page: takes Tint or Reader off again, leaving the page as the site made it.
 function undo() {
