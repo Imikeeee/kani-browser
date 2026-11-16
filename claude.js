@@ -1,7 +1,7 @@
 // The door Claude uses to see Kani's tabs (PLANS.md, "Claude in Kani"). Local only: it listens on 127.0.0.1, and
 // every ask must carry the key written to claude-door.json in the profile, which only Sean's own user can read.
-// What it can do: list the tabs, take a picture of one, read one's address and text, and ring things on the page
-// for Sean to press. It cannot click or type.
+// What it can do: list the tabs, take a picture of one, read one's address and text, ring things on the page
+// for Sean to press, open a page, switch tabs and scroll. All inside Kani's own pages, never Windows input.
 // Private windows, the Mail tab and mail messages are never shown to it.
 const http = require('http');
 const crypto = require('crypto');
@@ -12,8 +12,70 @@ let server = null;
 
 const TEXT_MAX = 60000;
 
+const ACT_TEXT = 8000; // after an action, enough of the page to see what happened; read gives the rest
+
+// Waits until the tab has stopped loading (or 15 s), then a breath for the page to draw.
+function settle(wc) {
+  return new Promise((ok) => {
+    const end = () => (clearTimeout(cap), wc.removeListener('did-stop-loading', end), setTimeout(ok, 400));
+    const cap = setTimeout(end, 15000);
+    if (wc.isLoading()) wc.once('did-stop-loading', end);
+    else setTimeout(end, 250);
+  });
+}
+
+// The page's text, run apart from the page's own scripts so the page cannot change what Claude is told.
+// main: the page's main part when it has one; screen: only what is on screen now (after a scroll).
+async function pageText(wc, mode) {
+  const code = `(() => {
+    const all = document.body ? document.body.innerText : '';
+    if (${JSON.stringify(mode)} === 'screen') {
+      const out = [];
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let last = null;
+      for (let n; (n = walk.nextNode()); ) {
+        const v = n.nodeValue.replace(/\\s+/g, ' ').trim();
+        if (!v || !n.parentElement) continue;
+        const r = n.parentElement.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight || r.width < 1) continue;
+        const st = getComputedStyle(n.parentElement);
+        if (st.visibility === 'hidden' || st.display === 'none') continue;
+        if (n.parentElement !== last && out.length) out.push('\\n');
+        out.push(v + ' ');
+        last = n.parentElement;
+      }
+      return { text: out.join('').replace(/ \\n/g, '\\n'), part: 'screen' };
+    }
+    const m = ${mode === 'full' ? 'null' : "document.querySelector('main, [role=main], article')"};
+    const t = m ? m.innerText : '';
+    return t.length > 400 ? { text: t, part: 'main' } : { text: all, part: 'all' };
+  })()`;
+  return (await wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]).catch(() => null)) || { text: '', part: 'all' };
+}
+
+// After an action: where the tab is now and what it says.
+async function after(id, extra, mode) {
+  const t = hooks.tab(id);
+  if (!t) return { error: 'The tab went somewhere Claude may not see.' };
+  await settle(t.wc);
+  const r = await pageText(t.wc, mode || 'main');
+  const s = String(r.text || '');
+  return { ...extra, id: t.id, title: t.wc.getTitle() || t.title, url: t.wc.getURL() || t.url, text: s.slice(0, ACT_TEXT), cut: s.length > ACT_TEXT, part: r.part };
+}
+
 async function answer(ask) {
   if (ask.do === 'tabs') return { tabs: hooks.tabs() };
+  if (ask.do === 'open') {
+    const id = hooks.open(ask.url, !!ask.newTab);
+    if (!id) return { error: 'Could not open that (only web pages and files).' };
+    hooks.seen(id);
+    return after(id);
+  }
+  if (ask.do === 'switch') {
+    if (!hooks.switchTo(ask.tab)) return { error: 'No such tab, or it is one Claude may not see (private, Mail).' };
+    hooks.seen(Number(ask.tab));
+    return after(Number(ask.tab));
+  }
   const t = hooks.tab(ask.tab);
   if (!t) return { error: 'No such tab, or it is one Claude may not see (private, Mail).' };
   const wc = t.wc;
@@ -27,16 +89,32 @@ async function answer(ask) {
   }
   if (ask.do === 'read') {
     // The page's main part when it has one (cheaper: no menus, footers, sidebars), the whole page when asked.
-    // Run apart from the page's own scripts, so the page cannot change what Claude is told.
-    const code = `(() => {
-      const all = document.body ? document.body.innerText : '';
-      const m = ${ask.full ? 'null' : "document.querySelector('main, [role=main], article')"};
-      const t = m ? m.innerText : '';
-      return t.length > 400 ? { text: t, part: 'main' } : { text: all, part: 'all' };
-    })()`;
-    const r = (await wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]).catch(() => null)) || { text: '', part: 'all' };
+    const r = await pageText(wc, ask.full ? 'full' : 'main');
     const s = String(r.text || '');
     return { title: t.title, url: t.url, text: s.slice(0, TEXT_MAX), cut: s.length > TEXT_MAX, part: r.part };
+  }
+  if (ask.do === 'scroll') {
+    // Scrolls the page (or the biggest scrolling box on it, for sites that scroll a box, not the page) by
+    // screens, or to the top or bottom; then gives what is on screen.
+    const dir = ['up', 'down', 'top', 'bottom'].includes(ask.direction) ? ask.direction : 'down';
+    const amount = Math.max(0.1, Math.min(20, Number(ask.amount) || 1));
+    const code = `(() => {
+      const big = (e) => e.scrollHeight - e.clientHeight > 40 && /auto|scroll/.test(getComputedStyle(e).overflowY);
+      let box = document.scrollingElement || document.documentElement;
+      if (box.scrollHeight - innerHeight < 40) {
+        const all = [...document.querySelectorAll('body *')].filter(big).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
+        if (all[0]) box = all[0];
+      }
+      const h = box === document.scrollingElement ? innerHeight : box.clientHeight;
+      const d = ${JSON.stringify(dir)};
+      const to = d === 'top' ? 0 : d === 'bottom' ? box.scrollHeight : box.scrollTop + (d === 'up' ? -1 : 1) * h * 0.85 * ${amount};
+      box.scrollTo({ top: to, behavior: 'instant' });
+      const max = box.scrollHeight - h;
+      return { at: max > 0 ? Math.round((box.scrollTop / max) * 100) : 100 };
+    })()`;
+    const r = (await wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]).catch(() => null)) || { at: 0 };
+    await new Promise((ok) => setTimeout(ok, 300)); // pages that load more as you scroll
+    return after(t.id, { scrolled: r.at }, 'screen');
   }
   if (ask.do === 'point') {
     if (!t.visible) return { error: 'That tab is not on screen. Ask Sean to show it first.' };

@@ -196,6 +196,9 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       T3's sidebar lists them, with a chat count) and one under the field for account, model and effort, opening
       T3's three columns. Under them, what each account has left in words ("41% left this week", "Fable: none
       left until Fri 6 PM"). Picture them with `--do=chat --pop=place|model [--out=1]`.
+- [x] Step 4a, Claude drives (11-16): `open` (address or search, here or a new tab), `switch`, `scroll` (screens, top,
+      bottom) in kani-mcp.js; each answers with the new address and the page's text (after a scroll, what is on screen).
+- [ ] Step 4b, `click`, `type`, `back`; anything that posts, likes, follows, sends or buys asks yes/no in the panel first.
 - [ ] Step 4, Claude does it. `click`, `type`, `scroll` inside a Kani tab only (never Windows input). Each step
       asks first in a bar at the top of the tab ("Click Change plan?" Allow / Stop); "allow for this page" skips
       asking until the tab changes site. Esc stops everything.

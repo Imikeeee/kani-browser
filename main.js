@@ -3747,6 +3747,26 @@ function claudeHooks() {
       return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized() } : null;
     },
     look: () => uiLook,
+    // open: an address or words to search, in the tab he is on (or a new tab); gives the tab id it landed in
+    open: (text, inNew) => {
+      const w = focused();
+      if (!w) return null;
+      enter(w);
+      const url = resolveInput(text);
+      if (!url || !/^https?:|^file:/.test(url)) return null;
+      const cur = tabs.get(activeId);
+      if (inNew || !cur || cur.app) return createTab(url, { at: cur ? order.indexOf(activeId) + 1 : order.length });
+      go({ text: url });
+      return activeId;
+    },
+    switchTo: (id) => {
+      const t = tabs.get(Number(id));
+      if (!allowed(t)) return false;
+      enter(t.w);
+      if (t.w.win.isMinimized()) t.w.win.restore();
+      activate_(Number(id));
+      return true;
+    },
     seen: (id) => {
       const t = tabs.get(id);
       if (!t) return;
