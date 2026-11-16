@@ -38,7 +38,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1 };
+const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -3022,6 +3022,17 @@ function shotRun() {
       // --out=1: the first account with Fable picked, which the made-up numbers say has run out
       if (arg('out')) settings.claude = { acct: 'claudeAgent', model: 'claude-fable-5-2', effort: 'high' };
       if (arg('pop')) setTimeout(() => win.webContents.send('cmd', 'chatpop', arg('pop')), 4800);
+      // --hands=1: made-up things Claude did in the tabs, the last one still going, for the Your browser strip
+      if (arg('hands')) {
+        const ago = (m) => Date.now() - m * 60000;
+        const evs = [
+          { n: 1, verb: 'Opened', id: order[0], title: 'GitHub', url: 'https://github.com/prettierweb/opus-or-fable', how: '' },
+          { n: 2, verb: 'Scrolled', id: order[0], title: 'prettierweb/opus-or-fable', url: 'https://github.com/prettierweb/opus-or-fable', how: '59% down' },
+          { n: 3, verb: 'Switched to', id: order[1], title: 'YouTube', url: 'https://www.youtube.com/', how: '' },
+          { n: 4, verb: 'Read', id: order[1], title: 'YouTube', url: 'https://www.youtube.com/', live: true },
+        ];
+        evs.forEach((e, i) => setTimeout(() => win.webContents.send('chat', { t: 'hands', live: false, ...e }), 4200 + i * 50));
+      }
       // --also=look:left: a second panel put somewhere while Claude is open, to see two at once
       if (arg('also')) setTimeout(() => win.webContents.executeJavaScript(`movePanel(${JSON.stringify(arg('also').split(':')[0])}, ${JSON.stringify(arg('also').split(':')[1] || 'left')})`), 5200);
     }
@@ -3767,6 +3778,9 @@ function claudeHooks() {
       activate_(Number(id));
       return true;
     },
+    handsOn: () => settings.claudeHands !== false,
+    // what Claude does in the tabs, for the panel's "Your browser" strip in every window
+    did: (ev) => each((w) => w.win.webContents.send('chat', { t: 'hands', ...ev })),
     seen: (id) => {
       const t = tabs.get(id);
       if (!t) return;

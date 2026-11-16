@@ -546,6 +546,20 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 .claude .say .by .mono { width: 16px; height: 16px; border-radius: 50%; font-size: 8px; }
 .claude .note, .claude .hint { color: var(--b2); font-size: 12px; }
 .claude .note + p { margin-top: 4px; }
+/* Your browser: what Claude did in the tabs lately. The line it is on now takes the accent, like the tab it works in. */
+.claude .hands { padding: 8px var(--side) 6px; border-top: 1px solid var(--a3); font-size: 12px; }
+.claude .hands .head { display: flex; align-items: center; gap: 8px; color: var(--b2); }
+.claude .hands .head > span:first-child { color: var(--b); font-weight: 600; }
+.claude .hands .state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude .hands.live .state { color: var(--c); }
+.claude .hands .head .opt { height: 22px; padding: 0 8px; font-size: 11px; flex: none; }
+.claude .hands .did { display: flex; gap: 8px; width: 100%; padding: 4px 0 4px 8px; margin-top: 2px; border: 0; border-left: 2px solid transparent; background: none; color: var(--b2); font: inherit; text-align: left; cursor: pointer; }
+.claude .hands .did:hover { color: var(--b); }
+.claude .hands .did.now { border-left-color: var(--c); color: var(--b); }
+.claude .hands .did.bad .how { color: var(--b); }
+.claude .hands .verb { flex: none; color: var(--b); }
+.claude .hands .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude .hands .how { flex: none; font-variant-numeric: tabular-nums; }
 .claude .ask { padding: 10px var(--side) 16px; border-top: 1px solid var(--a3); }
 .claude .where { position: relative; display: flex; gap: 4px; padding: 0 calc(var(--side) - 6px) 10px; align-items: center; min-width: 0; }
 .claude .where .opt { margin-left: auto; height: 26px; padding: 0 8px; font-size: 12px; flex: none; }

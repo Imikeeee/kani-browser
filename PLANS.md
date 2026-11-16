@@ -198,6 +198,8 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       left until Fri 6 PM"). Picture them with `--do=chat --pop=place|model [--out=1]`.
 - [x] Step 4a, Claude drives (11-16): `open` (address or search, here or a new tab), `switch`, `scroll` (screens, top,
       bottom) in kani-mcp.js; each answers with the new address and the page's text (after a scroll, what is on screen).
+- [x] Your browser strip in the Claude panel (11-16): what Claude did in the tabs lately (Opened, Scrolled 59% down,
+      Read…), the line it is doing now in the accent, click one to go to that tab; On/Off stops open, switch and scroll.
 - [ ] Step 4b, `click`, `type`, `back`; anything that posts, likes, follows, sends or buys asks yes/no in the panel first.
 - [ ] Step 4, Claude does it. `click`, `type`, `scroll` inside a Kani tab only (never Windows input). Each step
       asks first in a bar at the top of the tab ("Click Change plan?" Allow / Stop); "allow for this page" skips

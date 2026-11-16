@@ -3171,7 +3171,17 @@ const talk = []; // { who: 'me' | 'claude', text, notes: [] }
 let talking = false;
 let talkDraw = () => {};
 let talkFill = { used: 0, room: 0 }; // how much of Claude's context the conversation takes
+// What Claude has done in the tabs lately (open, scroll, read…), newest first, for the "Your browser" strip.
+const hands = [];
+let handsDraw = () => {};
 api.on('chat', (ev) => {
+  if (ev.t === 'hands') {
+    const i = hands.findIndex((x) => x.n === ev.n);
+    if (i >= 0) hands[i] = { ...hands[i], ...ev, at: Date.now() };
+    else hands.unshift({ ...ev, at: Date.now() });
+    hands.length = Math.min(hands.length, 5);
+    return handsDraw();
+  }
   if (where.project) return;
   if (ev.t === 'usage') return ((talkFill = { used: ev.used, room: ev.room }), talkDraw());
   if (ev.room && talkFill.used) talkFill.room = ev.room;
@@ -3518,7 +3528,7 @@ function buildClaude(root) {
     if (!log.isConnected && ui !== 'claude' && !isDocked('claude')) return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
-      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it, and can ring the thing to press. It cannot click or type for you.')]),
+      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it. It can ring the thing to press, open pages, switch tabs and scroll.')]),
       ...talk.map((m, i) =>
         h(
           'div',
@@ -3667,8 +3677,50 @@ function buildClaude(root) {
     talkDraw();
     loadLeft();
   });
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, placeBtn, openT3, placeList), log, h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill)));
+  // Your browser: whether Claude may use the tabs (one switch), and what it did in them lately. A line is in the
+  // accent while Claude is doing it, as the tab it works in carries a line of the accent; click one to go there.
+  const handsBox = h('div', { class: 'hands' });
+  const ago = (t) => {
+    const m = Math.round((Date.now() - t) / 60000);
+    return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago';
+  };
+  const place = (x) => {
+    if (x.verb === 'Opened' && x.live) return x.title;
+    try {
+      const u = new URL(x.url);
+      if (x.title && x.verb !== 'Opened') return x.title;
+      return u.host.replace(/^www\./, '') + (u.pathname.length > 1 ? u.pathname : '');
+    } catch {
+      return x.title;
+    }
+  };
+  handsDraw = () => {
+    if (!handsBox.isConnected && ui !== 'claude' && !isDocked('claude')) return;
+    const on = S.settings.claudeHands !== false;
+    const live = hands.some((x) => x.live);
+    handsBox.classList.toggle('live', live);
+    handsBox.replaceChildren(
+      h(
+        'div',
+        { class: 'head' },
+        h('span', null, 'Your browser'),
+        h('span', { class: 'state' }, !on ? 'Claude only reads and points' : live ? 'Claude is using it' : hands.length ? 'Last used ' + ago(hands[0].at) : 'Claude can open, switch and scroll'),
+        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop Claude opening, switching and scrolling tabs' : 'Let Claude open, switch and scroll tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
+      ),
+      ...hands.map((x) =>
+        h(
+          'button',
+          { class: 'did' + (x.live ? ' now' : '') + (x.error ? ' bad' : ''), title: x.error || x.url || '', onclick: () => x.id && api.send('tab:activate', x.id) },
+          h('span', { class: 'verb' }, x.verb),
+          h('span', { class: 'what' }, place(x) || ''),
+          h('span', { class: 'how' }, x.live ? 'now' : x.error ? 'could not' : x.how || ago(x.at)),
+        ),
+      ),
+    );
+  };
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, placeBtn, openT3, placeList), log, handsBox, h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill)));
   talkDraw();
+  handsDraw();
   if (where.thread) showT3();
   log.scrollTop = log.scrollHeight;
   setTimeout(() => box.focus(), 60);
@@ -4031,7 +4083,7 @@ function buildAbout() {
     ['Bookmarks', 'Brought over from Vivaldi, as folders and a searchable list. No bookmark bar.', 'Ctrl+B', () => openSheet('marks')],
     ['Proton Pass', 'The real extension, loaded inside the browser.', 'Ctrl+Shift+X', go(() => api.send('pass:open'))],
     ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', 'Ctrl+M', () => openMail()],
-    ['Claude', 'Ask about the page you are on. It reads and looks at the page and rings what to press. It cannot click or type.', 'Ctrl+E', go(() => openSheet('claude'))],
+    ['Claude', 'Ask about the page you are on. It reads and looks at the page, rings what to press, and can open pages, switch tabs and scroll.', 'Ctrl+E', go(() => openSheet('claude'))],
     ['Downloads', 'What you downloaded, with progress. Drag a finished file anywhere.', 'Ctrl+J', go(() => openSheet('downloads'))],
     ['History', 'Search what you read.', 'Ctrl+H', go(() => openSheet('history'))],
     ['Find on page', '', 'Ctrl+F', go(() => openFind())],
@@ -4421,6 +4473,7 @@ api.on('state', (s) => {
   S = s;
   Sound.setLevel(S.settings.sound);
   showClaudeZoom();
+  if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw();
   Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
   Planet.set(S.settings.material === 'planet');
   if (first) {

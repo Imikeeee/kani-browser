@@ -63,7 +63,23 @@ async function after(id, extra, mode) {
   return { ...extra, id: t.id, title: t.wc.getTitle() || t.title, url: t.wc.getURL() || t.url, text: s.slice(0, ACT_TEXT), cut: s.length > ACT_TEXT, part: r.part };
 }
 
+// Every ask but the tab list shows in the Claude panel's "Your browser" strip: while it runs, then what came of it.
+const VERB = { look: 'Looked at', read: 'Read', point: 'Pointed on', open: 'Opened', switch: 'Switched to', scroll: 'Scrolled' };
 async function answer(ask) {
+  if (!VERB[ask.do]) return answer_(ask);
+  const acts = ['open', 'switch', 'scroll'].includes(ask.do);
+  if (acts && !hooks.handsOn()) return { error: 'Sean has turned off Claude using his browser (Claude panel, Your browser). Ask him, or read and point instead.' };
+  const t0 = hooks.tab(ask.do === 'open' ? null : ask.tab);
+  const n = ++asks;
+  hooks.did({ n, verb: VERB[ask.do], live: true, id: t0 && t0.id, title: ask.do === 'open' ? String(ask.url || '') : t0 ? t0.title : '' });
+  const r = await answer_(ask);
+  const how = ask.do === 'scroll' && !r.error ? (r.scrolled >= 100 ? 'to the bottom' : r.scrolled <= 0 ? 'to the top' : r.scrolled + '% down') : '';
+  hooks.did({ n, verb: VERB[ask.do], live: false, id: r.id || (t0 && t0.id), title: r.title || (t0 && t0.title) || '', url: r.url || '', how, error: r.error || '' });
+  return r;
+}
+let asks = 0;
+
+async function answer_(ask) {
   if (ask.do === 'tabs') return { tabs: hooks.tabs() };
   if (ask.do === 'open') {
     const id = hooks.open(ask.url, !!ask.newTab);
