@@ -18,7 +18,7 @@ const { pathToFileURL } = require('url');
 
 app.setName('Kani');
 // kani-mail: the page a mail message is shown in (see mailPage). Its own origin, so a message can never reach Kani's UI.
-protocol.registerSchemesAsPrivileged([{ scheme: 'kani-mail', privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'kani-mail', privileges: { standard: true, secure: true } }, { scheme: 'kani-img', privileges: { standard: true, secure: true } }]);
 // Thin scrollbars that sit over the page and widen when you point at them, instead of the wide grey Windows ones.
 app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
 // The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
@@ -280,7 +280,7 @@ const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100
 const isFile = (u) => /^file:\/\//i.test(String(u || ''));
 // Links for an app on this PC (claude://, zoommtg://) go on to Chromium, which asks Kani (the openExternal
 // permission) before Windows opens them. Schemes Windows has been attacked through never do.
-const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail)$/i;
+const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail|kani-img)$/i;
 const appLink = (u) => { const m = /^([a-z][a-z0-9+.-]*):/i.exec(String(u || '')); return !!m && !isWeb(u) && !NEVER.test(m[1]); };
 const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u) || appLink(u);
 // Signing in. Pages on these hosts, or with a sign-in path, are never blocked: blockers break logins
@@ -2968,6 +2968,8 @@ function setupIpc() {
   );
   // T3's projects and chats for the Claude panel (t3.js)
   handle('t3', (op = {}) => {
+    // --t3=<a real chat id>: that chat's real lane, read-only, to picture it
+    if (SHOT && op.do === 'show' && arg('t3') && arg('t3') !== '1') return t3.show(String(arg('t3')));
     if (SHOT) return shotT3(op);
     const s = (v, n = 200) => String(v || '').slice(0, n);
     if (op.do === 'projects') return t3.projects();
@@ -3128,7 +3130,7 @@ function shotRun() {
       if (arg('cz')) settings.claudeZoom = +arg('cz');
       if (arg('place')) settings.places = { ...(settings.places || {}), claude: arg('place') };
       setTimeout(() => cmd('claude'), 3000);
-      if (arg('t3')) setTimeout(() => win.webContents.send('cmd', 'chatpick', { project: 'p1', thread: 't1' }), 3800);
+      if (arg('t3')) setTimeout(() => win.webContents.send('cmd', 'chatpick', { project: 'p1', thread: arg('t3') === '1' ? 't1' : arg('t3') }), 3800);
       else setTimeout(() => win.webContents.send('cmd', 'chatask', 'Where do I set my API keys on this page?'), 3800);
       // --pop=place opens the list of where to talk, --pop=model the account, model and effort picker
       // --out=1: the first account with Fable picked, which the made-up numbers say has run out
@@ -3837,6 +3839,12 @@ app.whenReady().then(async () => {
   });
   loadData();
   protocol.handle('kani-mail', serveMail);
+  // kani-img: a picture from a T3 chat for the Claude panel's lane, only ones t3.js handed out (never any file)
+  protocol.handle('kani-img', (req) => {
+    const f = t3.picFile(new URL(req.url).pathname.slice(1));
+    if (!f) return new Response('Gone', { status: 404 });
+    return net.fetch(pathToFileURL(f).href).catch(() => new Response('Gone', { status: 404 }));
+  });
   // files opened from mail last time
   fs.rm(path.join(app.getPath('userData'), 'mailfiles'), { recursive: true, force: true }, () => {});
   read.open(app.getPath('userData'));

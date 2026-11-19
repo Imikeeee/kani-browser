@@ -201,6 +201,8 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
 - [x] Your browser strip in the Claude panel (11-16): what Claude did in the tabs lately (Opened, Scrolled 59% down,
       Read…), the line it is doing now in the accent, click one to go to that tab; On/Off stops open, switch and scroll.
 - [ ] Step 4b, `click`, `type`, `back`; anything that posts, likes, follows, sends or buys asks yes/no in the panel first.
+- [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,
+      and pictures (yours, ones Claude looked at, ones in answers); work between messages folds to its last 3 steps (t3.js lane).
 - [ ] Step 4, Claude does it. `click`, `type`, `scroll` inside a Kani tab only (never Windows input). Each step
       asks first in a bar at the top of the tab ("Click Change plan?" Allow / Stop); "allow for this page" skips
       asking until the tab changes site. Esc stops everything.

@@ -98,8 +98,97 @@ async function show(thread) {
     title: j.thread.title,
     busy: !!j.thread.activeRunId || j.thread.status === 'running',
     link: j.thread.link,
+    lane: (() => {
+      const l = lane(thread);
+      if (l) for (const s of l) if (s.k === 'me') s.by = by.get(s.run) || null;
+      return l;
+    })(),
     messages: (j.messages || []).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ who: m.role === 'user' ? 'me' : 'claude', text: String(m.text || ''), by: (m.role === 'user' && by.get(m.runId)) || null })),
   };
+}
+
+// Pictures the lane may show: a T3 attachment, a picture Claude looked at, or one it put in its answer. Only paths
+// that came out of a chat this way are served (kani-img://f/<n>), never any file on the PC.
+const pics = new Map();
+const PIC = /\.(png|jpe?g|gif|webp|bmp)$/i;
+function pic(file) {
+  file = String(file || '').replace(/^\/([a-z])\//i, '$1:/');
+  if (!PIC.test(file) || !path.isAbsolute(file)) return null;
+  for (const [k, v] of pics) if (v === file) return 'kani-img://f/' + k;
+  if (pics.size > 2000) pics.clear();
+  const k = String(pics.size + 1);
+  pics.set(k, file);
+  return 'kani-img://f/' + k;
+}
+const picFile = (k) => pics.get(String(k)) || null;
+// ![alt](C:/path.png) in a message becomes a picture under it, taken out of the words
+function picsOut(text) {
+  const out = [];
+  text = String(text || '').replace(/!\[[^\]]*\]\(<?([^)>]+)>?\)/g, (x, p) => {
+    const u = pic(decodeURI(p.trim()));
+    return u ? (out.push(u), '') : x;
+  });
+  return { text: text.trim(), pics: out };
+}
+const cut = (s, n) => ((s = String(s || '')), s.length > n ? s.slice(0, n) + '…' : s);
+const base = (f) => String(f || '').split(/[\\/]/).pop();
+
+// One step of the chat as the lane shows it, or null to leave it out.
+function step(t, p) {
+  const st = p.status || '';
+  if (t === 'user_message') {
+    const att = (p.context && p.context.records) || [];
+    const files = att.filter((r) => r.kind === 'image' && r.attachmentId).map((r) => pic(path.join(HOME, 'userdata', 'attachments', r.attachmentId + '.' + (String(r.mimeType).split('/')[1] || 'png').replace('jpeg', 'jpg')))).filter(Boolean);
+    return { k: 'me', text: String(p.text || ''), pics: files };
+  }
+  if (t === 'assistant_message') return { k: 'claude', ...picsOut(p.text) };
+  if (t === 'reasoning') return p.text ? { k: 'think', text: cut(p.text, 6000), st } : null;
+  if (t === 'command_execution') return { k: 'tool', what: 'Ran', text: cut(String(p.input || '').split('\n')[0], 200), more: cut(p.input, 3000), out: cut(p.output, 3000), st };
+  if (t === 'file_change') return { k: 'tool', what: 'Edited', text: base(p.fileName), more: cut(p.diffStr, 4000), st };
+  if (t === 'web_search') return { k: 'tool', what: 'Searched', text: cut((p.patterns || []).join(', '), 200), st };
+  if (t === 'dynamic_tool') {
+    const n = String(p.toolName || '').replace(/^mcp__[\w-]+?__/, '');
+    const i = p.input || {};
+    if (n === 'Read') {
+      const u = pic(i.file_path);
+      return { k: 'tool', what: u ? 'Looked at' : 'Read', text: base(i.file_path), pics: u ? [u] : [], st };
+    }
+    const arg = i.pattern || i.file_path || i.skill || i.query || i.description || i.url || i.title || i.label || '';
+    return { k: 'tool', what: n.replace(/^t3_/, '').replace(/_/g, ' '), text: cut(typeof arg === 'string' ? arg : '', 160), more: cut(JSON.stringify(i, null, 1), 3000), st };
+  }
+  if (t === 'subagent') {
+    const r = picsOut(p.result);
+    return { k: 'helper', title: p.title || 'Helper', st, text: r.text ? cut(r.text, 8000) : '', pics: r.pics, prompt: cut(p.prompt, 3000) };
+  }
+  if (t === 'notification') return p.summary ? { k: 'event', text: p.summary } : null;
+  if (t === 'compaction') return { k: 'event', text: 'Context compacted' };
+  if (t === 'error') return { k: 'event', text: (p.title ? p.title + ': ' : '') + ((p.failure && p.failure.message) || '') };
+  if (t === 'run_interrupt_result' || t === 'system_notice') return { k: 'event', text: p.message || p.title || '' };
+  if (t === 'user_input_request') return { k: 'event', text: (p.questions || []).map((q) => q.question + ' ' + ((p.questionAnswer && p.questionAnswer.answers && p.questionAnswer.answers[q.question]) || '…')).join('\n') };
+  return null;
+}
+
+// Everything in a chat in order, from T3's store, read-only: what T3 shows in its own lane.
+function lane(thread, limit = 400) {
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(HOME, 'userdata', 'statev2.sqlite'), { readOnly: true });
+    try {
+      const rows = db.prepare('select turn_item_id, type, run_id, payload_json from orchestration_v2_projection_turn_items where thread_id = ? and parent_item_id is null order by ordinal desc limit ?').all(thread, limit).reverse();
+      const out = [];
+      for (const r of rows) {
+        try {
+          const s = step(r.type, JSON.parse(r.payload_json));
+          if (s) out.push(Object.assign(s, { id: r.turn_item_id, run: r.run_id }));
+        } catch {}
+      }
+      return out;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null;
+  }
 }
 
 async function send(thread, text) {
@@ -115,4 +204,4 @@ async function start(project, text, provider, model) {
   return id ? { id } : { error: 'T3 could not start the chat.' };
 }
 
-module.exports = { projects, threads, show, send, start };
+module.exports = { projects, threads, show, send, start, picFile };

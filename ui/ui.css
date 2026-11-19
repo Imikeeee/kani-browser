@@ -920,3 +920,29 @@ body.planet:not(.covered) .pane.has img.page { display: none; }
 .tgut:not(.row) { cursor: ns-resize; }
 body.gutdrag.gut-row, body.gutdrag.gut-row * { cursor: ew-resize !important; }
 body.gutdrag.gut-col, body.gutdrag.gut-col * { cursor: ns-resize !important; }
+
+/* The T3 lane in the Claude panel: work folds, thinking, tool rows, helper cards, pictures (t3.js lane) */
+.claude .lane-work { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; border-left: 2px solid var(--a2); }
+.claude .lane-fold { align-self: flex-start; font-size: 11.5px; color: var(--b2); padding: 2px 0 4px; }
+.claude .lane-fold:hover { color: var(--c); }
+.claude .lane-row { display: flex; align-items: baseline; gap: 7px; width: 100%; min-width: 0; padding: 3px 0; text-align: left; font-size: 12px; color: var(--b2); }
+.claude .lane-row b { flex: none; font-weight: 600; color: var(--b); opacity: .75; }
+.claude .lane-row span, .claude .lane-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude .lane-row code { font: 11.5px Consolas, monospace; }
+.claude .lane-row i { flex: none; font-style: normal; font-size: 11px; }
+.claude .lane-row:hover b, .claude .lane-row:hover span, .claude .lane-row:hover code { color: var(--c); opacity: 1; }
+.claude .lane-step.think .lane-row span { font-style: italic; }
+.claude .lane-step.live .lane-row b::after, .claude .lane-helper.live .lane-row i::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 0 1px 6px; border-radius: 50%; background: var(--c); animation: lanePulse 1.2s ease-in-out infinite; vertical-align: middle; }
+.claude .lane-helper.live .lane-row i::before { margin: 0 6px 1px 0; }
+@keyframes lanePulse { 50% { opacity: .25; } }
+.claude .lane-body { margin: 2px 0 6px; padding: 8px 10px; max-height: 320px; overflow: auto; border-radius: 8px; background: var(--a2); color: var(--b2); font: 11.5px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.claude .lane-step.think .lane-body { font: italic 12px/1.55 inherit; font-family: inherit; }
+.claude .lane-helper { padding: 8px 12px 10px; border-radius: 10px; border: 1px solid var(--a3); }
+.claude .lane-helper .lane-row b { color: var(--c); opacity: 1; }
+.claude .lane-helper .lane-row span { color: var(--b); font-weight: 600; }
+.claude .lane-helper .md { margin-top: 4px; font-size: 12.5px; line-height: 1.5; color: var(--b2); user-select: text; }
+.claude .lane-helper .md.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.claude .lane-pics { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+.claude .lane-pics img { width: calc(50% - 3px); max-height: 160px; object-fit: cover; border-radius: 8px; cursor: zoom-in; background: var(--a2); }
+.claude .lane-pics img.big { width: 100%; max-height: none; object-fit: contain; cursor: zoom-out; }
+.claude .lane-event { padding: 2px 0 2px 12px; font-size: 11.5px; white-space: pre-wrap; }

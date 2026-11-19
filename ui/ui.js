@@ -3418,7 +3418,17 @@ function buildClaude(root) {
     const r = await api.invoke('t3', { do: 'show', thread: where.thread });
     if (!r || r.error || !where.thread) return;
     talk.length = 0;
-    talk.push(...r.messages.map((m) => ({ who: m.who, text: m.text, notes: [], by: m.by })));
+    if (r.lane && r.lane.length) {
+      // T3's whole lane: thinking and tool steps between two messages fold into one "work" group, like T3 shows it
+      for (const s of r.lane) {
+        const last = talk[talk.length - 1];
+        if (s.k === 'think' || s.k === 'tool') {
+          if (last && last.who === 'work') last.steps.push(s);
+          else talk.push({ who: 'work', id: s.id, steps: [s], notes: [] });
+        } else if (s.k === 'me' || s.k === 'claude') talk.push({ who: s.k, text: s.text, pics: s.pics, notes: [], by: s.by });
+        else talk.push({ who: s.k, ...s, notes: [] });
+      }
+    } else talk.push(...r.messages.map((m) => ({ who: m.who, text: m.text, notes: [], by: m.by })));
     talking = r.busy;
     if (r.title) where.title = r.title;
     drawPlace();
@@ -3538,19 +3548,60 @@ function buildClaude(root) {
     talkDraw();
     box.focus();
   };
+  // The T3 lane's extra pieces: pictures, a fold of thinking and tool steps, a helper's card.
+  const laneOpen = new Set();
+  const flip = (key) => (laneOpen.has(key) ? laneOpen.delete(key) : laneOpen.add(key), talkDraw());
+  const lanePics = (list) =>
+    list && list.length ? h('div', { class: 'lane-pics' }, ...list.map((u) => h('img', { src: u, alt: '', loading: 'lazy', class: laneOpen.has(u) ? 'big' : '', onclick: () => flip(u) }))) : '';
+  const laneStep = (s) => {
+    const open = laneOpen.has(s.id);
+    const body = s.k === 'think' ? s.text : [s.more && s.more !== s.text ? s.more : '', s.out ? '→ ' + s.out : ''].filter(Boolean).join('\n');
+    return h(
+      'div',
+      { class: 'lane-step ' + s.k + (s.st === 'running' ? ' live' : '') + (open ? ' open' : '') },
+      h('button', { class: 'lane-row', onclick: () => body && flip(s.id) }, h('b', null, s.k === 'think' ? 'Thinking' : s.what), s.k === 'think' ? h('span', null, open ? '' : s.text.replace(/\s+/g, ' ')) : h('code', null, s.text || '')),
+      open && body ? h('pre', { class: 'lane-body' }, body) : '',
+      lanePics(s.pics),
+    );
+  };
+  const laneWork = (m, isLast) => {
+    const open = laneOpen.has(m.id) || (isLast && talking);
+    const shown = open ? m.steps : m.steps.slice(-3);
+    const pics = open ? [] : m.steps.slice(0, -3).flatMap((s) => s.pics || []);
+    return h(
+      'div',
+      { class: 'lane-work' },
+      m.steps.length > 3 ? h('button', { class: 'lane-fold', onclick: () => flip(m.id) }, open ? 'Fold the work' : 'Worked: ' + m.steps.length + ' steps, ' + (m.steps.length - 3) + ' more') : '',
+      lanePics(pics),
+      ...shown.map(laneStep),
+    );
+  };
+  const laneHelper = (m) => {
+    const open = laneOpen.has(m.id);
+    return h(
+      'div',
+      { class: 'lane-helper' + (m.st === 'running' ? ' live' : '') },
+      h('button', { class: 'lane-row', onclick: () => flip(m.id) }, h('b', null, 'Helper'), h('span', null, m.title), h('i', null, m.st === 'running' ? 'Working' : m.st === 'completed' ? 'Finished' : m.st)),
+      m.text ? h('div', { class: 'md' + (open ? '' : ' clamp') }, ...mdNodes(m.text)) : '',
+      open && m.prompt ? h('pre', { class: 'lane-body' }, m.prompt) : '',
+      lanePics(m.pics),
+    );
+  };
   talkDraw = () => {
     if (!log.isConnected && ui !== 'claude' && !isDocked('claude')) return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
       ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it. It can ring the thing to press, open pages, switch tabs and scroll.')]),
       ...talk.map((m, i) =>
+        m.who === 'work' ? laneWork(m, i === talk.length - 1) : m.who === 'helper' ? laneHelper(m) : m.who === 'event' ? h('p', { class: 'note lane-event' }, m.text) :
         h(
           'div',
           { class: 'say ' + m.who },
           m.who === 'claude' && m.notes.length ? h('p', { class: 'note' }, m.notes.join(', ') + (talking && i === talk.length - 1 && !m.text ? '…' : '')) : '',
           h('p', { class: 'name' }, m.who === 'me' ? 'You' : 'Claude'),
           m.files && m.files.length ? h('div', { class: 'tray' }, ...m.files.map((f) => h('div', { class: 'chip', title: f.name }, thumbOf(f)))) : '',
-          m.text ? h('div', { class: 'md' }, ...mdNodes(m.who === 'me' ? cleanSent(m) : m.text)) : talking && i === talk.length - 1 && !m.notes.length ? h('p', { class: 'note' }, 'Thinking…') : '',
+          m.text ? h('div', { class: 'md' }, ...mdNodes(m.who === 'me' ? cleanSent({ ...m, files: m.files || m.pics }) : m.text)) : talking && i === talk.length - 1 && !m.notes.length && !(m.pics && m.pics.length) ? h('p', { class: 'note' }, 'Thinking…') : '',
+          lanePics(m.pics),
           m.who === 'me' && m.by ? sentBy(m.by) : '',
           m.error ? h('p', { class: 'note' }, m.error) : '',
         ),
