@@ -78,3 +78,10 @@ assumes one `win` everywhere; start by making tabs/order/trees per window. See P
 
 Late addition: panels (Look, Bookmarks, Mail...) opened from home float over it and home stays (ui.js
 `homeUnder`); closing the panel goes back to home. Real separate windows/instances are still the next job.
+
+## Split view (11-17)
+
+Ctrl+Shift+M (was: flip the tab into phone view, which stays in the tab menu "View as a phone") now splits the
+tab: desktop page left, an independent phone page right (main.js `splitView`, `twin*`; CDP device metrics + touch).
+The phone follows the left page's navigations and reloads. Check: `--do=split --open=<url>` then
+`python tools/split-shot.py <out.png>` for the composite (off-screen shots do not paint the phone).

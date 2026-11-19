@@ -1329,8 +1329,16 @@ function layoutViews() {
     // A page goes on screen once it has something to show. Until then the UI shows its last picture, not white.
     const visible = wanted && t.painted;
     t.view.setVisible(visible);
-    if (!visible) continue;
     const fs_ = htmlFullscreen && id === activeId;
+    // Split (Ctrl+Shift+M): the page keeps the left part, its phone twin stands in the right part.
+    const sp = t.twin && wanted && !fs_ ? twinPlace(t, r) : null;
+    if (t.twin) twinShow(t, sp);
+    if (!visible) continue;
+    if (sp) {
+      t.view.setBounds(sp.left);
+      t.view.setBorderRadius(10);
+      continue;
+    }
     // A page in phone view stands phone-wide in the middle of its place.
     // A page in phone view stands at its device's size in the middle of its place (cut short if the place is).
     const dev = phoneOf(t.phone);
@@ -1395,6 +1403,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     const z = (settings.zooms || {})[hostOf(wc.getURL())] || 0;
     if (wc.getZoomLevel() !== z) wc.setZoomLevel(z);
     if (t.phone) emulate(wc);
+    if (t.twin) twinFollow(t);
     shield.reset(wc.id);
     trStop(t);
     t.lang = '';
@@ -1635,6 +1644,7 @@ function closeTab(id) {
   order.splice(i, 1);
   tabs.delete(id);
   delete rects[id];
+  splitClose(t);
   try {
     win.contentView.removeChildView(t.view);
   } catch {} // its page already gone (a site closed it)
@@ -1911,7 +1921,7 @@ function onKey(e, input, tab) {
   if (c && !s && k === 't') newTab();
   else if (c && s && k === 't') closed.length && reopenLast();
   else if (c && k === 'n') newWindow(s);
-  else if (c && s && k === 'm') activeId && phoneView(activeId);
+  else if (c && s && k === 'm') activeId && splitView(activeId);
   else if (c && !s && k === 'w') activeId && closeTab(activeId);
   else if (input.alt && !c && !s && k === 'p') activeId && pipToggle(tabs.get(activeId));
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
@@ -2015,6 +2025,103 @@ function phoneView(id, name) {
   // The page loads again only when what it is told it runs on changes; another size of the same kind just resizes.
   if (ua !== was) wc.reload();
   push();
+}
+// Ctrl+Shift+M: the page at desktop size on the left, the same address on your phone on the right.
+// The phone is a page of its own (own scroll, own state, a real phone's screen, user agent and touch);
+// it follows where the left page goes, and loads again when that one does. Ctrl+Shift+M again closes it.
+const TWIN = { pad: 24, bezel: 10, label: 30 };
+const twinFrame = (dev) =>
+  'data:text/html;charset=utf-8,' +
+  encodeURIComponent(
+    `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>` +
+      `html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:600 12px Bahnschrift,'Segoe UI',sans-serif;letter-spacing:.02em}` +
+      `b{display:block;height:${TWIN.label - 8}px;line-height:${TWIN.label - 8}px;margin:0 auto 8px;width:max-content;padding:0 12px;border-radius:11px;background:#141414;color:#f2f2f2;font-weight:600}` +
+      `b i{font-style:normal;color:#8c8c8c;font-weight:400;margin-left:8px}` +
+      `div{height:calc(100% - ${TWIN.label}px);border-radius:${30 + TWIN.bezel}px;background:#141414;box-shadow:inset 0 0 0 1.5px #3a3a3a}` +
+      `</style><b>${dev.name}<i>${dev.w} × ${dev.h}</i></b><div></div>`,
+  );
+function splitView(id) {
+  const t = tabs.get(id);
+  if (!t) return;
+  if (t.twin) {
+    splitClose(t);
+    layoutViews();
+    return push();
+  }
+  if (t.app || !t.url) return;
+  if (t.phone) phoneView(id, ''); // the left side is the desktop one
+  const dev = phoneOf(settings.phone) && phoneOf(settings.phone).os !== 'ipad' ? phoneOf(settings.phone) : PHONES[0];
+  const frame = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  frame.setBackgroundColor('#00000000');
+  frame.webContents.loadURL(twinFrame(dev)).catch(() => {});
+  const view = new WebContentsView({
+    webPreferences: { ...(t.w.private ? { session: t.w.ses } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+  });
+  view.setBackgroundColor('#ffffff');
+  for (const v of [frame, view]) {
+    v.setVisible(false);
+    win.contentView.addChildView(v);
+  }
+  const wc = view.webContents;
+  const ua = PHONE_UA(dev.os);
+  phones.set(wc, ua);
+  wc.setUserAgent(ua);
+  popupRules(wc);
+  wc.on('before-input-event', (e, input) => onKey(e, input, t));
+  t.twin = { view, frame, dev, scale: 0 };
+  try {
+    wc.debugger.attach('1.3');
+    wc.debugger.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }).catch(() => {});
+    wc.debugger.sendCommand('Emulation.setEmitTouchEventsForMouse', { enabled: true, configuration: 'mobile' }).catch(() => {});
+  } catch {}
+  layoutViews();
+  twinFollow(t);
+  push();
+}
+function twinFollow(t) {
+  const u = t.view.webContents.getURL() || t.url;
+  if (t.twin && isWeb(u)) t.twin.view.webContents.loadURL(u).catch(() => {});
+}
+// Where the two halves go inside the place r: the phone fits the height, the left page gets the rest.
+function twinPlace(t, r) {
+  const { pad, bezel, label } = TWIN;
+  const dev = t.twin.dev;
+  const scale = Math.min(1, (r.height - pad * 2 - label - bezel * 2) / dev.h);
+  const pw = Math.round(dev.w * scale);
+  const ph = Math.round(dev.h * scale);
+  const paneW = pw + bezel * 2 + pad * 2;
+  const fy = Math.round(r.y + (r.height - (ph + bezel * 2 + label)) / 2);
+  const fx = r.x + r.width - paneW + pad;
+  return {
+    scale,
+    left: { x: r.x, y: r.y, width: Math.max(200, r.width - paneW), height: r.height },
+    frame: { x: fx, y: fy, width: pw + bezel * 2, height: ph + bezel * 2 + label },
+    phone: { x: fx + bezel, y: fy + label + bezel, width: pw, height: ph },
+  };
+}
+function twinShow(t, sp) {
+  const { view, frame, dev } = t.twin;
+  view.setVisible(!!sp);
+  frame.setVisible(!!sp);
+  if (!sp) return;
+  frame.setBounds(sp.frame);
+  view.setBounds(sp.phone);
+  view.setBorderRadius(Math.round(30 * sp.scale) + 6);
+  if (Math.abs(sp.scale - t.twin.scale) < 0.001) return;
+  t.twin.scale = sp.scale;
+  const wc = view.webContents;
+  if (wc.debugger.isAttached()) wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: dev.w, height: dev.h, deviceScaleFactor: 3, mobile: true, scale: sp.scale }).catch(() => {});
+}
+function splitClose(t) {
+  if (!t || !t.twin) return;
+  const { view, frame } = t.twin;
+  t.twin = null;
+  for (const v of [view, frame]) {
+    try {
+      win.contentView.removeChildView(v);
+    } catch {}
+    if (v.webContents && !v.webContents.isDestroyed()) v.webContents.close();
+  }
 }
 const phoneItems = (id) => {
   const t = tabs.get(id);
@@ -2473,6 +2580,7 @@ function tabOut(id, pt) {
     t.group = 0;
     tidyGroups();
   }
+  splitClose(t);
   win.contentView.removeChildView(t.view);
   t.view.setVisible(false);
   const left = order.length;
@@ -3012,6 +3120,7 @@ function shotRun() {
     if (act === 'sounds') setTimeout(() => win.webContents.executeJavaScript(`(() => { const bad = []; let st = ''; for (const n of Sound.names()) { try { st = Sound.raw(n, 3); } catch (x) { bad.push(n + ': ' + x.message); } } return 'audio ' + st + ', failed: ' + (bad.join('; ') || 'none') })()`).then((r) => console.log('sounds:', r), (e) => console.log('sounds error:', String(e))), 4500);
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
+    if (act === 'split') setTimeout(() => splitView(order[0]), 2500);
     // --do=formfile: sends the first form of the page given by --open (one that posts into a new tab) and prints
     // what was downloaded and how many tabs are left.
     if (act === 'chat') {
@@ -3344,6 +3453,28 @@ function shotRun() {
         }
         // --tabshot: also picture the first page itself (the window picture can catch another Kani window).
         if (process.argv.includes('--tabshot') && order.length) fs.writeFileSync(SHOT.replace(/.png$/, '-tab.png'), (await tabs.get(order[0]).view.webContents.capturePage()).toPNG());
+        // --do=split: off-screen windows are pictured without their pages, so each page of the split is saved
+        // with where it sits (tools/split-shot.py lays them over the window picture).
+        const tw = act === 'split' && tabs.get(order[0]);
+        if (tw && tw.twin) {
+          const parts = [];
+          for (const [name, v] of [['left', tw.view], ['frame', tw.twin.frame], ['phone', tw.twin.view]]) {
+            const file = SHOT.replace(/\.png$/, `-${name}.png`);
+            try {
+              // the phone and its frame never paint off-screen; DevTools draws them anyway
+              const dbg = v.webContents.debugger;
+              if (name !== 'left' && !dbg.isAttached()) dbg.attach('1.3');
+              if (name === 'left') fs.writeFileSync(file, (await v.webContents.capturePage()).toPNG());
+              else fs.writeFileSync(file, Buffer.from((await dbg.sendCommand('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+            } catch (err) {
+              console.log('split part', name, String(err), v.getVisible && v.getVisible(), JSON.stringify(v.getBounds()));
+              continue;
+            }
+            parts.push({ file, ...v.getBounds() });
+          }
+          fs.writeFileSync(SHOT.replace(/\.png$/, '-split.json'), JSON.stringify(parts));
+          console.log('phone says:', await tw.twin.view.webContents.executeJavaScript('JSON.stringify({w: innerWidth, h: innerHeight, touch: navigator.maxTouchPoints, ua: navigator.userAgent.slice(0, 40)})'));
+        }
         const tshot = await tip.shot();
         if (tshot) fs.writeFileSync(SHOT.replace(/.png$/, '-tip.png'), tshot);
         const mshot = await menu.shot();

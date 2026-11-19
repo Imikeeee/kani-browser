@@ -438,7 +438,7 @@ function makePane(id) {
   const el = h(
     'div',
     { class: 'pane' },
-    h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span')), h('button', { class: 'phonesay', title: 'Pick another device, or go back to full width (Ctrl+Shift+M)' })),
+    h('div', { class: 'shot' }, h('img', { class: 'page', alt: '' }), h('div', { class: 'blank' }, h('b'), h('span')), h('button', { class: 'phonesay', title: 'Pick another device, or go back to full width' })),
     h('div', { class: 'cap' }, h('span', { class: 'fav' }), h('span', { class: 'name' }), h('span', { class: 'host' }), h('span', { class: 'num', hidden: '' }), h('button', { class: 'tl' }, ico('tile')), h('button', { class: 'x', title: 'Close tab' }, ico('close'))),
   );
   el.addEventListener('click', (e) => {
@@ -3833,7 +3833,7 @@ function buildLook() {
     ['Look and settings (this panel)', 'Ctrl+,'], ['Mail', 'Ctrl+M'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
     ['Downloads', 'Ctrl+J'], ['Ask Claude about this page', 'Ctrl+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
     ['Find on page', 'Ctrl+F'], ['Reload', 'Ctrl+R'], ['Back, forward', 'Alt+Left, Alt+Right'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
-    ['Whole screen', 'F11'], ['View as a phone', 'Ctrl+Shift+M'], ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
+    ['Whole screen', 'F11'], ['Desktop and phone side by side', 'Ctrl+Shift+M'], ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
   ];
   // Clearing takes two clicks: the first one says what you lose.
   const clearBtn = (label, warn, kind) => {
