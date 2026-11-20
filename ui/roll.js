@@ -125,6 +125,6 @@ const Roll = (() => {
   // A colour from outside (a site's own) as the accent on a ground: its hue and chroma stay, and only its
   // lightness moves, away from the ground, until what is written on it can be read.
   const onto = (h, ground) => hex(clear(lch(h), ground, 4.6, lum(ground) < 0.2));
-  return { roll, ratio, onto };
+  return { roll, ratio, onto, lch, hex };
 })();
 if (typeof module !== 'undefined') module.exports = Roll;

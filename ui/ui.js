@@ -3822,7 +3822,8 @@ function buildLook() {
     hue.style.background = `${band(swap ? p.b : p.a)} top / 100% 50% no-repeat, ${band(p.c && !swap ? p.c : swap ? p.a : p.b)} bottom / 100% 50% no-repeat`;
   };
   paintHue();
-  onLook = () => (paintHue(), paintStrength(), drawMine());
+  const tonesEl = toneEditor(set);
+  onLook = () => (paintHue(), paintStrength(), drawMine(), requestAnimationFrame(tonesEl.redraw));
   const presets = h('div', null);
   // Rolled and kept looks sit above the presets. Keep saves the roll in use for good; Remove on a kept one
   // puts it back among the rolled. Redrawn only when one of them or the pick changes.
@@ -3906,7 +3907,7 @@ function buildLook() {
   const pass = S.pass.state === 'ready' ? `Loaded, version ${S.pass.version}. Sign in once and it stays signed in.` : S.pass.state === 'error' ? 'Could not load: ' + S.pass.error : 'Not found. It is copied from Vivaldi when Vivaldi has it installed.';
   // Wide, Colours and Settings sit side by side; narrow (docked, or a small floating panel), two tabs pick one.
   const lookTabs = h('div', { class: 'lktabs' });
-  const lookBody = h('div', { class: 'scroll look', 'data-tab': lookTab }, ...lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys));
+  const lookBody = h('div', { class: 'scroll look', 'data-tab': lookTab }, ...lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl));
   (paneRoot || sheet).replaceChildren(
     h('header', null, h('h1', null, 'Look'), lookTabs),
     lookBody,
@@ -3921,8 +3922,97 @@ function buildLook() {
     ),
   );
 }
+// Yours: the five colours of the look in use as swatches; click one to set it by light, colour and hue (or a
+// hex). The first change turns what you see into a hand-made look among the rolled, so Keep saves it.
+const TONES = [['a', 'Ground', '--a'], ['b', 'Ink', '--b'], ['c', 'Accent', '--c'], ['d', 'Surface', '--a2'], ['e', 'Soft ink', '--b2']];
+const cssHex = (css) => {
+  const probe = h('i', { style: `color:${css};display:none` });
+  document.body.append(probe);
+  const resolved = getComputedStyle(probe).color;
+  probe.remove();
+  const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  x.fillStyle = resolved;
+  x.fillRect(0, 0, 1, 1);
+  return '#' + [...x.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join('');
+};
+function toneEditor(set) {
+  let open = '';
+  const sw = h('div', { class: 'tones' });
+  const ed = h('div', { class: 'tone-ed', hidden: '' });
+  const L = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '0.5' });
+  const C = h('input', { type: 'range', class: 'plain', min: '0', max: '37', step: '0.25' });
+  const H = h('input', { type: 'range', class: 'plain', min: '0', max: '360', step: '1' });
+  const hexIn = h('input', { class: 'hex', spellcheck: 'false', maxlength: '7' });
+  const shown = () => Object.fromEntries(TONES.map(([k, , v]) => [k, cssHex(`var(${v})`)]));
+  const handMade = () => {
+    const c = S.settings.custom;
+    return c && c.hand && !S.settings.hue && !S.settings.swap && (S.settings.strength ?? 100) === 100 ? c : null;
+  };
+  // What the swatches and sliders start from: the hand-made look itself, else the colours on screen now.
+  const tones = () => ({ ...shown(), ...(handMade() || {}) });
+  const put = (k, hex) => {
+    const base = handMade() || { ...shown(), id: Date.now().toString(36), name: 'Your own', how: 'made by hand', hand: true };
+    const p = { ...base, [k]: hex };
+    const rolls = [p, ...(S.settings.rolls || []).filter((r) => r.id !== p.id)].slice(0, 8);
+    const kept = (S.settings.kept || []).map((r) => (r.id === p.id ? p : r));
+    const patch = { custom: p, rolls, kept, hue: 0, swap: false, strength: 100 };
+    Object.assign(S.settings, patch);
+    set(patch);
+  };
+  const fromSliders = () => Roll.hex({ L: +L.value / 100, C: +C.value / 100, H: +H.value });
+  const paintSliders = (hex) => {
+    const { L: l, C: c, H: hh } = Roll.lch(hex);
+    const at = (ll, cc, hu) => `oklch(${ll} ${cc} ${hu})`;
+    L.style.background = `linear-gradient(to right in oklch, ${at(0, c, hh)}, ${at(0.5, c, hh)}, ${at(1, c, hh)})`;
+    C.style.background = `linear-gradient(to right in oklch, ${at(l, 0, hh)}, ${at(l, 0.37, hh)})`;
+    const st = [];
+    for (let d = 0; d <= 360; d += 30) st.push(at(l, Math.max(c, 0.04), d));
+    H.style.background = `linear-gradient(to right, ${st.join(', ')})`;
+  };
+  const load = (hex) => {
+    const { L: l, C: c, H: hh } = Roll.lch(hex);
+    L.value = String(l * 100);
+    C.value = String(c * 100);
+    H.value = String(hh);
+    hexIn.value = hex;
+    paintSliders(hex);
+  };
+  const draw = () => {
+    const t = tones();
+    sw.replaceChildren(...TONES.map(([k, name]) => h('button', { class: 'tone' + (open === k ? ' on' : ''), title: name + ' ' + t[k], onclick: () => ((open = open === k ? '' : k), draw(), open && load(tones()[k])) }, h('u', { style: `background:${t[k]}` }), h('span', null, name))));
+    ed.hidden = !open;
+  };
+  for (const s of [L, C, H]) s.addEventListener('input', () => {
+    const hex = fromSliders();
+    hexIn.value = hex;
+    paintSliders(hex);
+    put(open, hex);
+  });
+  hexIn.addEventListener('change', () => {
+    const v = hexIn.value.trim().replace(/^#?/, '#').toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(v)) (put(open, v), load(v));
+    else hexIn.value = tones()[open];
+  });
+  ed.append(
+    h('div', { class: 'line' }, h('label', null, 'Light'), L),
+    h('div', { class: 'line' }, h('label', null, 'Colour'), C),
+    h('div', { class: 'line' }, h('label', null, 'Hue'), H),
+    h('div', { class: 'line' }, h('label', null, 'Hex'), hexIn, h('button', { class: 'opt', onclick: () => ((open = ''), draw()) }, 'Done')),
+  );
+  ed.addEventListener('keydown', (e) => e.key === 'Escape' && (e.stopPropagation(), (open = ''), draw()));
+  draw();
+  const el = h('div', null, h('div', { class: 'line' }, h('label', null, 'Yours'), sw), ed);
+  // The swatches follow the look when it changes elsewhere (a preset, Roll, Swap); sliders being dragged stay put.
+  el.redraw = () => {
+    if (document.activeElement && ed.contains(document.activeElement)) return draw();
+    draw();
+    if (open) load(tones()[open]);
+  };
+  el.pick = (k) => ((open = k), draw(), load(tones()[k]));
+  return el;
+}
 // (the two halves of Look, built below and placed above)
-function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
+function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl) {
   return [
       h(
         'div',
@@ -3932,6 +4022,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys) {
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
+        tonesEl,
         // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
         h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 a surface, 5 a quiet ink' }, h('label', null, 'Roll'), (() => {
           const box = h('div', { class: 'seg' });

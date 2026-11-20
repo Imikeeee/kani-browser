@@ -3338,6 +3338,10 @@ function shotRun() {
       if (arg('glass')) settings.material = arg('glass') === 'planet' ? 'planet' : 'glass';
       setTimeout(() => cmd('look'), 4500);
       if (arg('scroll')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelector('#sheet .scroll').scrollTop = ${+arg('scroll')}`), 6000);
+      // --tone=0..4: that colour of Yours opened for changing
+      if (arg('tone')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelectorAll('.tone')[${+arg('tone') || 0}].click()`), 6000);
+      // --hex=ff3366: that colour typed in, to see it change Kani
+      if (arg('hex')) setTimeout(() => win.webContents.executeJavaScript(`(() => { const i = document.querySelector('.tone-ed .hex'); i.value = '${String(arg('hex')).replace(/[^0-9a-f]/gi, '')}'; i.dispatchEvent(new Event('change')); })()`), 6600);
     }
     // --do=livehome: the home page over the tabs, so the big card plays live.
     else if (act === 'livehome') {

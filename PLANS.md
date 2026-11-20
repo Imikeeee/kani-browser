@@ -30,6 +30,8 @@ asks for something new. Order inside a section = build order.
 ## Look
 
 - [x] Two, three, four and five tone looks; hue and strength sliders.
+- [x] Yours (11-20): the five colours of the look in use as swatches; click one to change it by light, colour, hue or hex. It becomes "Your own" among the rolled, Keep saves it. Picture: --do=lookpair --tone=2 --hex=ff4f9a.
+- [ ] Glass and Planet redone with care (Sean 11-20: "really roughly done, it breaks my heart"): next burst, start from a named gold-standard reference.
 - [x] Roll makes the number of tones you pick (Any, 2, 3, 4, 5); picking a number rolls one at once.
 - [ ] New materials beside Glass (Sean 11-12, wants whole-app feel changes like Liquid Glass): Paper, Print (two inks a hair off), E-ink (dots, flash on page change), Metal (light follows pointer). Waiting on his pick. He liked: links grow into pages, site-coloured tabs, follow the sun. Not: paper stack back, deck, develop.
 - [ ] Home empty space (Sean 11-12): playing now under Loop, today by the hour along the bottom, halfway-read pages on the right. Waiting on his pick.

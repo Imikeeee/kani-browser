@@ -946,3 +946,15 @@ body.gutdrag.gut-col, body.gutdrag.gut-col * { cursor: ns-resize !important; }
 .claude .lane-pics img { width: calc(50% - 3px); max-height: 160px; object-fit: cover; border-radius: 8px; cursor: zoom-in; background: var(--a2); }
 .claude .lane-pics img.big { width: 100%; max-height: none; object-fit: contain; cursor: zoom-out; }
 .claude .lane-event { padding: 2px 0 2px 12px; font-size: 11.5px; white-space: pre-wrap; }
+
+/* Look > Yours: the five colours of the look in use, each one opens light / colour / hue sliders */
+.tones { display: flex; gap: 6px; flex: 1; min-width: 0; }
+.tone { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 0; min-width: 0; flex: 1; text-align: center; }
+.tone u { display: block; height: 26px; border-radius: 7px; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 22%, transparent); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s, transform .18s cubic-bezier(.3, 1.6, .5, 1); }
+.tone:hover u { outline-color: color-mix(in oklch, var(--b) 35%, transparent); }
+.tone.on u { outline-color: var(--b); transform: translateY(-1px); }
+.tone span { font-size: 11px; color: var(--b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tone.on span { color: var(--b); }
+.tone-ed { margin: 8px 0 2px; padding: 4px 12px 8px; border-radius: 10px; background: var(--a2); }
+.tone-ed .hex { width: 92px; flex: none; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--a3); background: var(--a); color: var(--b); font: 12.5px Consolas, monospace; }
+.tone-ed .line .opt { margin-left: auto; }
