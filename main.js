@@ -1285,6 +1285,8 @@ function snapshot() {
         translated: t.tr ? t.tr.state : '',
         group: t.group,
         phone: t.phone ? `${t.phone}, ${phoneOf(t.phone).w} × ${phoneOf(t.phone).h}` : '',
+        // Ctrl+Shift+M: how wide the phone's side is, so the UI gives it its own ground instead of the page's picture
+        twin: t.twin ? t.twin.side || 0 : 0,
         audible: !!t.audible,
         muted: t.view.webContents.isAudioMuted(),
         marked: markSet.has(t.url),
@@ -1335,6 +1337,7 @@ function layoutViews() {
     if (t.twin) twinShow(t, sp);
     if (!visible) continue;
     if (sp) {
+      if (t.twin.side !== r.width - sp.left.width) ((t.twin.side = r.width - sp.left.width), setImmediate(push));
       t.view.setBounds(sp.left);
       t.view.setBorderRadius(10);
       continue;

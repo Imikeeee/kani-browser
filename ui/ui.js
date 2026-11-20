@@ -585,6 +585,8 @@ function layoutPanes(anim) {
     }
     el.classList.toggle('wait', !!tab.wait && mode !== 'over');
     el.classList.toggle('phone', !!tab.phone && mode !== 'over');
+    el.classList.toggle('twin', !!tab.twin && mode !== 'over');
+    if (tab.twin) el.style.setProperty('--tw', tab.twin + 'px');
     el.classList.toggle('seen', !!tab.seen);
     const ps = $('.phonesay', el);
     if (ps.textContent !== (tab.phone || '')) ps.textContent = tab.phone || '';
@@ -3943,7 +3945,9 @@ function toneEditor(set) {
   const C = h('input', { type: 'range', class: 'plain', min: '0', max: '37', step: '0.25' });
   const H = h('input', { type: 'range', class: 'plain', min: '0', max: '360', step: '1' });
   const hexIn = h('input', { class: 'hex', spellcheck: 'false', maxlength: '7' });
-  const shown = () => Object.fromEntries(TONES.map(([k, , v]) => [k, cssHex(`var(${v})`)]));
+  // As many as the look has: two for a two-tone look (ground and ink), up to five; Roll's number gives the count.
+  const has = () => TONES.filter(([k]) => k === 'a' || k === 'b' || curPal()[k]);
+  const shown = () => Object.fromEntries(has().map(([k, , v]) => [k, cssHex(`var(${v})`)]));
   const handMade = () => {
     const c = S.settings.custom;
     return c && c.hand && !S.settings.hue && !S.settings.swap && (S.settings.strength ?? 100) === 100 ? c : null;
@@ -3979,7 +3983,8 @@ function toneEditor(set) {
   };
   const draw = () => {
     const t = tones();
-    sw.replaceChildren(...TONES.map(([k, name]) => h('button', { class: 'tone' + (open === k ? ' on' : ''), title: name + ' ' + t[k], onclick: () => ((open = open === k ? '' : k), draw(), open && load(tones()[k])) }, h('u', { style: `background:${t[k]}` }), h('span', null, name))));
+    if (open && !has().some(([k]) => k === open)) open = '';
+    sw.replaceChildren(...has().map(([k, name]) => h('button', { class: 'tone' + (open === k ? ' on' : ''), title: name + ' ' + t[k], onclick: () => ((open = open === k ? '' : k), draw(), open && load(tones()[k])) }, h('u', { style: `background:${t[k]}` }), h('span', null, name))));
     ed.hidden = !open;
   };
   for (const s of [L, C, H]) s.addEventListener('input', () => {
@@ -4022,7 +4027,6 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
-        tonesEl,
         // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
         h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 a surface, 5 a quiet ink' }, h('label', null, 'Roll'), (() => {
           const box = h('div', { class: 'seg' });
@@ -4034,6 +4038,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
           } }, label));
           return box;
         })()),
+        tonesEl,
         h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), seg('siteAccent', [[false, 'From the look'], [true, 'From the site']])),
         ),
         presets,

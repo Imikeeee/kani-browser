@@ -958,3 +958,9 @@ body.gutdrag.gut-col, body.gutdrag.gut-col * { cursor: ns-resize !important; }
 .tone-ed { margin: 8px 0 2px; padding: 4px 12px 8px; border-radius: 10px; background: var(--a2); }
 .tone-ed .hex { width: 92px; flex: none; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--a3); background: var(--a); color: var(--b); font: 12.5px Consolas, monospace; }
 .tone-ed .line .opt { margin-left: auto; }
+
+/* Ctrl+Shift+M: the page's picture keeps to the left part; the phone stands on Kani's own ground, not on a
+   stretched copy of the page. */
+.pane.twin .shot { background: var(--a); }
+.pane.twin img.page { width: calc(100% - var(--tw, 0px)); border-radius: 10px; }
+.pane.twin .shot::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: var(--tw, 0px); background: var(--a); }
