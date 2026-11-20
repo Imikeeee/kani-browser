@@ -158,7 +158,9 @@ function applyLook() {
   if (p.e && !swap) root.setProperty('--b2', shift(p.e));
   else root.removeProperty('--b2');
   // Kani's menus are their own small window, so they are told the colours.
-  api.send('ui:look', { a: root.getPropertyValue('--a'), b: root.getPropertyValue('--b'), c: root.getPropertyValue('--c') });
+  // Tinted pages get these same colours, hue shift and strength included, so the page and Kani never disagree.
+  const tones = { a: cssHex('var(--a)'), b: cssHex('var(--b)'), c: cssHex('var(--c)'), d: p.d && !swap ? cssHex('var(--a2)') : null, e: p.e && !swap ? cssHex('var(--b2)') : null };
+  api.send('ui:look', { a: root.getPropertyValue('--a'), b: root.getPropertyValue('--b'), c: root.getPropertyValue('--c'), tones });
   Planet.tint();
 }
 
@@ -3927,7 +3929,7 @@ function buildLook() {
 // Yours: the five colours of the look in use as swatches; click one to set it by light, colour and hue (or a
 // hex). The first change turns what you see into a hand-made look among the rolled, so Keep saves it.
 const TONES = [['a', 'Ground', '--a'], ['b', 'Ink', '--b'], ['c', 'Accent', '--c'], ['d', 'Surface', '--a2'], ['e', 'Soft ink', '--b2']];
-const cssHex = (css) => {
+function cssHex(css) {
   const probe = h('i', { style: `color:${css};display:none` });
   document.body.append(probe);
   const resolved = getComputedStyle(probe).color;
@@ -3936,7 +3938,7 @@ const cssHex = (css) => {
   x.fillStyle = resolved;
   x.fillRect(0, 0, 1, 1);
   return '#' + [...x.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, '0')).join('');
-};
+}
 function toneEditor(set) {
   let open = '';
   const sw = h('div', { class: 'tones' });
@@ -3984,7 +3986,7 @@ function toneEditor(set) {
   const draw = () => {
     const t = tones();
     if (open && !has().some(([k]) => k === open)) open = '';
-    sw.replaceChildren(...has().map(([k, name]) => h('button', { class: 'tone' + (open === k ? ' on' : ''), title: name + ' ' + t[k], onclick: () => ((open = open === k ? '' : k), draw(), open && load(tones()[k])) }, h('u', { style: `background:${t[k]}` }), h('span', null, name))));
+    sw.replaceChildren(...has().map(([k, name]) => h('button', { class: 'tone' + (open === k ? ' on' : ''), title: name + ' ' + t[k], onclick: () => ((open = open === k ? '' : k), draw(), open && load(tones()[k])) }, h('u', { style: k === 'a' ? 'background:transparent' : `background:${t[k]}` }), h('span', null, name))));
     ed.hidden = !open;
   };
   for (const s of [L, C, H]) s.addEventListener('input', () => {

@@ -2251,7 +2251,27 @@ const allLook = () => settings.siteLook || (settings.material === 'planet' ? 'ti
 const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || allLook();
 // Planet: the darker tone is always the ground, as in the UI (ui.js applyLook), so the page and Kani agree.
 const darkFirst = (p) => { const v = sitelook.palette(p, false); const l = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return l(v.a) > l(v.b); };
-const lookPal = () => (settings.material === 'planet' ? sitelook.palette(curPal(), darkFirst(curPal()), true) : sitelook.palette(curPal(), settings.swap, false));
+// The colours as the UI shows them (hue shift, strength, swap and Planet's dark ground already applied), else
+// worked out here from the saved look before the UI has said.
+const lookPal = () => {
+  const t = uiLook && uiLook.tones;
+  if (t && t.a && t.b) return sitelook.palette(t, false, settings.material === 'planet');
+  return settings.material === 'planet' ? sitelook.palette(curPal(), darkFirst(curPal()), true) : sitelook.palette(curPal(), settings.swap, false);
+};
+// Tinted pages take a new look: one pass at a time, and only the latest colours, so dragging a slider never
+// queues up dozens of whole-page repaints (X lagged seconds behind and flashed).
+let retinting = false;
+let retintAgain = false;
+async function retint() {
+  if (retinting) return (retintAgain = true);
+  retinting = true;
+  do {
+    retintAgain = false;
+    const pal = lookPal();
+    await Promise.all([...tabs.values()].filter((t) => !t.lazy && !t.app && lookOf(t.url) === 'tint').map((t) => (viewGround(t, 'tint'), sitelook.apply(t.view.webContents, 'tint', pal))));
+  } while (retintAgain);
+  retinting = false;
+}
 // A tinted page with Planet on is see-through where its ground was, so the tab itself must not paint white under it.
 function viewGround(t, look) {
   if (!t || t.view.webContents.isDestroyed()) return;
@@ -2762,7 +2782,6 @@ function setupIpc() {
     applyLook();
     if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
     if (patch && ('material' in patch || 'siteLook' in patch)) for (const host of new Set([...tabs.values()].filter((t) => !t.lazy && !t.app).map((t) => hostOf(t.url)))) showLook(host, lookOf('https://' + host + '/'));
-    else if (patch && ('pair' in patch || 'swap' in patch || 'custom' in patch)) for (const t of tabs.values()) if (!t.lazy && lookOf(t.url) === 'tint') (viewGround(t, 'tint'), sitelook.apply(t.view.webContents, 'tint', lookPal()));
     push();
   });
   on('marks:toggle', () => markKey());
@@ -2786,7 +2805,9 @@ function setupIpc() {
   });
   on('ui:look', (l) => {
     menu.setLook(l);
+    const was = uiLook && JSON.stringify(uiLook.tones);
     uiLook = l;
+    if (l && l.tones && JSON.stringify(l.tones) !== was) retint();
   });
   // A hover hint for something in the UI: where the thing is comes in window points, the hint goes on the screen.
   on('tip:show', (o) => {
@@ -3339,6 +3360,8 @@ function shotRun() {
     else if (act === 'lookpair') {
       settings.pair = +arg('pair') || 0;
       if (arg('glass')) settings.material = arg('glass') === 'planet' ? 'planet' : 'glass';
+      // --tint=1: websites tinted, to see the page follow the look
+      if (arg('tint')) settings.siteLook = 'tint';
       setTimeout(() => cmd('look'), 4500);
       if (arg('scroll')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelector('#sheet .scroll').scrollTop = ${+arg('scroll')}`), 6000);
       // --tone=0..4: that colour of Yours opened for changing

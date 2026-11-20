@@ -31,6 +31,8 @@ asks for something new. Order inside a section = build order.
 
 - [x] Two, three, four and five tone looks; hue and strength sliders.
 - [x] Yours (11-20): the colours of the look in use as swatches, as many as it has tones (2 to 5), under Roll; click one to change it by light, colour, hue or hex. It becomes "Your own" among the rolled, Keep saves it. Picture: --do=lookpair --tone=2 --hex=ff4f9a.
+- [x] Roll redone (11-20): grounds are near-black, paper, deep colour or one bold vivid colour, never olive or khaki mud; accents at full colour; the quiet ink is the ink turned towards the ground, not a new colour.
+- [x] Sliders and tinted pages (11-20): pages take the colours exactly as Kani shows them (hue shift and strength too), one repaint at a time with only the latest colours. Picture: --do=lookpair --glass=1 --tint=1 --tone=1 --hex=ff5a1f.
 - [ ] Glass and Planet redone with care (Sean 11-20: "really roughly done, it breaks my heart"): next burst, start from a named gold-standard reference.
 - [x] Roll makes the number of tones you pick (Any, 2, 3, 4, 5); picking a number rolls one at once.
 - [ ] New materials beside Glass (Sean 11-12, wants whole-app feel changes like Liquid Glass): Paper, Print (two inks a hair off), E-ink (dots, flash on page change), Metal (light follows pointer). Waiting on his pick. He liked: links grow into pages, site-coloured tabs, follow the sun. Not: paper stack back, deck, develop.

@@ -67,37 +67,53 @@ const Roll = (() => {
   const WAYS = [['complementary', [180]], ['split-complementary', [150, 210]], ['triadic', [120, 240]], ['analogous', [32, -32]]];
 
   // want: how many tones (2 to 5); anything else lets the roll choose 3, 4 or 5.
+  // Hues that hold a lot of colour at their best lightness: what a bold ground or an accent is picked from, so a
+  // roll lands on signal orange, Klein blue or acid, not on beige or khaki.
+  const VIVID = [28, 40, 55, 128, 150, 185, 225, 264, 290, 325, 355];
+  // Dark yellows and greens (55 to 125) go olive and brown: a ground or accent there steps out of that band.
+  const unmud = (h, dark) => {
+    const t = turn(h);
+    return dark && t > 55 && t < 125 ? (t < 90 ? 45 : 140) : t;
+  };
   function roll(want) {
-    const kind = pick(['deep', 'deep', 'pale', 'pale', 'bold', 'bold']);
-    const H = rnd(0, 360);
-    let g = kind === 'deep' ? { L: rnd(0.15, 0.27), C: rnd(0.02, 0.085), H }
-      : kind === 'pale' ? { L: rnd(0.9, 0.96), C: rnd(0.012, 0.05), H }
-      : Math.random() < 0.55 ? { L: rnd(0.3, 0.44), C: rnd(0.15, 0.26), H } : { L: rnd(0.8, 0.9), C: rnd(0.13, 0.21), H };
-    const dark = g.L < 0.6;
-    // The ink keeps a trace of the ground's hue, so the two belong together.
-    let b = { L: dark ? rnd(0.93, 0.975) : rnd(0.15, 0.23), C: kind === 'bold' ? rnd(0.02, 0.06) : rnd(0.012, 0.04), H: H + pick([0, 0, 20, -20]) };
+    const kind = pick(['ink', 'ink', 'ink', 'paper', 'paper', 'paper', 'deep', 'deep', 'bold', 'bold']);
+    let H = rnd(0, 360);
+    let g;
+    if (kind === 'ink') g = { L: rnd(0.14, 0.2), C: rnd(0.006, 0.03), H };
+    else if (kind === 'paper') g = { L: rnd(0.94, 0.975), C: rnd(0.005, 0.025), H };
+    else if (kind === 'deep') g = { L: rnd(0.2, 0.3), C: rnd(0.07, 0.13), H: (H = unmud(H, true)) };
+    else {
+      H = pick(VIVID) + rnd(-6, 6);
+      // yellows and limes are only vivid when light; the rest at a middle lightness, as much colour as the screen has
+      g = turn(H) > 85 && turn(H) < 135 ? { L: rnd(0.88, 0.93), C: 0.3, H } : { L: rnd(0.47, 0.62), C: 0.32, H };
+      g = fit(g);
+    }
+    const dark = g.L < 0.66;
+    // The ink is near white or near black with a trace of the ground's hue, so the two belong together.
+    let b = { L: dark ? rnd(0.94, 0.975) : rnd(0.14, 0.2), C: rnd(0.008, 0.03), H: H + pick([0, 0, 20, -20]) };
     // If the ink does not reach 7:1, the ground moves away from it.
     for (let i = 0; i < 40 && ratio(hex(b), hex(g)) < 7.2; i++) g = { ...g, L: g.L + (dark ? -0.01 : 0.01) };
     b = clear(b, g, 7.2, dark);
 
-    const [how, steps] = pick(WAYS);
-    const cH = H + pick(steps);
-    // The accent takes the opposite end of lightness from the ground: analogous hues need that jump to be seen at all.
-    let c = dark ? { L: rnd(0.74, 0.87), C: rnd(0.13, 0.2), H: cH } : { L: rnd(0.42, 0.56), C: rnd(0.14, 0.22), H: cH };
-    if (kind === 'bold' && Math.random() < 0.4) c = { L: dark ? 0.95 : 0.2, C: rnd(0.03, 0.07), H: cH };
+    // The accent: on a near-neutral ground any vivid hue goes; on a coloured one, a harmony from its hue.
+    const neutral = g.C < 0.04;
+    const [how, steps] = neutral ? ['one colour on neutral', [0]] : pick(WAYS);
+    let cH = neutral ? pick(VIVID) + rnd(-8, 8) : H + pick(steps);
+    if (!dark) cH = turn(cH) > 55 && turn(cH) < 125 ? (turn(cH) < 90 ? 40 : 150) : cH;
+    // full colour, at a lightness that reads on the ground; fit() keeps as much colour as the screen can show
+    let c = fit(dark ? { L: rnd(0.72, 0.86), C: 0.32, H: cH } : { L: rnd(0.5, 0.62), C: 0.32, H: cH });
+    if (kind === 'bold' && Math.random() < 0.45) c = { L: dark ? 0.95 : 0.18, C: rnd(0.02, 0.05), H: cH };
     c = clear(c, g, 4.6, dark);
 
     const p = { a: hex(g), b: hex(b), c: hex(c), dark };
-    // Sometimes a surface tone (d) a step from the ground, and a quiet ink (e) on the harmony's other leg.
+    // Sometimes a surface tone (d) a clear step from the ground, and a quiet ink (e): the ink turned towards the
+    // ground, not a new colour, so secondary words stay calm.
     const r = Math.random();
     const n = want >= 2 && want <= 5 ? want : r > 0.72 ? 5 : r > 0.45 ? 4 : 3;
     if (n >= 4) {
-      const d = { L: g.L + (dark ? 0.05 : -0.045), C: g.C * 1.08, H: H + pick([0, 0, 10, -10]) };
+      const d = { L: g.L + (dark ? 0.065 : -0.055), C: g.C, H: g.H };
       p.d = hex(d);
-      if (n === 5) {
-        const eH = steps.length > 1 && how !== 'analogous' ? H + steps.find((s) => turn(H + s) !== turn(cH)) : (H + cH) / 2 + (Math.abs(cH - H) > 100 ? 90 : 0);
-        p.e = hex(clear({ L: dark ? 0.74 : 0.46, C: rnd(0.06, 0.11), H: eH }, d, 4.6, dark));
-      }
+      if (n === 5) p.e = hex(clear({ L: dark ? 0.7 : 0.45, C: Math.min(0.04, b.C + 0.015), H: b.H }, d, 4.6, dark));
     }
     let ga = nameOf(g);
     let ca = nameOf(c);
