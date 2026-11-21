@@ -137,7 +137,7 @@ span.fav { background: color-mix(in oklch, currentColor 22%, transparent); }
 #home .col { max-width: 1136px; margin: 0 auto; padding: 32px 48px 48px; }
 #home h1 { font-size: 52px; line-height: 56px; font-weight: 700; font-stretch: 75%; }
 #home .body { margin-top: 112px; transition: opacity .2s; }
-.shelves { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 22px; }
+.shelves { display: flex; flex-wrap: nowrap; gap: 22px; margin-bottom: 22px; overflow-x: auto; scrollbar-width: none; }
 .shelves .nm { font-size: 17px; font-weight: 600; color: var(--b2); padding: 4px 0; border-bottom: 2px solid transparent; transition: color .15s; }
 .shelves .nm:hover { color: var(--b); }
 .shelves .nm.sel { color: var(--b); border-bottom-color: var(--c); }

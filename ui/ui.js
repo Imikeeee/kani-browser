@@ -1505,10 +1505,21 @@ async function showHome(quiet) {
     ['Bookmarks', () => openSheet('marks')],
     ['Look and settings', () => openSheet('look')],
     ['What Kani can do', () => openSheet('about')],
-    hidden.length > 0 && '-',
-    hidden.length > 0 && ['Show on home', [...hidden.map((t) => [t, () => setHidden(hidden.filter((x) => x !== t))]), '-', ['All of them', () => setHidden([])]]],
+    '-',
+    // Every folder, ticked when it shows on home; click to show or hide it. Hidden ones stay in Bookmarks.
+    folders.length > 0 && ['Shelves on home', [
+      ...folders.map((f) => [(hidden.includes(f.title) ? '' : '✓ ') + f.title, () => setHidden(hidden.includes(f.title) ? hidden.filter((x) => x !== f.title) : [...hidden, f.title])]),
+      '-',
+      ['Show all', hidden.length > 0 && (() => setHidden([]))],
+      ['Hide all', () => setHidden(folders.map((f) => f.title))],
+    ]],
+    [S.settings.homePad ? 'Hide the loop pad' : 'Show the loop pad', () => {
+      api.send('settings:set', { homePad: !S.settings.homePad });
+      S.settings.homePad = !S.settings.homePad;
+      showHome(true);
+    }],
   ];
-  homeEl.replaceChildren(col, padBox());
+  homeEl.replaceChildren(col, ...(S.settings.homePad ? [padBox()] : []));
   if (!quiet) M.animate(homeEl, { opacity: [0, 1] }, SOFT);
   pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
   if (renameShelf) {

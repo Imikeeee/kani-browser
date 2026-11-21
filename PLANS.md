@@ -23,6 +23,8 @@ asks for something new. Order inside a section = build order.
       play the video itself. Click goes full size with the card growing into the page.
 - [x] The big first card on a shelf is live by default (it's the one you look at).
 - [ ] Shelves: reorder by drag, rename, hide (done), colour per shelf.
+- [x] Shelves on home (Sean 11-20): right-click home > Shelves on home ticks which folders show; hidden ones stay in Bookmarks. The row stays one line. Loop pad off home by default (right-click home > Show the loop pad).
+- [ ] Today's One (Sean 11-20, said go): one thing to read, big, on home, picked from sources he chooses (What feeds you). Then tap-a-word meanings. Spark and the like/less taps he didn't like: skip.
 - [ ] Drag a card onto a shelf name to move it there. Drag to reorder inside a shelf.
 - [ ] Choose per shelf: big-first mosaic, even grid, or plain list.
 - [ ] Your own feeds on home (RSS, subreddits, YouTube channels) next to Hacker News.
