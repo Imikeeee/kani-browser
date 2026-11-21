@@ -1005,3 +1005,7 @@ body.wild #bar.new #list { background: rgb(0 0 0 / .78); border-radius: 0 0 10px
 body.wild #bar.new #list li.sel { background: rgb(255 255 255 / .1); }
 body.wild .shelf .site.big { flex-direction: row; grid-column: auto; grid-row: auto; }
 body.wild #home .col::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(42% 26% at 50% 33%, rgb(0 0 0 / .5), transparent); }
+/* typing: the line opens out so results show their whole address */
+body.wild #bar.new { transition: width .25s cubic-bezier(.2, .8, .2, 1); }
+body.wild #bar.new:not(.empty) { width: min(820px, calc(100% - 96px)); }
+body.wild #bar.new #list .name { max-width: 50%; }
