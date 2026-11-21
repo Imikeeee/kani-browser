@@ -40,7 +40,8 @@ asks for something new. Order inside a section = build order.
 - [x] Wild sharper, deeper, calmer (Sean 11-21): 120k finer points at full resolution, scene spread from near to far with a slow drifting camera and soft near points, the middle kept dim behind the day and search.
 - [x] Shelf names (Sean 11-21): all names always show in a column; click one and its sites open right under it, click it again to close. Never on hover: he moves fast and a list that shifted under the pointer made him click the wrong site.
 - [x] Scenes alive, first pass (Sean 11-21): wind gusts roll through the garden, mushrooms breathe light, flowers open and close; jellyfish pulse and swim with trailing tentacles, kelp waves upward with light running up it, schools of fish cross; things near the pointer lean away and brighten. Same 120k points, no extra cost.
-- [ ] More scenes (moss forest, coral reef, night desert) and the drawing styles (ASCII, dither, halftone, colour field).
+- [x] More scenes (Sean 11-21): Coral reef, Night desert, Northern lights beside the garden and sea; Always changing flows through all five. Two slots on the graphics card, so more scenes cost nothing to draw.
+- [ ] Drawing styles (ASCII, dither, halftone, colour field, from The Grid's scene styles) for any scene.
 - [ ] Scenes alive, if the first pass isn't enough (Sean 11-21): garden and sea feel placed and still; make them live (sway, drift, swim, pulse) and more beautiful, and add more scenes. Style references he showed: ASCII, 1-bit dither, colour field, halftone (The Grid's scene styles).
 - [ ] Home second tabs (Sean 11-21): Fresh finds (a short daily list of new things from sources he picks) and Your own trail (saved, half-read pages and jotted ideas brought back).
 - [ ] Wild scenes (Sean 11-20): pick one scene to keep (garden, sea, moss forest, coral reef, night desert) or Cycle, which flows from one to the next.

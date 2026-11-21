@@ -1519,7 +1519,7 @@ async function showHome(quiet) {
     : h('h1', null, date);
   const col = h('div', { class: 'col' }, title, h('div', { class: 'body' }, nav, grid, more));
   if (wild) {
-    const scenes = [['garden', 'Night garden'], ['sea', 'Deep sea'], ['cycle', 'Always changing']];
+    const scenes = [['garden', 'Night garden'], ['sea', 'Deep sea'], ['reef', 'Coral reef'], ['desert', 'Night desert'], ['aurora', 'Northern lights'], ['cycle', 'Always changing']];
     const cur = S.settings.wildScene || 'cycle';
     // Only the scene you're on shows; the pointer over it opens the rest. Right-click for the same choices.
     const box = h('div', { class: 'scenes' });
