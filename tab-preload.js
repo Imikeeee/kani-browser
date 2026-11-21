@@ -33,12 +33,19 @@ else webFrame.executeJavaScript(swap);
 
 // A page's "choose file" opens Atrium's picker (when Atrium is on this PC) instead of Windows' window. The files
 // come back from Kani's main process and are put in the page's file box as if chosen the usual way.
+// Many upload buttons take the window getting focus back as "the file window closed with nothing picked" and throw
+// their file box away. Atrium's window closes a moment before its files arrive here, so the page doesn't hear that
+// focus until the files are in its box.
+let picking = false;
+window.addEventListener('focus', (e) => { if (picking) e.stopImmediatePropagation(); }, true);
 if (ipcRenderer.sendSync('page:hasAtrium')) {
   document.addEventListener('click', (e) => {
     const el = e.composedPath()[0];
     if (!(el instanceof HTMLInputElement) || el.type !== 'file' || el.disabled || el.webkitdirectory) return;
     e.preventDefault();
-    ipcRenderer.invoke('page:pickFiles', { multi: el.multiple, accept: el.accept || '' }).then((files) => {
+    picking = true;
+    const done = () => setTimeout(() => { picking = false; }, 300);
+    ipcRenderer.invoke('page:pickFiles', { multi: el.multiple, accept: el.accept || '' }).finally(done).then((files) => {
       if (!files || !files.length) return el.dispatchEvent(new Event('cancel'));
       const dt = new DataTransfer();
       for (const f of files) dt.items.add(new File([f.data], f.name, { type: f.type, lastModified: f.mtime }));
