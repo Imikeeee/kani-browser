@@ -968,3 +968,40 @@ body.gutdrag.gut-col, body.gutdrag.gut-col * { cursor: ns-resize !important; }
 .pane.twin .shot { background: var(--a); }
 .pane.twin img.page { width: calc(100% - var(--tw, 0px)); border-radius: 10px; }
 .pane.twin .shot::after { content: ''; position: absolute; top: 0; bottom: 0; right: 0; width: var(--tw, 0px); background: var(--a); }
+
+/* Wild home: the scene fills the window (after Unseen Studio: small things at the edges, one big moment in the
+   middle). One family, Bahnschrift; contrast comes from weight and size. Sites are a plain list down the left,
+   scenes are picked on the right, and the search is a short line under the day. */
+body.wild #home { overflow: hidden; }
+body.wild #home .col { max-width: none; height: 100%; padding: 0; position: relative; }
+body.wild #home h1 { position: absolute; left: 0; right: 0; top: 19%; text-align: center; font-stretch: 100%; pointer-events: none;
+  font-size: clamp(56px, 7.6vw, 112px); line-height: .94; letter-spacing: -.035em; color: #f4f0e8; }
+body.wild #home h1 span { display: block; font-weight: 200; }
+body.wild #home h1 b { display: block; font-weight: 600; }
+body.wild #home .body { position: absolute; left: 40px; top: 36px; bottom: 32px; width: 250px; margin: 0; display: flex; flex-direction: column; }
+body.wild .shelves { flex-wrap: wrap; gap: 6px 16px; margin-bottom: 18px; overflow: visible; }
+body.wild .shelves .nm { font-size: 15px; font-weight: 400; color: #f4f0e870; border: 0; padding: 0; }
+body.wild .shelves .nm:hover { color: #f4f0e8; }
+body.wild .shelves .nm.sel { font-size: 20px; font-weight: 600; color: #f4f0e8; }
+body.wild .shelf { display: flex; flex-direction: column; gap: 0; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none;
+  -webkit-mask: linear-gradient(#000 calc(100% - 60px), transparent); padding-bottom: 50px; }
+body.wild .shelf .site { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; color: #f4f0e8; white-space: nowrap; min-width: 0; }
+body.wild .shelf .site .shot { display: none; }
+body.wild .shelf .site .name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 500; min-width: 0; flex: none; max-width: 70%; }
+body.wild .shelf .site .name span { overflow: hidden; text-overflow: ellipsis; }
+body.wild .shelf .site .host { font-size: 12px; opacity: .45; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+body.wild .shelf .site:hover .name { transform: translateX(4px); }
+body.wild .shelf .site .name { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+body.wild .shelf .none, body.wild .more { color: #f4f0e8a0; }
+body.wild #home .scenes { position: absolute; right: 40px; top: 36px; text-align: right; }
+body.wild #home .scenes div { font-size: 24px; font-weight: 300; line-height: 1.45; letter-spacing: -.01em; color: #f4f0e870; cursor: pointer; transition: color .15s; }
+body.wild #home .scenes div:hover { color: #f4f0e8c0; }
+body.wild #home .scenes div.sel { color: #f4f0e8; }
+body.wild #home .scenes div.cyc { margin-top: 10px; font-size: 14px; font-weight: 400; }
+body.wild #bar.new { top: calc(19% + clamp(56px, 7.6vw, 112px) * 1.88 + 30px); width: min(380px, calc(100% - 96px)); background: transparent; color: #f4f0e8; border-radius: 0; overflow: visible; }
+body.wild #bar.new #q { height: 42px; padding: 0 2px; font-size: 16px; border-bottom: 1px solid #f4f0e866; caret-color: #f4f0e8; }
+body.wild #bar.new #q::placeholder { color: #f4f0e899; }
+body.wild #bar.new #list { background: rgb(0 0 0 / .78); border-radius: 0 0 10px 10px; }
+body.wild #bar.new #list li.sel { background: rgb(255 255 255 / .1); }
+body.wild .shelf .site.big { flex-direction: row; grid-column: auto; grid-row: auto; }
+body.wild #home .col::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(42% 26% at 50% 33%, rgb(0 0 0 / .5), transparent); }

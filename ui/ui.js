@@ -1416,7 +1416,7 @@ async function showHome(quiet) {
         h('div', { class: 'host' }, s.host),
       );
       card.addEventListener('click', (e) => openSite(card, s.url, e));
-      liveCard(card, s.url, i === 0);
+      if (!wild) liveCard(card, s.url, i === 0); // Wild's list has no pictures to play in
       onMenu(card, () => [
         ['Open in a new tab', () => openBg(s.url)],
         S.tabs.length > 0 && ['Open beside this page', () => leaveTo(s.url, { shiftKey: true })],
@@ -1495,7 +1495,30 @@ async function showHome(quiet) {
     }),
     h('div', { class: 'nm add', title: 'New folder', onclick: newFolder }, '+'),
   );
-  const col = h('div', { class: 'col' }, h('h1', null, date), h('div', { class: 'body' }, nav, grid, more));
+  // Wild: the scene fills the window. The day sits large in the middle, the shelves become a list down the left and
+  // the scenes are picked on the right; Always changing flows through them all.
+  const wild = S.settings.material === 'wild';
+  const now = new Date();
+  const part = ['night', 'night', 'morning', 'afternoon', 'evening', 'night'][Math.floor(now.getHours() / 4)];
+  const title = wild
+    ? h('h1', null, h('span', null, now.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + part), h('b', null, now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })))
+    : h('h1', null, date);
+  const col = h('div', { class: 'col' }, title, h('div', { class: 'body' }, nav, grid, more));
+  if (wild) {
+    const scenes = [['garden', 'Night garden'], ['sea', 'Deep sea'], ['cycle', 'Always changing']];
+    const cur = S.settings.wildScene || 'cycle';
+    col.append(
+      h('div', { class: 'scenes' }, ...scenes.map(([k, name]) => h('div', {
+        class: (k === cur ? 'sel ' : '') + (k === 'cycle' ? 'cyc' : ''),
+        onclick: (e) => {
+          api.send('settings:set', { wildScene: k });
+          S.settings.wildScene = k;
+          Wild.scene(k);
+          [...e.currentTarget.parentNode.children].forEach((x) => x.classList.toggle('sel', x === e.currentTarget));
+        },
+      }, name))),
+    );
+  }
   // The same menu anywhere on the home page, the empty sides included.
   homeMenu = () => [
     ['New folder', newFolder],
@@ -4650,6 +4673,8 @@ api.on('state', (s) => {
   Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
   Planet.set(S.settings.material === 'planet');
   Wild.set(S.settings.material === 'wild');
+  Wild.scene(S.settings.wildScene || 'cycle');
+  if (was && was.settings.material !== S.settings.material && (was.settings.material === 'wild' || S.settings.material === 'wild') && !homeEl.hidden) showHome(true);
   if (first) {
     const p = padState();
     if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start]), 600);

@@ -110,18 +110,41 @@ const Wild = (() => {
     else if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }
   const HOLD = 14, MORPH = 4.5;
+  // Which scene shows: 'cycle' flows garden > sea > garden for ever; 'garden' or 'sea' holds one, and picking the
+  // other flows into it once. cur is the scene on screen (0 garden, 1 sea), mFrom the time a picked morph began.
+  let mode = 'cycle', cur = 0, mFrom = -1, cOff = 0, lastT = 0;
+  function scene(m) {
+    if (m === mode) return;
+    if (!lastT && m !== 'cycle') return void ((mode = m), (cur = m === 'sea' ? 1 : 0)); // before the first frame: no flow
+    if (mode === 'cycle') cur = cycNow().k;
+    mode = m;
+    if (m === 'cycle') cOff = lastT - cur * (HOLD + MORPH);
+    else if ((m === 'sea' ? 1 : 0) !== cur && mFrom < 0) mFrom = lastT;
+  }
+  function cycNow() {
+    const cyc = HOLD + MORPH, T = lastT - cOff, n = Math.floor(T / cyc), ph = T - n * cyc;
+    return { fr: n % 2, u: ph < HOLD ? 0 : ((ph - HOLD) / MORPH) * 1.5, k: ph < HOLD ? n % 2 : (n + 1) % 2 };
+  }
   function frame(now) {
     raf = 0;
     if (!seen()) return;
-    const T = (now - t0) / 1000, cyc = HOLD + MORPH, n = Math.floor(T / cyc), ph = T - n * cyc;
+    const T = (now - t0) / 1000;
+    lastT = T;
+    let fr = cur, u = 0;
+    if (mode === 'cycle') ({ fr, u } = cycNow());
+    else if (mFrom >= 0) {
+      const k = (T - mFrom) / MORPH;
+      if (k >= 1) (cur = 1 - cur), (mFrom = -1), (fr = cur);
+      else u = k * 1.5;
+    }
     const w = canvas.width, h = canvas.height;
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(U.Rz, w, h);
     gl.uniform1f(U.T, T);
-    gl.uniform1f(U.U, ph < HOLD ? 0 : ((ph - HOLD) / MORPH) * 1.5);
-    gl.uniform1f(U.Fr, n % 2);
+    gl.uniform1f(U.U, u);
+    gl.uniform1f(U.Fr, fr);
     gl.uniform1f(U.Sz, (1.5 * h) / 700);
     gl.uniform1f(U.Gl, 1);
     gl.drawArrays(gl.POINTS, 0, U.N);
@@ -144,5 +167,5 @@ const Wild = (() => {
     if (canvas) canvas.hidden = !on;
     wake();
   }
-  return { set };
+  return { set, scene };
 })();
