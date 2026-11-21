@@ -152,6 +152,7 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 .shelf { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 16px; }
 .shelf .site.big { grid-column: span 2; grid-row: span 2; display: flex; flex-direction: column; }
 .shelf .site.big .shot { flex: 1; aspect-ratio: auto; min-height: 0; }
+.shelf .site.big .shot img { position: absolute; inset: 0; } /* a tall page picture must not stretch the rows */
 .shelf .site.big .shot b { font-size: 120px; }
 .shelf .none { grid-column: 1 / -1; padding: 0; }
 .more { margin-top: 22px; color: var(--b2); text-decoration: underline; text-underline-offset: 3px; }
