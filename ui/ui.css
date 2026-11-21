@@ -913,6 +913,9 @@ body.glass .claude .say.me, body.glass .dock .seg .opt:not(.sel) { background: c
 body.planet { background: var(--a); }
 body.planet #home { background: color-mix(in oklch, var(--a) 18%, transparent); }
 body.planet #stage:has(> #home:not([hidden])) #panes { visibility: hidden; }
+#wild { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; display: block; pointer-events: none; }
+body.wild #home { background: transparent; }
+body.wild #stage:has(> #home:not([hidden])) #panes { visibility: hidden; }
 body.planet .pane .shot { background: transparent; } /* under a tinted page the world shows through its ground */
 body.planet:not(.covered) .pane.has img.page { display: none; }
 

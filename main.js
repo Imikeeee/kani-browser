@@ -3359,7 +3359,7 @@ function shotRun() {
     // --do=lookpair --pair=N: that look applied and the Look sheet open.
     else if (act === 'lookpair') {
       settings.pair = +arg('pair') || 0;
-      if (arg('glass')) settings.material = arg('glass') === 'planet' ? 'planet' : 'glass';
+      if (arg('glass')) settings.material = ['planet', 'wild'].includes(arg('glass')) ? arg('glass') : 'glass';
       // --tint=1: websites tinted, to see the page follow the look
       if (arg('tint')) settings.siteLook = 'tint';
       setTimeout(() => cmd('look'), 4500);

@@ -133,9 +133,9 @@ function applyLook() {
   const { hue } = S.settings;
   if (onLook) onLook();
   const p = curPal();
-  // The planet is night: whatever Swap says, the darker tone is the ground and the lighter one the ink, so the
+  // The planet (and Wild) is night: whatever Swap says, the darker tone is the ground and the lighter one the ink, so the
   // words stay readable on space.
-  const swap = S.settings.material === 'planet' ? lightColour(p.a) : S.settings.swap;
+  const swap = S.settings.material === 'planet' || S.settings.material === 'wild' ? lightColour(p.a) : S.settings.swap;
   const shift = (c) => (hue ? `oklch(from ${c} l c calc(h + ${hue}))` : c);
   // Strength turns the ground colour down towards grey and leaves the ink and accent alone.
   const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
@@ -4060,8 +4060,8 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         'div',
         { class: 'lk-set' },
       h('h2', null, 'Material'),
-      h('p', null, 'Matte is solid. Glass lets the page show through what floats over it, bent at the rim. Planet puts a turning world behind everything, websites included.'),
-      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['planet', 'Planet']]),
+      h('p', null, 'Matte is solid. Glass lets the page show through what floats over it, bent at the rim. Planet puts a turning world behind everything, websites included. Wild puts a living night garden behind home that now and then flows into a deep sea.'),
+      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['planet', 'Planet'], ['wild', 'Wild']]),
       h('h2', null, 'Websites'),
       h('p', null, 'As made shows sites in their own colours. Tint gives every site your two tones (and with Planet, the world behind it). A site set on its own, from the look button by the address, keeps its setting.'),
       seg('siteLook', [[null, 'Follow material'], ['off', 'As made'], ['tint', 'Tint']]),
@@ -4650,6 +4650,7 @@ api.on('state', (s) => {
   if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw();
   Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
   Planet.set(S.settings.material === 'planet');
+  Wild.set(S.settings.material === 'wild');
   if (first) {
     const p = padState();
     if (p.kept[p.start]) setTimeout(() => padPlayOnce(p.kept[p.start]), 600);
