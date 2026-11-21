@@ -1404,12 +1404,20 @@ async function showHome(quiet) {
   const nav = h('div', { class: 'shelves' });
   // Wild: the shelf names stay put; clicking one opens its sites right under it, clicking it again closes it.
   // Nothing opens or closes on hover, so nothing moves under a fast pointer.
-  const shut = () => {
+  // The list slides open and shut (a calm spring, no bounce); names below it move with it, never on hover.
+  const OPEN = { type: 'spring', bounce: 0, visualDuration: 0.32 };
+  const shut = (anim) => {
     shelfShut = true;
-    grid.hidden = more.hidden = true;
+    more.hidden = true;
     [...nav.children].forEach((b) => b.classList.remove('sel'));
+    if (!anim) return void (grid.hidden = true);
+    M.animate(grid, { height: [grid.offsetHeight, 0], opacity: 0 }, OPEN).then(() => {
+      if (!shelfShut) return;
+      grid.hidden = true;
+      grid.style.height = grid.style.opacity = '';
+    });
   };
-  const pick = async (name, still) => {
+  const pick = async (name, still, anim) => {
     lastShelf = name;
     shelfShut = false;
     grid.hidden = false;
@@ -1464,6 +1472,12 @@ async function showHome(quiet) {
     });
     api.send('live:stop', '*');
     grid.replaceChildren(...cards);
+    if (wild && anim) {
+      grid.style.height = grid.style.opacity = '';
+      const full = grid.scrollHeight;
+      M.animate(grid, { height: [0, full], opacity: [0, 1] }, OPEN).then(() => (grid.style.height = ''));
+      cards.forEach((c, i) => M.animate(c, { opacity: [0, 1], x: [-8, 0] }, { ...OPEN, delay: 0.03 + i * 0.022 }));
+    }
     if (!cards.length) grid.append(h('p', { class: 'none' }, here ? 'Nothing in this folder yet. Drag a site onto its name, or right-click a site and pick Move to.' : 'The sites you visit most will show here, as you last saw them.'));
     const total = here ? here.count : 0;
     more.hidden = total <= list.length;
@@ -1473,7 +1487,7 @@ async function showHome(quiet) {
   nav.append(
     ...names.map((n) => {
       const f = folders.find((x) => x.title === n);
-      const el = h('div', { class: 'nm', 'data-name': n, onclick: () => (wild && lastShelf === n && !shelfShut ? shut() : pick(n)) }, n);
+      const el = h('div', { class: 'nm', 'data-name': n, onclick: () => (wild && lastShelf === n && !shelfShut ? shut(true) : pick(n, false, true)) }, n);
       if (!f) return el;
       const i = folders.indexOf(f);
       const rename = async () => {
