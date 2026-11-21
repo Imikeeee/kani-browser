@@ -1507,17 +1507,21 @@ async function showHome(quiet) {
   if (wild) {
     const scenes = [['garden', 'Night garden'], ['sea', 'Deep sea'], ['cycle', 'Always changing']];
     const cur = S.settings.wildScene || 'cycle';
-    col.append(
-      h('div', { class: 'scenes' }, ...scenes.map(([k, name]) => h('div', {
-        class: (k === cur ? 'sel ' : '') + (k === 'cycle' ? 'cyc' : ''),
-        onclick: (e) => {
-          api.send('settings:set', { wildScene: k });
-          S.settings.wildScene = k;
-          Wild.scene(k);
-          [...e.currentTarget.parentNode.children].forEach((x) => x.classList.toggle('sel', x === e.currentTarget));
-        },
-      }, name))),
-    );
+    // Only the scene you're on shows; the pointer over it opens the rest. Right-click for the same choices.
+    const box = h('div', { class: 'scenes' });
+    const choose = (k) => {
+      api.send('settings:set', { wildScene: k });
+      S.settings.wildScene = k;
+      Wild.scene(k);
+      [...box.children].forEach((x) => x.classList.toggle('sel', x.dataset.k === k));
+    };
+    box.append(...scenes.map(([k, name]) => h('div', { 'data-k': k, class: (k === cur ? 'sel ' : '') + (k === 'cycle' ? 'cyc' : ''), onclick: () => choose(k) }, name)));
+    onMenu(box, () => [
+      ...scenes.map(([k, name]) => [(S.settings.wildScene || 'cycle') === k ? '✓ ' + name : name, () => choose(k)]),
+      '-',
+      ['Look and settings', () => openSheet('look')],
+    ]);
+    col.append(box);
   }
   // The same menu anywhere on the home page, the empty sides included.
   homeMenu = () => [

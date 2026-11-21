@@ -1009,3 +1009,8 @@ body.wild #home .col::before { content: ""; position: absolute; inset: 0; pointe
 body.wild #bar.new { transition: width .25s cubic-bezier(.2, .8, .2, 1); }
 body.wild #bar.new:not(.empty) { width: min(820px, calc(100% - 96px)); }
 body.wild #bar.new #list .name { max-width: 50%; }
+/* the scene list folds to the one you're on; the pointer opens it */
+body.wild #home .scenes { padding: 0 0 12px 40px; }
+body.wild #home .scenes div { max-height: 40px; overflow: hidden; transition: max-height .3s cubic-bezier(.2, .8, .2, 1), opacity .25s, color .15s, margin .3s; }
+body.wild #home .scenes:not(:hover) div:not(.sel) { max-height: 0; opacity: 0; margin-top: 0; }
+body.wild #home .scenes:not(:hover) div.sel.cyc { font-size: 24px; font-weight: 300; }
