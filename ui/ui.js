@@ -660,12 +660,11 @@ function makeTab(t) {
   el.addEventListener('auxclick', (e) => {
     if (e.button !== 1) return;
     const now = performance.now();
-    // A worn middle button can bounce a second click 200-300 ms later, onto the tab that just slid under the
-    // pointer. Two real middle clicks that fast are rare, so the second one waits out 400 ms.
-    // Bounces also came later than that (Sean, Nov 14: one middle click, two tabs gone, now and then). A bounce is
-    // a press of a few milliseconds, a finger's press is longer, so a quick press soon after a close is ignored too.
+    // A worn middle button can bounce a second click soon after a close, onto the tab that just slid under the
+    // pointer (Sean, Nov 14). A bounce is a press of a few milliseconds and a finger's press is longer, so only a
+    // quick press soon after a close is ignored; real clicks can come as fast as he likes (Nov 21: spam-closing).
     const press = now - midDown;
-    if (now - lastMid < 400 || (now - lastMid < 900 && press < 45)) return;
+    if (now - lastMid < 90 || (now - lastMid < 900 && press < 45)) return;
     lastMid = now;
     mouseClose(t.id);
   });
