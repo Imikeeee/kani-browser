@@ -2050,20 +2050,33 @@ const twinFrame = (dev) =>
 // down), clicks, typing and link follows; Kani collects both queues ten times a second and plays them on the other page. Played
 // events are not the user's (isTrusted false) and scrolling goes quiet a moment after one, so nothing echoes back.
 // Pages that lay themselves out differently on a phone can miss a click or a field; scrolling and links always land.
+// A button is found on the other side the way a person would find it: by what it says (its label, or its link), and
+// which one of that name it is; its place in the page is only the last resort, since phone and desktop layouts of
+// one app (The Grid) are built differently. Presses go as pointer down/up and click, so menus that open on press work.
 const SYNC_JS = `(() => { if (window.__ks) return; const K = (window.__ks = { quiet: 0, q: [] });
 const say = (m) => K.q.length < 50 && K.q.push(m);
 const path = (el) => { const p = []; for (; el && el.nodeType === 1 && el !== document.documentElement; el = el.parentElement) { let i = 1; for (let s = el.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === el.tagName) i++; p.unshift(el.tagName.toLowerCase() + ':nth-of-type(' + i + ')'); } return p.join('>'); };
 const find = (p) => { try { return document.querySelector(':root>' + p); } catch { return null; } };
 const se = () => document.scrollingElement || document.documentElement;
+const HITS = 'a[href],button,[role=button],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=tab],[role=option],[role=switch],[role=checkbox],[role=radio],label,summary,select,input[type=checkbox],input[type=radio],input[type=button],input[type=submit]';
+const FIELDS = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,select';
+const txt = (el) => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+const kind = (el) => el.getAttribute('role') || el.tagName.toLowerCase();
+const shown = (el) => el.getClientRects().length > 0;
+const named = (el) => el.getAttribute('name') || el.getAttribute('placeholder') || el.getAttribute('aria-label') || '';
+const pick = (sel, same, d) => { const all = [...document.querySelectorAll(sel)].filter((el) => shown(el) && same(el)); return all[d.i] || all[0] || null; };
+const hitOf = (t) => { const el = (t.closest && t.closest(HITS)) || t; const d = { k: 'click', p: path(el), t: txt(el), r: kind(el), h: el.getAttribute('href') || '' }; const same = (x) => (d.h ? x.getAttribute('href') === d.h : txt(x) === d.t && kind(x) === d.r); d.i = Math.max(0, [...document.querySelectorAll(HITS)].filter((x) => shown(x) && same(x)).indexOf(el)); return d; };
+K.hit = (t) => hitOf(t); // for the test
+const press = (el) => { const o = { bubbles: true, cancelable: true, view: window, button: 0 }; const P = window.PointerEvent || MouseEvent; el.dispatchEvent(new P('pointerdown', { ...o, pointerType: 'mouse', isPrimary: true })); el.dispatchEvent(new MouseEvent('mousedown', o)); el.dispatchEvent(new P('pointerup', { ...o, pointerType: 'mouse', isPrimary: true })); el.dispatchEvent(new MouseEvent('mouseup', o)); el.click(); };
 let raf = 0;
 addEventListener('scroll', (e) => { if (e.target !== document || performance.now() < K.quiet || raf) return; raf = setTimeout(() => { raf = 0; const max = se().scrollHeight - innerHeight; say({ k: 'scroll', r: max > 0 ? scrollY / max : 0 }); }, 60); }, { passive: true, capture: true });
-addEventListener('click', (e) => { if (!e.isTrusted) return; const a = e.target.closest && e.target.closest('a[href]'); if (a && /^https?:/.test(a.href) && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); return say({ k: 'go', u: a.href }); } say({ k: 'click', p: path(e.target) }); }, true);
-addEventListener('input', (e) => { const el = e.target; if (!e.isTrusted || !el || !('value' in el)) return; const c = el.type === 'checkbox' || el.type === 'radio'; say({ k: 'input', p: path(el), v: c ? el.checked : el.value, c }); }, true);
+// a link to another site: both sides go there (Kani loads it); a link inside the app is a click like any other
+addEventListener('click', (e) => { if (!e.isTrusted) return; const a = e.target.closest && e.target.closest('a[href]'); if (a && /^https?:/.test(a.href) && new URL(a.href).origin !== location.origin && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); return say({ k: 'go', u: a.href }); } say(hitOf(e.target)); }, true);
+addEventListener('input', (e) => { const el = e.target; if (!e.isTrusted || !el || !('value' in el)) return; const c = el.type === 'checkbox' || el.type === 'radio'; if (c) return; const n = named(el); say({ k: 'input', p: path(el), n, i: Math.max(0, [...document.querySelectorAll(FIELDS)].filter((x) => shown(x) && named(x) === n).indexOf(el)), v: el.value }); }, true);
 K.apply = (m) => {
   if (m.k === 'scroll') { K.quiet = performance.now() + 300; scrollTo(0, m.r * (se().scrollHeight - innerHeight)); return; }
-  const el = find(m.p); if (!el) return;
-  if (m.k === 'click') return el.click();
-  if (m.k === 'input') { if (m.c) el.checked = m.v; else { const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); d && d.set ? d.set.call(el, m.v) : (el.value = m.v); } el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+  if (m.k === 'click') { const el = ((m.t || m.h) && pick(HITS, (x) => (m.h ? x.getAttribute('href') === m.h : txt(x) === m.t && kind(x) === m.r), m)) || (m.t && pick(HITS, (x) => txt(x) === m.t, m)) || find(m.p); if (el) press(el); return; }
+  if (m.k === 'input') { const el = (m.n && pick(FIELDS, (x) => named(x) === m.n, m)) || find(m.p); if (!el) return; const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); d && d.set ? d.set.call(el, m.v) : (el.value = m.v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
 };
 })();`;
 function twinSync(t, on) {
@@ -2093,9 +2106,13 @@ function twinWire(t) {
   };
   const poll = setInterval(() => t.twin && t.twin.sync && (take(left, phone), take(phone, left)), 100);
   const inject = (wc) => () => t.twin && t.twin.sync && !wc.isDestroyed() && wc.executeJavaScript(SYNC_JS).catch(() => {});
+  // a whole new page on the phone (not one an app draws itself) brings the left side along, on the same site only,
+  // so a phone-only address (m.example.com) never drags the desktop side onto it
+  const follow = (e, url) => { if (t.twin && t.twin.sync && !left.isDestroyed() && left.getURL() !== url && hostOf(url) === hostOf(left.getURL())) left.loadURL(url).catch(() => {}); };
   const hooks = [
     [left, 'dom-ready', inject(left)],
     [phone, 'dom-ready', inject(phone)],
+    [phone, 'did-navigate', follow],
   ];
   for (const [wc, ev, fn] of hooks) wc.on(ev, fn);
   t.twin.unwire = () => { clearInterval(poll); for (const [wc, ev, fn] of hooks) if (!wc.isDestroyed()) wc.removeListener(ev, fn); };
@@ -3211,15 +3228,16 @@ function shotRun() {
     if (act === 'split') setTimeout(() => splitView(order[0]), 2500);
     // --do=sync: the split with Sync on. A hidden test window draws no frames, so it fires no scroll or click events
     // of its own; the test puts what a page would report straight into its queue and checks the other side moved.
+    // With --open on tools' sync test page it also presses a button found by its label and types into a field.
     if (act === 'sync') {
       const T = () => tabs.get(order[0]);
-      const q = 'JSON.stringify([Math.round(scrollY), document.scrollingElement.scrollHeight - innerHeight])';
+      const L = (js) => T().view.webContents.executeJavaScript(js), P = (js) => T().twin.view.webContents.executeJavaScript(js);
       setTimeout(() => splitView(order[0]), 2500);
       setTimeout(() => twinSync(T(), true), 6000);
-      setTimeout(() => T().view.webContents.executeJavaScript("window.__ks.q.push({ k: 'scroll', r: 0.5 })"), 7000);
-      setTimeout(async () => console.log('sync scroll: left', await T().view.webContents.executeJavaScript(q), 'phone', await T().twin.view.webContents.executeJavaScript(q)), 8500);
-      setTimeout(() => T().twin.view.webContents.executeJavaScript("window.__ks.q.push({ k: 'go', u: 'https://en.wikipedia.org/wiki/Octopus' })"), 9000);
-      setTimeout(() => console.log('sync link: left', T().view.webContents.getURL(), 'phone', T().twin.view.webContents.getURL()), 14000);
+      setTimeout(() => L("window.__ks.q.push(window.__ks.hit([...document.querySelectorAll('button')].find((b) => b.textContent === 'Page')))"), 7000);
+      setTimeout(() => P("window.__ks.q.push(window.__ks.hit(document.querySelector('[aria-label=Settings]')))"), 8000);
+      setTimeout(() => L("window.__ks.q.push({ k: 'input', n: document.querySelector('input').placeholder, i: 0, p: '', v: 'milk' })"), 8500);
+      setTimeout(async () => console.log('sync test: phone', await P("out.textContent + ' / ' + document.querySelector('input').value"), '| left', await L('out.textContent')), 10000);
     }
     // --do=formfile: sends the first form of the page given by --open (one that posts into a new tab) and prints
     // what was downloaded and how many tabs are left.
