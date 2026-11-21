@@ -2033,16 +2033,75 @@ function phoneView(id, name) {
 // The phone is a page of its own (own scroll, own state, a real phone's screen, user agent and touch);
 // it follows where the left page goes, and loads again when that one does. Ctrl+Shift+M again closes it.
 const TWIN = { pad: 24, bezel: 10, label: 30 };
+// The frame's Sync button tells Kani by changing the page title (the frame has no bridge); Kani lights it with .on.
 const twinFrame = (dev) =>
   'data:text/html;charset=utf-8,' +
   encodeURIComponent(
-    `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>` +
+    `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>` +
       `html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:600 12px Bahnschrift,'Segoe UI',sans-serif;letter-spacing:.02em}` +
       `b{display:block;height:${TWIN.label - 8}px;line-height:${TWIN.label - 8}px;margin:0 auto 8px;width:max-content;padding:0 12px;border-radius:11px;background:#141414;color:#f2f2f2;font-weight:600}` +
       `b i{font-style:normal;color:#8c8c8c;font-weight:400;margin-left:8px}` +
+      `button{position:absolute;right:${TWIN.bezel}px;top:0;height:${TWIN.label - 8}px;padding:0 12px;border:0;border-radius:11px;background:#141414;color:#8c8c8c;font:inherit;cursor:pointer}` +
+      `button:hover{color:#f2f2f2}.on button{background:#f2f2f2;color:#141414}` +
       `div{height:calc(100% - ${TWIN.label}px);border-radius:${30 + TWIN.bezel}px;background:#141414;box-shadow:inset 0 0 0 1.5px #3a3a3a}` +
-      `</style><b>${dev.name}<i>${dev.w} × ${dev.h}</i></b><div></div>`,
+      `</style><b>${dev.name}<i>${dev.w} × ${dev.h}</i></b><button title="Do what you do on one side on the other side too" onclick="document.title='sync'+Date.now()">Sync</button><div></div>`,
   );
+// Sync: what you do on one side happens on the other. Each page reports its own scrolling (as a share of the way
+// down), clicks, typing and link follows; Kani collects both queues ten times a second and plays them on the other page. Played
+// events are not the user's (isTrusted false) and scrolling goes quiet a moment after one, so nothing echoes back.
+// Pages that lay themselves out differently on a phone can miss a click or a field; scrolling and links always land.
+const SYNC_JS = `(() => { if (window.__ks) return; const K = (window.__ks = { quiet: 0, q: [] });
+const say = (m) => K.q.length < 50 && K.q.push(m);
+const path = (el) => { const p = []; for (; el && el.nodeType === 1 && el !== document.documentElement; el = el.parentElement) { let i = 1; for (let s = el.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === el.tagName) i++; p.unshift(el.tagName.toLowerCase() + ':nth-of-type(' + i + ')'); } return p.join('>'); };
+const find = (p) => { try { return document.querySelector(':root>' + p); } catch { return null; } };
+const se = () => document.scrollingElement || document.documentElement;
+let raf = 0;
+addEventListener('scroll', (e) => { if (e.target !== document || performance.now() < K.quiet || raf) return; raf = setTimeout(() => { raf = 0; const max = se().scrollHeight - innerHeight; say({ k: 'scroll', r: max > 0 ? scrollY / max : 0 }); }, 60); }, { passive: true, capture: true });
+addEventListener('click', (e) => { if (!e.isTrusted) return; const a = e.target.closest && e.target.closest('a[href]'); if (a && /^https?:/.test(a.href) && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); return say({ k: 'go', u: a.href }); } say({ k: 'click', p: path(e.target) }); }, true);
+addEventListener('input', (e) => { const el = e.target; if (!e.isTrusted || !el || !('value' in el)) return; const c = el.type === 'checkbox' || el.type === 'radio'; say({ k: 'input', p: path(el), v: c ? el.checked : el.value, c }); }, true);
+K.apply = (m) => {
+  if (m.k === 'scroll') { K.quiet = performance.now() + 300; scrollTo(0, m.r * (se().scrollHeight - innerHeight)); return; }
+  const el = find(m.p); if (!el) return;
+  if (m.k === 'click') return el.click();
+  if (m.k === 'input') { if (m.c) el.checked = m.v; else { const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); d && d.set ? d.set.call(el, m.v) : (el.value = m.v); } el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+};
+})();`;
+function twinSync(t, on) {
+  if (!t.twin) return;
+  t.twin.sync = on;
+  const f = t.twin.frame.webContents;
+  if (!f.isDestroyed()) f.executeJavaScript(`document.documentElement.classList.toggle('on', ${on})`).catch(() => {});
+  if (on) for (const wc of [t.view.webContents, t.twin.view.webContents]) if (!wc.isDestroyed()) wc.executeJavaScript(SYNC_JS).catch(() => {});
+}
+// Both pages are wired once, when the phone opens; splitClose takes the wiring off the left page again.
+function twinWire(t) {
+  const left = t.view.webContents, phone = t.twin.view.webContents;
+  const play = (from, to, m) => {
+    if (to.isDestroyed()) return;
+    if (m.k === 'go') {
+      // a link on either side: the left page goes there and the phone follows it (twinFollow)
+      if (!left.isDestroyed()) left.loadURL(m.u).catch(() => {});
+      return;
+    }
+    to.executeJavaScript(`window.__ks && window.__ks.apply(${JSON.stringify(m)})`).catch(() => {});
+  };
+  const take = async (from, to) => {
+    if (from.isDestroyed()) return;
+    const q = await from.executeJavaScript('window.__ks ? window.__ks.q.splice(0) : []').catch(() => []);
+    const last = q.filter((m) => m.k === 'scroll').pop(); // only the latest scroll matters
+    for (const m of q) if (m.k !== 'scroll' || m === last) play(from, to, m);
+  };
+  const poll = setInterval(() => t.twin && t.twin.sync && (take(left, phone), take(phone, left)), 100);
+  const inject = (wc) => () => t.twin && t.twin.sync && !wc.isDestroyed() && wc.executeJavaScript(SYNC_JS).catch(() => {});
+  const hooks = [
+    [left, 'dom-ready', inject(left)],
+    [phone, 'dom-ready', inject(phone)],
+  ];
+  for (const [wc, ev, fn] of hooks) wc.on(ev, fn);
+  t.twin.unwire = () => { clearInterval(poll); for (const [wc, ev, fn] of hooks) if (!wc.isDestroyed()) wc.removeListener(ev, fn); };
+  t.twin.frame.webContents.on('page-title-updated', (e, title) => { if (/^sync\d/.test(title)) twinSync(t, !t.twin.sync); });
+  t.twin.frame.webContents.on('did-finish-load', () => t.twin && t.twin.sync && twinSync(t, true));
+}
 function splitView(id) {
   const t = tabs.get(id);
   if (!t) return;
@@ -2054,7 +2113,7 @@ function splitView(id) {
   if (t.app || !t.url) return;
   if (t.phone) phoneView(id, ''); // the left side is the desktop one
   const dev = phoneOf(settings.phone) && phoneOf(settings.phone).os !== 'ipad' ? phoneOf(settings.phone) : PHONES[0];
-  const frame = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  const frame = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }); // its one script is the Sync button
   frame.setBackgroundColor('#00000000');
   frame.webContents.loadURL(twinFrame(dev)).catch(() => {});
   const view = new WebContentsView({
@@ -2071,7 +2130,8 @@ function splitView(id) {
   wc.setUserAgent(ua);
   popupRules(wc);
   wc.on('before-input-event', (e, input) => onKey(e, input, t));
-  t.twin = { view, frame, dev, scale: 0 };
+  t.twin = { view, frame, dev, scale: 0, sync: false };
+  twinWire(t);
   try {
     wc.debugger.attach('1.3');
     wc.debugger.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }).catch(() => {});
@@ -2083,7 +2143,8 @@ function splitView(id) {
 }
 function twinFollow(t) {
   const u = t.view.webContents.getURL() || t.url;
-  if (t.twin && isWeb(u)) t.twin.view.webContents.loadURL(u).catch(() => {});
+  // a link followed on the phone with Sync on is already there
+  if (t.twin && isWeb(u) && t.twin.view.webContents.getURL() !== u) t.twin.view.webContents.loadURL(u).catch(() => {});
 }
 // Where the two halves go inside the place r: the phone fits the height, the left page gets the rest.
 function twinPlace(t, r) {
@@ -2118,6 +2179,7 @@ function twinShow(t, sp) {
 function splitClose(t) {
   if (!t || !t.twin) return;
   const { view, frame } = t.twin;
+  if (t.twin.unwire) t.twin.unwire();
   t.twin = null;
   for (const v of [view, frame]) {
     try {
@@ -3147,6 +3209,18 @@ function shotRun() {
     // --do=wins: the second tab moves to a window of its own; prints each window's tabs and pictures the new one.
     if (act === 'phone') setTimeout(() => phoneView(order[0]), 3500);
     if (act === 'split') setTimeout(() => splitView(order[0]), 2500);
+    // --do=sync: the split with Sync on. A hidden test window draws no frames, so it fires no scroll or click events
+    // of its own; the test puts what a page would report straight into its queue and checks the other side moved.
+    if (act === 'sync') {
+      const T = () => tabs.get(order[0]);
+      const q = 'JSON.stringify([Math.round(scrollY), document.scrollingElement.scrollHeight - innerHeight])';
+      setTimeout(() => splitView(order[0]), 2500);
+      setTimeout(() => twinSync(T(), true), 6000);
+      setTimeout(() => T().view.webContents.executeJavaScript("window.__ks.q.push({ k: 'scroll', r: 0.5 })"), 7000);
+      setTimeout(async () => console.log('sync scroll: left', await T().view.webContents.executeJavaScript(q), 'phone', await T().twin.view.webContents.executeJavaScript(q)), 8500);
+      setTimeout(() => T().twin.view.webContents.executeJavaScript("window.__ks.q.push({ k: 'go', u: 'https://en.wikipedia.org/wiki/Octopus' })"), 9000);
+      setTimeout(() => console.log('sync link: left', T().view.webContents.getURL(), 'phone', T().twin.view.webContents.getURL()), 14000);
+    }
     // --do=formfile: sends the first form of the page given by --open (one that posts into a new tab) and prints
     // what was downloaded and how many tabs are left.
     if (act === 'chat') {
