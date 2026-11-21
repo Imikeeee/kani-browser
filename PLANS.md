@@ -37,6 +37,8 @@ asks for something new. Order inside a section = build order.
 - [x] Sliders and tinted pages (11-20): pages take the colours exactly as Kani shows them (hue shift and strength too), one repaint at a time with only the latest colours. Picture: --do=lookpair --glass=1 --tint=1 --tone=1 --hex=ff5a1f.
 - [x] Wild material (Sean 11-20): a night garden of light points behind home (mushrooms, ferns, flowers, fireflies) that flows into a deep sea and back; runs only while home shows. ui/wild.js.
 - [x] Wild home (Sean 11-21): scene fills the window (after Unseen Studio); the day large in the middle in Bahnschrift only (no serif pairing), sites a plain list down the left, scene picker on the right (Night garden, Deep sea, Always changing), search a short line under the day.
+- [x] Wild sharper, deeper, calmer (Sean 11-21): 120k finer points at full resolution, scene spread from near to far with a slow drifting camera and soft near points, the middle kept dim behind the day and search.
+- [ ] Home second tabs (Sean 11-21): Fresh finds (a short daily list of new things from sources he picks) and Your own trail (saved, half-read pages and jotted ideas brought back).
 - [ ] Wild scenes (Sean 11-20): pick one scene to keep (garden, sea, moss forest, coral reef, night desert) or Cycle, which flows from one to the next.
 - [ ] Glass and Planet redone with care (Sean 11-20: "really roughly done, it breaks my heart"): next burst, start from a named gold-standard reference.
 - [x] Roll makes the number of tones you pick (Any, 2, 3, 4, 5); picking a number rolls one at once.
