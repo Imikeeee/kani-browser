@@ -1014,8 +1014,10 @@ body.wild #home .scenes { padding: 0 0 12px 40px; }
 body.wild #home .scenes div { max-height: 40px; overflow: hidden; transition: max-height .3s cubic-bezier(.2, .8, .2, 1), opacity .25s, color .15s, margin .3s; }
 body.wild #home .scenes:not(:hover) div:not(.sel) { max-height: 0; opacity: 0; margin-top: 0; }
 body.wild #home .scenes:not(:hover) div.sel.cyc { font-size: 24px; font-weight: 300; }
-/* the shelf names fold the same way: only the one you're on shows, the pointer opens the rest under it */
-body.wild .shelves { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 0; }
-body.wild .shelves .nm { max-height: 32px; overflow: hidden; padding: 3px 0; transition: max-height .3s cubic-bezier(.2, .8, .2, 1), opacity .25s, padding .3s, color .15s; }
-body.wild .shelves .nm.sel { order: -1; }
-body.wild .shelves:not(:hover):not(:focus-within) .nm:not(.sel) { max-height: 0; opacity: 0; padding: 0; }
+/* the shelf names stay in a column; the open one's sites sit right under its name */
+body.wild .shelves { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; margin-bottom: 0; }
+body.wild .shelves .nm { font-size: 17px; font-weight: 500; padding: 5px 0; align-self: flex-start; }
+body.wild .shelves .nm.sel { font-size: 17px; font-weight: 700; }
+body.wild .shelves .shelf { flex: none; overflow: visible; margin: 2px 0 12px; padding-bottom: 0; -webkit-mask: none; }
+body.wild .shelves { -webkit-mask: linear-gradient(#000 calc(100% - 60px), transparent); padding-bottom: 50px; }
+body.wild .shelves .more { align-self: flex-start; margin: -6px 0 12px; }

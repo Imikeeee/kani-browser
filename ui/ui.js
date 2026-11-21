@@ -1371,6 +1371,7 @@ const samePath = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]
 // The shelf: one row of names (most used, then your bookmark folders), and the sites of the one you picked.
 let homeMenu = null;
 let lastShelf = '';
+let shelfShut = false; // Wild: the open shelf was closed by clicking its name again
 let renameShelf = '';
 async function showHome(quiet) {
   homeEl.hidden = false;
@@ -1401,9 +1402,22 @@ async function showHome(quiet) {
   const grid = h('div', { class: 'shelf' });
   const more = h('button', { class: 'more', hidden: '' });
   const nav = h('div', { class: 'shelves' });
+  // Wild: the shelf names stay put; clicking one opens its sites right under it, clicking it again closes it.
+  // Nothing opens or closes on hover, so nothing moves under a fast pointer.
+  const shut = () => {
+    shelfShut = true;
+    grid.hidden = more.hidden = true;
+    [...nav.children].forEach((b) => b.classList.remove('sel'));
+  };
   const pick = async (name, still) => {
     lastShelf = name;
+    shelfShut = false;
+    grid.hidden = false;
     [...nav.children].forEach((b) => b.classList.toggle('sel', b.dataset.name === name));
+    if (wild) {
+      const at = [...nav.children].find((b) => b.dataset.name === name);
+      if (at) at.after(grid, more);
+    }
     const list = cache[name] || (cache[name] = await api.invoke('shelf', name));
     if (lastShelf !== name) return;
     const here = folders.find((f) => f.title === name);
@@ -1459,7 +1473,7 @@ async function showHome(quiet) {
   nav.append(
     ...names.map((n) => {
       const f = folders.find((x) => x.title === n);
-      const el = h('div', { class: 'nm', 'data-name': n, onclick: () => pick(n) }, n);
+      const el = h('div', { class: 'nm', 'data-name': n, onclick: () => (wild && lastShelf === n && !shelfShut ? shut() : pick(n)) }, n);
       if (!f) return el;
       const i = folders.indexOf(f);
       const rename = async () => {
@@ -1547,7 +1561,8 @@ async function showHome(quiet) {
   ];
   homeEl.replaceChildren(col, ...(S.settings.homePad ? [padBox()] : []));
   if (!quiet) M.animate(homeEl, { opacity: [0, 1] }, SOFT);
-  pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
+  if (wild && shelfShut) shut();
+  else pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
   if (renameShelf) {
     const el = [...nav.children].find((x) => x.dataset.name === renameShelf);
     renameShelf = '';
