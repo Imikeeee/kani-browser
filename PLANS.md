@@ -38,6 +38,8 @@ asks for something new. Order inside a section = build order.
 - [x] Wild material (Sean 11-20): a night garden of light points behind home (mushrooms, ferns, flowers, fireflies) that flows into a deep sea and back; runs only while home shows. ui/wild.js.
 - [x] Wild home (Sean 11-21): scene fills the window (after Unseen Studio); the day large in the middle in Bahnschrift only (no serif pairing), sites a plain list down the left, scene picker on the right (Night garden, Deep sea, Always changing), search a short line under the day.
 - [x] Wild sharper, deeper, calmer (Sean 11-21): 120k finer points at full resolution, scene spread from near to far with a slow drifting camera and soft near points, the middle kept dim behind the day and search.
+- [x] Shelf names fold (Sean 11-21): only the shelf you're on shows on the left; the pointer opens the rest under it, like the scene list.
+- [ ] Scenes alive (Sean 11-21): garden and sea feel placed and still; make them live (sway, drift, swim, pulse) and more beautiful, and add more scenes. Style references he showed: ASCII, 1-bit dither, colour field, halftone (The Grid's scene styles).
 - [ ] Home second tabs (Sean 11-21): Fresh finds (a short daily list of new things from sources he picks) and Your own trail (saved, half-read pages and jotted ideas brought back).
 - [ ] Wild scenes (Sean 11-20): pick one scene to keep (garden, sea, moss forest, coral reef, night desert) or Cycle, which flows from one to the next.
 - [ ] Glass and Planet redone with care (Sean 11-20: "really roughly done, it breaks my heart"): next burst, start from a named gold-standard reference.
