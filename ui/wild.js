@@ -18,7 +18,8 @@ const Wild = (() => {
   const sky=(y0,y1)=>{const z=2+R()*3.5;return[(R()-.5)*1.6*(z+7)*.75,y0+R()*(y1-y0),z]};
   // Each scene: (point share 0..1) -> [position, colour, kind, s, [centre xyz, phase]]. Kinds tell the shader how
   // a point moves: 0 still, 1 sways (wind on land, current in water), 2 kelp, 3 jellyfish, 4 petal, 5 firefly,
-  // 6 breathing light, 7 fish, 8 aurora, 9 star, 10 shooting star, 11 blown sand, 12 snow, 14 light shaft.
+  // 6 breathing light, 7 fish, 8 aurora, 9 star, 10 shooting star, 11 blown sand, 12 snow, 14 light shaft,
+  // 15 chain creature (drawn along a moving curve), 16 anglerfish.
   const SCENES = {
     garden() {
       const FERN=[...Array(26)].map(()=>{const[x,z]=spot();return{x,z,a:R()*6.28,L:1.2+R()*.8}});
@@ -40,26 +41,62 @@ const Wild = (() => {
         const p=Math.floor(R()*6)*1.047+G()*.25,r=.05+R()*.22;return[[tx+Math.cos(p)*r,ty+r*r*.8,Fl.z+Math.sin(p)*r],Fl.c,4,1,[tx,ty,Fl.z,fi*2.3]]}
        const[x,z]=spot(),h=.15+R()*.5,t=R();return[[x+t*t*.1,gh(x,z)+t*h,z],mix([.05,.3,.15],[.3,.9,.45],t),1,t]}};
     },
+    // the deep sea at night, lit only by what lives there: big see-through jellyfish with glowing rims and long
+    // threads, sea pens on the floor with light running up them, a long chain creature curling across the back,
+    // an anglerfish's lure bobbing low in the dark, small fish, and marine snow drifting down through it all
     sea() {
-      const KELP=[...Array(24)].map(()=>{const[x,z]=spot();return{x,z,H:2.4+R()*1.5}});
-      const ANEM=[...Array(15)].map(()=>{const[x,z]=spot();return{x,z,c:pick([[1.5,.3,.9],[1.6,.6,.2],[.4,1.2,1.5]])}});
-      const FAN=[...Array(9)].map(()=>{const[x,z]=spot();return{x,z,a:R()*3.14,S:.8+R()*.6}});
-      const SCH=[[.2,1,1],[1.3,2.5,-1],[-.4,.5,1],[.9,4,-1],[2,1.5,1]].map(([y,z,d])=>({y,z,d}));
-      const JEL=[[-3.3,1.,-1.2],[3.4,1.4,.2],[-1.4,2.8,3.4],[4.2,2.4,4.4],[-4.6,1.9,4.]];
-      return {fly:()=>{const pz=-3+R()*8.5;return[[(R()-.5)*8.6*(pz+7)/7,-1+R()*2.8,pz],[.45,1.1,1.5],5,R()]}, at(f){let u;
-       if(f>=.2&&f<.24){const si=Math.floor(R()*SCH.length),S=SCH[si],b=R(),fx=G()*.7,fy=G()*.22,fz=G()*.45;return[[fx+S.d*b*.08,S.y+fy,S.z+fz],mix([.35,.55,1.1],[1.3,1.45,1.7],b),7,b,[0,S.y,S.z,(si+1)*S.d]]}
-       if(f<.24){const[x,z]=spot();return[[x,gh(x,z)+Math.abs(G())*.05,z],R()<.04?[.4,1.2,1.6]:mix([.05,.08,.18],[.12,.16,.32],R()),0,0]}
-       if(f<.5){const ki=Math.floor(R()*KELP.length),K=KELP[ki],t=R(),y=gh(K.x,K.z)+t*K.H,O=[K.x,0,K.z,ki*1.9];u=R();
-        if(u<.35)return[[K.x+G()*.02,y,K.z],mix([.15,.6,.45],[.55,1.5,1],t),2,t,O];
-        const side=R()<.5?-1:1,q=R()*.35;return[[K.x+side*q,y-q*.3,K.z+Math.sin(t*20)*.05],R()<.07?[1.5,1.3,.5]:mix([.2,.75,.55],[.65,1.6,1.1],t),2,t,O]}
-       if(f<.66){const A=ANEM[Math.floor(R()*ANEM.length)],base=gh(A.x,A.z),a=R()*6.28,t=R(),L=.45;
-        const out=.15+t*L*.6;return[[A.x+Math.cos(a)*out,base+.15+Math.sin(t*1.6)*L,A.z+Math.sin(a)*out],mix([.6,.2,.5],A.c,t),1,t+.3]}
-       if(f<.8){const Fa=FAN[Math.floor(R()*FAN.length)],base=gh(Fa.x,Fa.z);const ang=(R()-.5)*2.4,r=Math.pow(R(),.6)*Fa.S;
-        const br=Math.abs(Math.sin(ang*14+r*9))<.25||R()<.3;const lx=Math.sin(ang)*r,ly=Math.cos(ang)*r;
-        return[[Fa.x+Math.cos(Fa.a)*lx,base+ly,Fa.z+Math.sin(Fa.a)*lx],br?mix([1.4,.35,.2],[1.6,.8,.3],r/Fa.S):[.3,.1,.12],1,r]}
-       const ji=Math.floor(R()*JEL.length),J=JEL[ji],O=[J[0],J[1],J[2],ji*2.1];u=R();
-       if(u<.5){const a=R()*6.28,v=Math.pow(R(),.6)*1.4;const rib=Math.abs(Math.sin(a*8))>.9;return[[J[0]+Math.cos(a)*Math.sin(v)*.45,J[1]+Math.cos(v)*.3,J[2]+Math.sin(a)*Math.sin(v)*.45],rib?[1.2,1.3,1.6]:[.5,.6,1.5],3,0,O]}
-       const a=Math.floor(R()*10)*.628,t=R();return[[J[0]+Math.cos(a)*.35,J[1]-t*1.3,J[2]+Math.sin(a)*.35],mix([.7,.5,1.5],[1.4,.4,1],t),3,t,O]}};
+      const PEN=[...Array(22)].map(()=>{const[x,z]=spot();return{x,z,H:.35+Math.pow(R(),1.6)*1.1,c:pick([[.3,1.1,1.6],[.5,.7,1.7],[.9,.5,1.7],[.3,1.5,1.2],[1.6,.7,.25]])}});
+      // floor life: glowing clumps of mixed size, some warm amber (sea urchins, brittle stars, little corals)
+      const CLUMP=[...Array(34)].map(()=>{const[x,z]=spot();return{x,z,r:.08+Math.pow(R(),1.5)*.34,c:pick([[.4,1.4,1.7],[1.2,.5,1.7],[.5,1.6,1.],[1.7,.75,.25],[1.6,.5,.3],[.6,.9,1.8]]),spiky:R()<.5}});
+      const SCH=[[.1,.6,1],[.9,2.,-1],[-.5,.2,1],[.6,3.2,-1],[1.4,1.2,1]].map(([y,z,d])=>({y,z,d}));
+      // jellyfish: x, y, z, bell size, colour; one big and near (soft, out of focus), the rest kept off the headline
+      const JEL=[[-3.4,.5,-.4,.6,[.45,.9,1.8]],[3.5,.6,.6,.68,[.9,.55,1.8]],[-4.4,1.6,3.4,.48,[.4,1.3,1.7]],[5.,1.4,3.9,.52,[.45,.9,1.8]],[-6.,.9,3.6,.44,[1.2,.5,1.6]],[2.3,-.75,-2.6,.42,[.5,1.4,1.6]]];
+      const AN=[-2.3,-.55,.4,4.1];
+      return {fly:()=>{const pz=-3+R()*8.5;return[[(R()-.5)*8.6*(pz+7)/7,-1+R()*2.8,pz],mix([.3,.8,1.5],[.6,1.2,1.6],R()),5,R()]}, at(f){let u;
+       // floor: dark silt with glowing specks
+       if(f<.17){const[x,z]=spot();return[[x,gh(x,z)+Math.abs(G())*.05,z],R()<.08?pick([[.4,1.2,1.6],[1.5,.7,.3],[.9,.5,1.5]]):mix([.05,.14,.22],[.16,.34,.48],R()),0,0]}
+       // far haze: a faint blue glow low in the back, so the scene has depth behind the creatures
+       if(f<.2){const x=(R()-.5)*18,z=5+R()*2.5;return[[x,-1.1+Math.pow(R(),2)*1.6,z],[.08,.2,.4],0,0]}
+       // marine snow, falling slowly through everything, some of it in little clumps
+       if(f<.26){const[x,z]=spot(),cl=R()<.3;return[[x+(cl?G()*.03:0),0,z],[.45,.55,.75].map(v=>v*(.6+R()*.9)),12,cl?Math.floor(R()*40)/40:R()]}
+       // small fish: silver-blue glints in loose schools
+       if(f<.31){const si=Math.floor(R()*SCH.length),S=SCH[si],fi=Math.floor(R()*22),hs=(fi*.618)%1,hs2=(fi*.377)%1;
+        const fx=(hs-.5)*.9,fy=(hs2-.5)*.28+Math.sin(fi)*.04,fz=(((fi*.29)%1)-.5)*.5,l=R(),w=.018*Math.sin(l*3.14)*(1.2-l);const a=R()*6.28;
+        return[[fx+S.d*(l-.5)*.09,S.y+fy+Math.sin(a)*w,S.z+fz+Math.cos(a)*w],l>.75?[1.6,1.8,1.9]:mix([.3,1.,1.6],[.7,1.4,1.8],l),7,l,[0,S.y,S.z,(si+1)*S.d]]}
+       // sea pens: thin stalk, feathery branches angled up, see-through
+       if(f<.42){const pi=Math.floor(R()*PEN.length),P=PEN[pi],t=R(),base=gh(P.x,P.z),O=[P.x,0,P.z,pi*1.9];
+        const cx=P.x+t*t*.15,y=base+t*P.H;u=R();
+        if(u<.35||t<.3)return[[cx+G()*.006,y,P.z],mix([.1,.2,.35],P.c.map(v=>v*.7),t),2,t*.7,O];
+        const side=R()<.5?-1:1,br=Math.floor(t*14)/14,q=R(),L=.16*Math.sin(br*3.14)*P.H;
+        return[[cx+side*q*L,base+br*P.H+q*L*.9,P.z+G()*.01],q>.92?[1.6,1.6,1.7]:mix(P.c.map(v=>v*.25),P.c,q*.6+t*.4),2,t*.7,O]}
+       // floor clumps
+       if(f<.52){const C=CLUMP[Math.floor(R()*CLUMP.length)],base=gh(C.x,C.z),a=R()*6.28,v=Math.acos(R());
+        if(C.spiky&&R()<.6){const t=R(),b=Math.floor(R()*9)*.698;return[[C.x+Math.cos(b)*t*C.r*1.4,base+.02+t*C.r*.25,C.z+Math.sin(b)*t*C.r*1.4],mix(C.c,C.c.map(x=>x*.3),t),1,t*.2]}
+        return[[C.x+Math.cos(a)*Math.sin(v)*C.r,base+Math.cos(v)*C.r*.7,C.z+Math.sin(a)*Math.sin(v)*C.r],Math.sin(a*7+v*9)>.4?C.c:C.c.map(x=>x*.35),6,.2,[C.x,base,C.z,C.x*2.3]]}
+       // jellyfish: see-through bell with a bright rim, a soft ring inside, frilly arms, long threads that stop at the floor
+       if(f<.77){const ji=Math.floor(R()*JEL.length),J=JEL[ji],B=J[3],C=J[4],O=[J[0],J[1],J[2],ji*2.1],floor=J[1]-gh(J[0],J[2])-.15;u=R();
+        if(u<.45){const a=R()*6.28,v=Math.pow(R(),.5)*1.45,rim=v>1.33,rib=Math.abs(Math.sin(a*8))>.95;
+         const col=rim?[1.7,1.8,1.9]:rib?C.map(q=>q*.7):C.map(q=>q*.22);return[[J[0]+Math.cos(a)*Math.sin(v)*B,J[1]+Math.cos(v)*B*.62,J[2]+Math.sin(a)*Math.sin(v)*B],col,3,0,O]}
+        if(u<.5){const a=R()*6.28,r=B*(.3+G()*.03);return[[J[0]+Math.cos(a)*r,J[1]+B*.3,J[2]+Math.sin(a)*r],C.map(q=>q*.6),3,0,O]}
+        if(u<.66){const k=Math.floor(R()*4),a=k*1.571+G()*.1,t=R(),L=Math.min(B*2.,floor),r=B*.1+Math.sin(t*9+k)*B*.14;return[[J[0]+Math.cos(a+t*2)*r,J[1]-t*L,J[2]+Math.sin(a+t*2)*r],mix(C,C.map(q=>q*.3),t),3,t*.8,O]}
+        const k=Math.floor(R()*16),a=k*.3927,L=Math.min(B*(2.2+((k*7)%5)*.6),floor),t=Math.pow(R(),.9),tip=t>.95;
+        return[[J[0]+Math.cos(a)*B*.92,J[1]-t*L,J[2]+Math.sin(a)*B*.92],tip?[1.4,1.5,1.7]:mix(C.map(q=>q*.8),C.map(q=>q*.08),t),3,t*1.4,O]}
+       // the chain creature: a string of separate glowing bells, smaller toward the tail, each with short threads
+       if(f<.9){u=R();if(u<.22){const s=R();return[[G()*.008,G()*.008,0],mix([1.2,1.6,1.9],[.5,.7,1.6],s),15,s,[0,0,0,1.3]]}
+        if(u<.27){const a=R()*6.28,v=Math.acos(2*R()-1),r=Math.pow(R(),.5)*.11;return[[Math.cos(a)*Math.sin(v)*r-.06,Math.cos(v)*r,Math.sin(a)*Math.sin(v)*r],[1.9,1.8,1.6],15,0,[0,0,0,1.3]]}
+        const b=1+Math.floor(R()*30),s=b/31,size=.15*(1-s*.6),a=R()*6.28,v=Math.acos(2*R()-1);u=R();
+        const col=mix([.3,1.1,1.8],[1.1,.6,1.8],s);
+        if(u<.7)return[[Math.cos(a)*Math.sin(v)*size,Math.cos(v)*size*.8,Math.sin(a)*Math.sin(v)*size],Math.abs(Math.cos(v))>.7?col:col.map(q=>q*.35),15,s,[0,0,0,1.3]];
+        if(u<.92){const t=R();return[[Math.cos(a)*size*.4,-size-t*.3*(1-s*.5),0],col.map(q=>q*(.5-t*.4)),15,s,[0,0,0,1.3]]}
+        const t=R();return[[0,0,0].map((_,i)=>i===0?(t-.5)*.6/36*13:0),[.15,.3,.6],15,s+(t-.5)/36,[0,0,0,1.3]]}
+       // the anglerfish: a dark heavy body with a big jaw and tail, teeth and belly lit warm by its lure
+       if(R()<.06){const a=R()*6.28,b=Math.acos(2*R()-1),r=.06+Math.pow(R(),2)*.35;return[[.42+Math.cos(a)*Math.sin(b)*r,.36+Math.cos(b)*r,Math.sin(a)*Math.sin(b)*r],[.5,.28,.08].map(v=>v*(1-r*2.4)),16,1,AN]}
+       if(R()<.18){const a=R()*6.28,r=Math.pow(R(),.5)*.05;return[[.42+Math.cos(a)*r,.36+Math.sin(a)*r,Math.sin(a*2)*r],[2.4,1.3,.4],16,1,AN]}
+       u=R();if(u<.08){const t=R();return[[.1+t*.32,.2+Math.sin(t*2.6)*.18,0],[.35,.25,.2],16,0,AN]}
+       if(u<.18){const t=R(),up=R()<.5;const x=.28+t*.12,y=up?.02-t*.02:-.12+t*.04;return[[x,y+(Math.floor(t*8)%2?.035:0)*(up?-1:1),G()*.08],[1.6,1.2,.8],16,0,AN]}
+       if(u<.32){const t=R(),w=t*.22*(R()-.5);return[[-.42-t*.22,w+Math.sin(t*3)*.03,G()*.03],[.12,.14,.25],16,0,AN]}
+       const x=(R()-.5)*.84,hh=.22*Math.sqrt(Math.max(0,1-Math.pow(x/.42,2)))*(x>0?1.2:.8),a=R()*6.28,y=Math.sin(a)*hh-(x>.15?.06:0),z=Math.cos(a)*hh*.6;
+       const warm=Math.max(0,(x-.05)/.37)*(y>0?1:.5),rim=Math.abs(Math.cos(a))<.25;return[[x,y,z],rim?mix([.55,.35,1.],[1.4,.8,.4],warm):mix([.12,.07,.22],[.9,.5,.2],warm*warm*.8),16,0,AN]}};
     },
     // a shallow reef at night: branching coral, round brain coral, anemones, fans, bright fish, light from above
     reef() {
@@ -160,7 +197,7 @@ const Wild = (() => {
      else if(k==2.){p.x+=sin(T*.7-p.y*1.2+p.z)*.4*s+sin(T*.23+p.z*.3)*.2*s;p.z+=cos(T*.5-p.y*.8)*.22*s;}
      else if(k==3.){vec3 r=p-o.xyz;float td=T-s*1.6;
       if(s==0.){float c=pow(.5+.5*sin(T*1.3+o.w),3.);r.xz*=1.-.24*c;r.y*=1.+.18*c;p=o.xyz+r+jswim(o,T);}
-      else{float c=pow(.5+.5*sin(td*1.3+o.w),3.);r.xz*=1.-.18*c;r.x+=sin(T*1.5-s*5.+o.w+r.z*9.)*.08*s;r.z+=cos(T*1.2-s*4.+o.w+r.x*9.)*.06*s;p=o.xyz+r+jswim(o,td);}}
+      else{float c=pow(.5+.5*sin(td*1.3+o.w),3.);r.xz*=1.-.18*c;r.x+=sin(T*1.5-s*5.+o.w+r.z*9.)*.14*s;r.z+=cos(T*1.2-s*4.+o.w+r.x*9.)*.1*s;p=o.xyz+r+jswim(o,td);}}
      else if(k==7.){float sx=fishX(o),dir=sign(o.w);p.x+=dir*sx;p.y+=sin(T*.45+sx*.7+o.w)*.35;p.z+=cos(T*.3+o.w)*.5+sin(T*7.+s*5.+ph)*.015;p.y+=sin(T*1.1+ph)*.04;}
      else if(k==5.){float sp=.5+s;p+=vec3(sin(T*.23*sp+ph)*1.4,sin(T*.41*sp+ph*2.)*.5+mix(0.,mod(T*.12*sp+s*5.,3.)-1.5,sea),cos(T*.19*sp+ph)*1.);}
      else if(k==8.){p.x+=sin(T*.25+p.y*.6+o.w)*.35;p.z+=sin(T*.18+p.x*.4+o.w)*.6;p.y+=sin(T*.5+p.x*1.2)*.1;}
@@ -168,6 +205,8 @@ const Wild = (() => {
      else if(k==11.){p.x=mod(p.x+T*.35*(.4+s)+8.,16.)-8.;p.y+=abs(sin(T*1.5+ph))*.05;}
      else if(k==12.){p.y=6.5-mod(T*.16*(.6+s)+s*37.,8.);p.x+=sin(T*.6+ph)*.2;}
      else if(k==14.){p.x+=sin(T*.2+o.w)*.4*s;}
+     else if(k==15.){float u=s,w=T*.05+o.w;vec3 c=vec3(-7.+u*13.+sin(w)*1.2,.15+sin(u*7.+T*.25+o.w)*.55+u*.2,4.4+sin(u*5.-T*.12)*1.5);p=c+p;}
+     else if(k==16.){p=o.xyz+p+vec3(sin(T*.06+o.w)*1.6,sin(T*.5)*.06,cos(T*.05+o.w)*.5);if(s>.5)p.y+=sin(T*1.7)*.035;}
      return p;}
     float glow(float k,float s,vec4 o){
      if(k==6.)return .55+.8*pow(.5+.5*sin(T*.6+o.w),3.);
@@ -178,6 +217,8 @@ const Wild = (() => {
      if(k==9.)return .5+1.3*pow(.5+.5*sin(T*(.7+s*1.6)+s*60.),5.);
      if(k==10.){float q=fract(T/11.+o.w*.29);return (1.-s)*smoothstep(0.,.01,q)*smoothstep(.12,.06,q)*3.;}
      if(k==14.)return (.25+.75*pow(.5+.5*sin(T*.35+o.w*2.),2.))*(1.-s*.6);
+     if(k==15.)return .5+2.2*pow(max(0.,sin(s*14.-T*1.4)),8.);
+     if(k==16.)return s>.5?1.+1.2*pow(.5+.5*sin(T*.9),4.)*(.7+.3*sin(T*7.3)):.7;
      return 1.;}
     void main(){float ph=d*40.;float m=smoothstep(0.,1.,clamp((U-d)/.5,0.,1.));
      float wf=Fr<.5?WA:WB,wt=Fr<.5?WB:WA;float seaW=mix(wf,wt,m);

@@ -1,0 +1,12 @@
+# Verify kani-browser
+Start:   npm exec -- electron . ; ready when the home page shows (see NOTES.md for --shot=<png> off-screen checks)
+Look:    home page; Look > Material > Wild for the scenes; never pop windows on Sean's main screen
+Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))" (syntax) then one --shot run
+
+## Wild scenes (ui/wild.js)
+- python tools/wild-shot.py <scene...> --t 8 20 40 : headless frames + numbers into shots/wild/ (+ sheet.png)
+- Numbers: black% >97 = blank frame, blown% >2, lit% <3 empty / >45 mush, calm >1.6 = busy behind headline
+- Reference: the garden (Sean's favourite) until refs/ has pictures; fresh-eyes reviewer per verify skill 1b
+
+## Breakages (trigger -> check, date)
+- tools/wild-shot.html capture -> a WebGL frame must be copied to 2D before the screenshot, else all-black (Nov 21)

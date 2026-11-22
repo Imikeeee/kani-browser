@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Wild scene on its own, for screenshots: ?scene=sea&t=20 draws that scene frozen at second 20, with the home
+     headline and search line on top so the composition is judged as Sean sees it. Used by tools/wild-shot.mjs. -->
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+  #wild { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #home { position: fixed; inset: 0; color: #f2eee8; }
+  h1 { position: absolute; left: 0; right: 0; top: 19%; text-align: center; margin: 0; font-size: 92px; line-height: 1.05; }
+  h1 span { display: block; font-weight: 200; } h1 b { display: block; font-weight: 600; }
+  .q { position: absolute; top: 46%; left: 50%; width: 300px; transform: translateX(-50%); font-size: 13px;
+       color: #bbb; border-bottom: 1px solid #555; padding-bottom: 6px; }
+</style>
+<div id="home"><h1><span>Saturday afternoon</span><b>21 November</b></h1><div class="q">Search, type an address, or › for every command</div></div>
+<script>
+  const P = new URLSearchParams(location.search);
+  const T = +(P.get('t') || 20) * 1000, plain = P.has('plain');
+  if (plain) document.getElementById('home').style.display = 'none';
+  // frozen clock: every frame is drawn at time T (plus 3 s, which wild.js takes back off)
+  let frames = 0;
+  // after the 3rd frame its pixels are copied to a plain 2D canvas (a WebGL frame isn't kept for the screenshot)
+  window.requestAnimationFrame = (cb) => setTimeout(() => {
+    if (frames >= 3) return; frames++; cb(T + 3000 + frames * 0.001);
+    if (frames === 3) { const g = document.getElementById('wild'), c = document.createElement('canvas');
+      c.width = g.width; c.height = g.height; c.id = 'still'; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+      c.getContext('2d').drawImage(g, 0, 0); g.replaceWith(c); document.title = 'ready'; }
+  }, 16);
+  window.cancelAnimationFrame = (id) => clearTimeout(id);
+  Object.defineProperty(performance, 'now', { value: () => 0 });
+</script>
+<script src="../ui/wild.js"></script>
+<script>
+  Wild.scene(P.get('scene') || 'sea');
+  Wild.set(true);
+</script>
