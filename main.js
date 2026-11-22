@@ -3414,6 +3414,8 @@ function shotRun() {
     }
     // --do=probe: runs --js in the first page after --at ms (default 6000) and prints what it gives back
     else if (act === 'probe') {
+      // --look=tint|reader: that look on the first page's site, to measure what it does
+      if (arg('look')) settings.looks = { [hostOf(arg('open') || '')]: arg('look') };
       setTimeout(async () => console.log('PROBE', await tabs.get(order[0]).view.webContents.executeJavaScript(arg('js'), true).catch((e) => 'error ' + e), JSON.stringify(require('electron').webContents.getAllWebContents().map((w) => w.getURL().slice(0, 70)))), +arg('at') || 6000);
     }
     // --do=translate: the first page is translated after 6 s; prints what the toolbar is told

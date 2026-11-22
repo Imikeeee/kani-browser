@@ -243,6 +243,8 @@ const Wild = (() => {
   }
   const seen = () => on && !document.hidden && !document.getElementById('home').hidden;
   function wake() {
+    // Off home the scene is hidden, so no frozen frame of it shows around a website or behind the tabs.
+    if (canvas) canvas.hidden = !on || document.getElementById('home').hidden;
     if (seen()) { if (!raf) raf = requestAnimationFrame(frame); }
     else if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }

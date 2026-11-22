@@ -23,6 +23,12 @@ function tint(pal) {
   const base = pageBg && pageBg[3] > 0.1 ? pageBg : htmlBg && htmlBg[3] > 0.1 ? htmlBg : [255, 255, 255, 1];
   const lightPage = light(base) > 0.5;
   const depth = (c) => (lightPage ? 1 - light(c) : light(c)); // 0: like the page ground, 1: like its ink
+  // How far a background stands from the page's own ground. Near enough counts as the ground itself: X's ground is
+  // not pure black, so its black side column and its grey ground came out as two tints with a hard edge between.
+  const away = (c) => {
+    const d = Math.abs(depth(c) - depth(base));
+    return d < 0.13 ? 0 : d;
+  };
   // Contrast as WCAG counts it. Links and names use the accent only where it reads on the ground; otherwise
   // the accent is pulled toward the ink until it does (a lime accent on a lime look turned X's names invisible).
   const lin = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -81,10 +87,11 @@ function tint(pal) {
     if (o.bg && o.bg[3] > 0.05) {
       // Backgrounds stay near the ground; the further a background was from the page's own, the more ink it takes.
       // A four or five tone look gives cards and boxes their own surface tone.
-      ground = P.d && depth(o.bg) >= 0.06 ? mix(P.d, P.b, Math.min(0.2, depth(o.bg) * 0.25)) : mix(P.a, P.b, Math.min(0.32, depth(o.bg) * 0.4));
+      const dd = away(o.bg);
+      ground = P.d && dd >= 0.06 ? mix(P.d, P.b, Math.min(0.2, dd * 0.25)) : mix(P.a, P.b, Math.min(0.32, dd * 0.4));
       // With Planet on, whatever was the page's own ground opens up, so the world shows through behind the page;
       // cards and boxes that stood apart from the ground stay solid, so words keep a surface under them.
-      const open = P.see && depth(o.bg) < 0.06;
+      const open = P.see && dd < 0.06;
       s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
     if (o.fg) {
