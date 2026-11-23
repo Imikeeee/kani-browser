@@ -129,13 +129,17 @@ const lightColour = (css) => {
   const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
   return 0.299 * r + 0.587 * g + 0.114 * b > 140;
 };
+// Whether the look's two tones are the other way round (ink as ground). Planet and Wild are night, so there the darker
+// tone starts as the ground; Swap still flips it, in every material (it used to do nothing on Planet and Wild).
+const swapped = () => {
+  const night = S.settings.material === 'planet' || S.settings.material === 'wild';
+  return (night && lightColour(curPal().a)) !== !!S.settings.swap;
+};
 function applyLook() {
   const { hue } = S.settings;
   if (onLook) onLook();
   const p = curPal();
-  // The planet (and Wild) is night: whatever Swap says, the darker tone is the ground and the lighter one the ink, so the
-  // words stay readable on space.
-  const swap = S.settings.material === 'planet' || S.settings.material === 'wild' ? lightColour(p.a) : S.settings.swap;
+  const swap = swapped();
   const shift = (c) => (hue ? `oklch(from ${c} l c calc(h + ${hue}))` : c);
   // Strength turns the ground colour down towards grey and leaves the ink and accent alone.
   const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
@@ -159,9 +163,11 @@ function applyLook() {
   else root.removeProperty('--b2');
   // Kani's menus are their own small window, so they are told the colours.
   // Tinted pages get these same colours, hue shift and strength included, so the page and Kani never disagree.
-  const tones = { a: cssHex('var(--a)'), b: cssHex('var(--b)'), c: cssHex('var(--c)'), d: p.d && !swap ? cssHex('var(--a2)') : null, e: p.e && !swap ? cssHex('var(--b2)') : null };
+  // Read from the colours just set, not var(--a): the colours fade over half a second, and var() gave the start of
+  // the fade, so pages, menus and the planet always got the look before last (Swap seemed to do nothing).
+  const tones = { a: cssHex(toneNow('--a')), b: cssHex(toneNow('--b')), c: cssHex(toneNow('--c')), d: p.d && !swap ? cssHex(toneNow('--a2')) : null, e: p.e && !swap ? cssHex(toneNow('--b2')) : null };
   api.send('ui:look', { a: root.getPropertyValue('--a'), b: root.getPropertyValue('--b'), c: root.getPropertyValue('--c'), tones });
-  Planet.tint();
+  Planet.tint([tones.a, tones.b, tones.c]);
 }
 
 /* ---------- cover: pages are native and always sit on top, so they hide while the UI draws over them ---------- */
@@ -3882,7 +3888,7 @@ function buildLook() {
   const hue = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(s.hue) });
   // The slider is a strip of what you would get: ground on top, accent under it, at every position.
   const paintHue = () => {
-    const { swap } = S.settings;
+    const swap = swapped();
     const p = curPal();
     const band = (c) => {
       const stops = [];
@@ -3940,7 +3946,8 @@ function buildLook() {
   const strength = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.strength ?? 100) });
   // The strip shows the ground from grey to full colour.
   const paintStrength = () => {
-    const { swap, hue: d } = S.settings;
+    const { hue: d } = S.settings;
+    const swap = swapped();
     const p = curPal();
     const c = `oklch(from ${swap ? p.b : p.a} l c calc(h + ${d || 0}))`;
     strength.style.background = `linear-gradient(to right in oklch, oklch(from ${c} l 0 h), ${c})`;
@@ -3995,6 +4002,10 @@ function buildLook() {
 // Yours: the five colours of the look in use as swatches; click one to set it by light, colour and hue (or a
 // hex). The first change turns what you see into a hand-made look among the rolled, so Keep saves it.
 const TONES = [['a', 'Ground', '--a'], ['b', 'Ink', '--b'], ['c', 'Accent', '--c'], ['d', 'Surface', '--a2'], ['e', 'Soft ink', '--b2']];
+// A colour as last set (where the fade is going), not as it shows mid-fade.
+function toneNow(v) {
+  return document.documentElement.style.getPropertyValue(v).trim() || `var(${v})`;
+}
 function cssHex(css) {
   const probe = h('i', { style: `color:${css};display:none` });
   document.body.append(probe);
@@ -4015,7 +4026,7 @@ function toneEditor(set) {
   const hexIn = h('input', { class: 'hex', spellcheck: 'false', maxlength: '7' });
   // As many as the look has: two for a two-tone look (ground and ink), up to five; Roll's number gives the count.
   const has = () => TONES.filter(([k]) => k === 'a' || k === 'b' || curPal()[k]);
-  const shown = () => Object.fromEntries(has().map(([k, , v]) => [k, cssHex(`var(${v})`)]));
+  const shown = () => Object.fromEntries(has().map(([k, , v]) => [k, cssHex(toneNow(v))]));
   const handMade = () => {
     const c = S.settings.custom;
     return c && c.hand && !S.settings.hue && !S.settings.swap && (S.settings.strength ?? 100) === 100 ? c : null;

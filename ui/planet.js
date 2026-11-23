@@ -110,9 +110,12 @@ const Planet = (() => {
     const d = x.getImageData(0, 0, 1, 1).data;
     return [d[0] / 255, d[1] / 255, d[2] / 255];
   }
-  function tint() {
+  // given: the look's ground, ink and accent as hex (read mid-fade, the variables gave the look before last)
+  let given = null;
+  function tint(t) {
+    if (t) given = t;
     const s = getComputedStyle(document.documentElement);
-    tones = ['--a', '--b', '--c'].map((v) => rgb(s.getPropertyValue(v).trim() || '#000'));
+    tones = given ? given.map(rgb) : ['--a', '--b', '--c'].map((v) => rgb(s.getPropertyValue(v).trim() || '#000'));
     paint();
   }
   function paint() {
@@ -187,5 +190,5 @@ const Planet = (() => {
       raf = 0;
     }
   }
-  return { set, tint: () => on && gl && tint(), why: () => why };
+  return { set, tint: (t) => (t && (given = t), on && gl && tint()), why: () => why };
 })();

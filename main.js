@@ -965,9 +965,7 @@ function askBox(o) {
   return new Promise((resolve) => {
     const parent = win;
     if (!parent || parent.isDestroyed()) return resolve(null);
-    const p = curPal();
-    const a = settings.swap ? p.b : p.a;
-    const b = settings.swap ? p.a : p.b;
+    const { a, b } = shownTones();
     const pb = parent.getBounds();
     const W = 440;
     const w = new BrowserWindow({
@@ -2335,8 +2333,20 @@ const darkFirst = (p) => { const v = sitelook.palette(p, false); const l = (c) =
 const lookPal = () => {
   const t = uiLook && uiLook.tones;
   if (t && t.a && t.b) return sitelook.palette(t, false, settings.material === 'planet');
-  return settings.material === 'planet' ? sitelook.palette(curPal(), darkFirst(curPal()), true) : sitelook.palette(curPal(), settings.swap, false);
+  const night = settings.material === 'planet' || settings.material === 'wild';
+  return sitelook.palette(curPal(), (night && darkFirst(curPal())) !== !!settings.swap, settings.material === 'planet');
 };
+// Ground and ink as hex, as they are on screen: the UI's word for them when it has said, else worked out here.
+const shownTones = () => {
+  const t = uiLook && uiLook.tones;
+  if (t && t.a && t.b) return t;
+  const v = lookPal();
+  const x = (c) => '#' + c.map((n) => n.toString(16).padStart(2, '0')).join('');
+  return { a: x(v.a), b: x(v.b) };
+};
+// A page that is frozen or busy may never answer; waiting on it forever left every later look stuck (Swap and new
+// looks stopped reaching any tinted page). Each page gets a few seconds, then the rest go on without it.
+const inTime = (p, ms = 3000) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), ms))]);
 // Tinted pages take a new look: one pass at a time, and only the latest colours, so dragging a slider never
 // queues up dozens of whole-page repaints (X lagged seconds behind and flashed).
 let retinting = false;
@@ -2344,12 +2354,15 @@ let retintAgain = false;
 async function retint() {
   if (retinting) return (retintAgain = true);
   retinting = true;
-  do {
-    retintAgain = false;
-    const pal = lookPal();
-    await Promise.all([...tabs.values()].filter((t) => !t.lazy && !t.app && lookOf(t.url) === 'tint').map((t) => (viewGround(t, 'tint'), sitelook.apply(t.view.webContents, 'tint', pal))));
-  } while (retintAgain);
-  retinting = false;
+  try {
+    do {
+      retintAgain = false;
+      const pal = lookPal();
+      await Promise.all([...tabs.values()].filter((t) => !t.lazy && !t.app && lookOf(t.url) === 'tint').map((t) => (viewGround(t, 'tint'), inTime(sitelook.apply(t.view.webContents, 'tint', pal)))));
+    } while (retintAgain);
+  } finally {
+    retinting = false;
+  }
 }
 // A tinted page with Planet on is see-through where its ground was, so the tab itself must not paint white under it.
 function viewGround(t, look) {
@@ -2463,11 +2476,14 @@ function pageMenu(id, p) {
 
 /* ---------- look ---------- */
 
+// The window's own ground and the light or dark that sites are told, from the ground as it is on screen. Read off
+// the colour itself: rolled and hand-made looks carry no 'dark' flag, so a dark one of them told every site
+// "light", and Swap flipped sites' own themes the wrong way.
 function applyLook() {
-  const p = curPal();
-  const dark = settings.swap ? !p.dark : p.dark;
-  nativeTheme.themeSource = dark ? 'dark' : 'light';
-  each(() => win.setBackgroundColor(settings.swap ? p.b : p.a));
+  const { a } = shownTones();
+  const c = sitelook.palette({ a, b: a }, false).a;
+  nativeTheme.themeSource = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 128 ? 'dark' : 'light';
+  each(() => win.setBackgroundColor(a));
 }
 
 /* ---------- window ---------- */
@@ -2886,7 +2902,7 @@ function setupIpc() {
     menu.setLook(l);
     const was = uiLook && JSON.stringify(uiLook.tones);
     uiLook = l;
-    if (l && l.tones && JSON.stringify(l.tones) !== was) retint();
+    if (l && l.tones && JSON.stringify(l.tones) !== was) (applyLook(), retint());
   });
   // A hover hint for something in the UI: where the thing is comes in window points, the hint goes on the screen.
   on('tip:show', (o) => {

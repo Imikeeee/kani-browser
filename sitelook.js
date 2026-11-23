@@ -18,9 +18,14 @@ function tint(pal) {
   const css = (c, al) => `rgba(${c[0]},${c[1]},${c[2]},${al == null ? 1 : al})`;
   // Is the page itself light? Then light things become ground and dark things become ink, and the other
   // way round for a dark page.
-  const pageBg = parse(getComputedStyle(document.body || document.documentElement).backgroundColor);
-  const htmlBg = parse(getComputedStyle(document.documentElement).backgroundColor);
-  const base = pageBg && pageBg[3] > 0.1 ? pageBg : htmlBg && htmlBg[3] > 0.1 ? htmlBg : [255, 255, 255, 1];
+  // Read once, before anything is painted: read again on a new look, it was the last look's ground, not the site's,
+  // so a page judged dark stayed judged dark after Swap and took the new colours the wrong way round.
+  if (!K.base) {
+    const pageBg = parse(getComputedStyle(document.body || document.documentElement).backgroundColor);
+    const htmlBg = parse(getComputedStyle(document.documentElement).backgroundColor);
+    K.base = pageBg && pageBg[3] > 0.1 ? pageBg : htmlBg && htmlBg[3] > 0.1 ? htmlBg : [255, 255, 255, 1];
+  }
+  const base = K.base;
   const lightPage = light(base) > 0.5;
   const depth = (c) => (lightPage ? 1 - light(c) : light(c)); // 0: like the page ground, 1: like its ink
   // How far a background stands from the page's own ground. Near enough counts as the ground itself: X's ground is
@@ -46,10 +51,15 @@ function tint(pal) {
   function paint(el) {
     // A light site's drawn logo (an SVG file, a word mark or a small icon) is dark ink meant for white; on a dark
     // ground it vanished (Wikipedia's name). It is turned light, keeping its hues. Photos are never touched.
-    if (el && el.tagName === 'IMG' && lightPage && light(K.pal.a) < 0.4 && !K.orig.has(el) && /\.svg(\?|#|$)/i.test(el.currentSrc || el.src) && el.getBoundingClientRect().height <= 120) {
-      K.orig.set(el, { own: [['filter', el.style.getPropertyValue('filter'), el.style.getPropertyPriority('filter')]] });
-      K.done.add(el);
-      el.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
+    if (el && el.tagName === 'IMG' && lightPage && /\.svg(\?|#|$)/i.test(el.currentSrc || el.src) && el.getBoundingClientRect().height <= 120) {
+      if (!K.orig.has(el)) {
+        K.orig.set(el, { own: [['filter', el.style.getPropertyValue('filter'), el.style.getPropertyPriority('filter')]] });
+        K.done.add(el);
+      }
+      // turned light on a dark ground, back as drawn on a light one (Swap goes both ways)
+      const [, v, pr] = K.orig.get(el).own[0];
+      if (light(K.pal.a) < 0.4) el.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
+      else v ? el.style.setProperty('filter', v, pr) : el.style.removeProperty('filter');
     }
     if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return;
     // some site elements have a 'style' of their own that is not a style (YouTube's yt-attributed-string)
