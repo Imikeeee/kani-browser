@@ -3676,6 +3676,44 @@ const appArg = (argv, n) => {
   const hit = argv.find((a) => a.startsWith(`--${n}=`));
   return hit ? hit.slice(n.length + 3).replace(/^"|"$/g, '') : null;
 };
+// --app-serve=<folder> (dev apps): if nothing answers at the address yet, Kani runs "npm run dev" there, shows a
+// starting page until it answers, and stops that server when the window closes. A server already running is left alone.
+// --app-accent=<#hex> draws a thin line of that colour along the top of the page, so a dev window never passes for the real one.
+const appServers = new Map(); // origin -> the dev server Kani started for that window
+const portUp = (u) =>
+  new Promise((res) => {
+    const x = new URL(u);
+    const sock = require('net').connect({ host: x.hostname, port: Number(x.port) || (x.protocol === 'https:' ? 443 : 80) });
+    const done = (ok) => (sock.destroy(), res(ok));
+    sock.setTimeout(800, () => done(false));
+    sock.once('connect', () => done(true));
+    sock.once('error', () => done(false));
+  });
+const stopServer = (origin) => {
+  const p = appServers.get(origin);
+  appServers.delete(origin);
+  if (p && p.exitCode === null) require('child_process').execFile('taskkill.exe', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {});
+};
+app.on('will-quit', () => [...appServers.keys()].forEach(stopServer));
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// The page a dev window shows while its server starts, or the server's last words if it stops.
+const startingPage = (name, accent, tail) =>
+  'data:text/html;charset=utf-8,' +
+  encodeURIComponent(`<!doctype html><title>${esc(name)}</title><style>
+html,body{margin:0;height:100%;background:#121315;color:#e9e6df;font-family:Bahnschrift,'Segoe UI',sans-serif}
+body{display:grid;place-items:center}
+main{width:min(560px,86vw)}
+h1{font-weight:600;font-size:34px;letter-spacing:-.01em;margin:0 0 6px}
+p{font-weight:300;font-size:15px;color:#9a978f;margin:0 0 26px}
+i{display:block;height:2px;background:#2a2b2e;overflow:hidden;border-radius:2px}
+i:after{content:'';display:block;height:100%;width:30%;background:${accent};animation:go 1.4s cubic-bezier(.6,0,.4,1) infinite}
+@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+pre{font:12px/1.5 Consolas,monospace;color:#c9a27a;white-space:pre-wrap;max-height:50vh;overflow:auto;margin:0}
+</style><main><h1>${esc(name)}</h1>${
+      tail == null
+        ? '<p>Starting the dev server…</p><i></i>'
+        : '<p>The dev server stopped. Close this window and click the icon again.</p><pre>' + esc(tail) + '</pre>'
+    }</main>`);
 const appIdOf = (name) => 'com.seankani.app.' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function openApp(argv) {
   const url = appArg(argv, 'app');
@@ -3688,6 +3726,8 @@ function openApp(argv) {
     return true;
   }
   const name = appArg(argv, 'app-name') || hostOf(url);
+  const serve = appArg(argv, 'app-serve');
+  const accent = /^#[0-9a-f]{3,8}$/i.test(appArg(argv, 'app-accent') || '') ? appArg(argv, 'app-accent') : null;
   const icon = appArg(argv, 'app-icon');
   const okIcon = icon && fs.existsSync(icon) ? icon : null;
   const b = (settings.appBounds || {})[origin];
@@ -3698,12 +3738,13 @@ function openApp(argv) {
     title: name,
     icon: okIcon || path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
-    backgroundColor: '#ffffff',
+    show: false,
+    backgroundColor: serve ? '#121315' : '#ffffff',
     webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
   });
   w.setMenuBarVisibility(false);
   if (process.platform === 'win32') {
-    const relaunch = `"${process.execPath}" --app=${url} --app-name="${name}"` + (okIcon ? ` --app-icon="${okIcon}"` : '');
+    const relaunch = `"${process.execPath}" --app=${url} --app-name="${name}"` + (okIcon ? ` --app-icon="${okIcon}"` : '') + (serve ? ` --app-serve="${serve}"` : '') + (accent ? ` --app-accent=${accent}` : '');
     w.setAppDetails({ appId: appIdOf(name), ...(okIcon ? { appIconPath: okIcon, appIconIndex: 0 } : {}), relaunchCommand: relaunch, relaunchDisplayName: name });
   }
   appWins.set(origin, w);
@@ -3758,8 +3799,39 @@ function openApp(argv) {
     if (BrowserWindow.getAllWindows().filter((x) => !x.isDestroyed() && x.isVisible()).length <= 1) saveNow();
     else saveState();
   });
-  w.on('closed', () => appWins.delete(origin));
-  wc.loadURL(url).catch(() => {});
+  w.on('closed', () => (appWins.delete(origin), stopServer(origin)));
+  // Shown once it has drawn something, so it never opens as a white or half-drawn window.
+  const show = () => !w.isDestroyed() && !w.isVisible() && w.show();
+  w.once('ready-to-show', show);
+  setTimeout(show, 2500);
+  if (accent)
+    wc.on('dom-ready', () => {
+      if (inside(wc.getURL())) wc.insertCSS(`html::after{content:'';position:fixed;inset:0 0 auto 0;height:2px;background:${accent};z-index:2147483647;pointer-events:none}`).catch(() => {});
+    });
+  if (!serve) {
+    wc.loadURL(url).catch(() => {});
+    return true;
+  }
+  (async () => {
+    if (await portUp(url)) return wc.loadURL(url).catch(() => {});
+    wc.loadURL(startingPage(name, accent || '#e0a040')).catch(() => {});
+    let tail = '';
+    const p = require('child_process').spawn('cmd.exe', ['/c', 'npm run dev'], { cwd: serve, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    appServers.set(origin, p);
+    const keep = (d) => (tail = (tail + d.toString()).replace(/[[0-9;]*m/g, '').slice(-3000));
+    p.stdout.on('data', keep);
+    p.stderr.on('data', keep);
+    let dead = false;
+    p.on('error', (e) => keep(String(e)));
+    p.on('exit', () => {
+      dead = true;
+      if (!w.isDestroyed() && !inside(wc.getURL())) wc.loadURL(startingPage(name, accent || '#e0a040', tail || 'No output.')).catch(() => {});
+    });
+    for (let i = 0; i < 300 && !dead && !w.isDestroyed(); i++) {
+      if (await portUp(url)) return wc.loadURL(url).catch(() => {});
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  })();
   return true;
 }
 
