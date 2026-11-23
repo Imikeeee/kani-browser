@@ -99,7 +99,7 @@ asks for something new. Order inside a section = build order.
 ## Tabs
 
 - [x] App windows (11-13): Kani.exe --app=<address> --app-name=<name> --app-icon=<.ico>, its own taskbar icon (app ID com.seankani.app.<name>). The Grid and Grid dev (localhost:4200) taskbar pins now open in Kani; undo with E:/vibecoding/_ops/undo/kani-apps-2026-11-13/restore.ps1.
-- [x] Dev app windows (11-23): --app-serve=<folder> starts "npm run dev" there if the address is down, shows a dark Starting page until it answers, stops that server when the window closes; --app-accent=<#hex> draws a 2px line on top. Windows show only once drawn (no white flash). Grid dev pin points straight at Kani with an amber icon (_ops/grid-dev/pin-direct.ps1; undo note inside).
+- [x] Dev app windows (11-23): --app-serve=<folder> starts "npm run dev" there if the address is down, shows a dark Starting page until it answers, stops that server when the window closes; --app-accent=<#hex> draws a 2px line on top. Windows show only once drawn (no white flash). Grid dev pin points straight at Kani with an amber icon (_ops/grid-dev/pin-direct.ps1; undo note inside). App windows now have a slim 32px bar painted the colour of the top of the page (or its theme-color), remembered per app; Windows draws its own buttons on it.
 - [x] Middle click and the x keep tab widths while the pointer stays on the strip; a bounced second middle click is ignored.
 
 - [x] Reorder by drag, open behind, Ctrl+Tab switcher, titles kept.

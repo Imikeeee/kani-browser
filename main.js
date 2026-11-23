@@ -3680,10 +3680,15 @@ const appArg = (argv, n) => {
 // starting page until it answers, and stops that server when the window closes. A server already running is left alone.
 // --app-accent=<#hex> draws a thin line of that colour along the top of the page, so a dev window never passes for the real one.
 const appServers = new Map(); // origin -> the dev server Kani started for that window
-const portUp = (u) =>
+// localhost is asked on both IPv4 and IPv6: Vite with host:true listens on IPv4 only.
+const portUp = async (u) => {
+  const x = new URL(u);
+  const hosts = x.hostname === 'localhost' ? ['127.0.0.1', '::1'] : [x.hostname.replace(/^\[|\]$/g, '')];
+  return (await Promise.all(hosts.map((h) => portAt(h, x)))).some(Boolean);
+};
+const portAt = (host, x) =>
   new Promise((res) => {
-    const x = new URL(u);
-    const sock = require('net').connect({ host: x.hostname, port: Number(x.port) || (x.protocol === 'https:' ? 443 : 80) });
+    const sock = require('net').connect({ host, port: Number(x.port) || (x.protocol === 'https:' ? 443 : 80) });
     const done = (ok) => (sock.destroy(), res(ok));
     sock.setTimeout(800, () => done(false));
     sock.once('connect', () => done(true));
@@ -3714,6 +3719,21 @@ pre{font:12px/1.5 Consolas,monospace;color:#c9a27a;white-space:pre-wrap;max-heig
         ? '<p>Starting the dev server…</p><i></i>'
         : '<p>The dev server stopped. Close this window and click the icon again.</p><pre>' + esc(tail) + '</pre>'
     }</main>`);
+// An app window's bar: a slim strip painted the colour of the top of the page (or its theme-color), so the
+// window reads as one surface like an installed app. Windows draws its own buttons on it (snap layouts work).
+const BAR = 32;
+const hexOf = (r, g, b) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+const lightOf = (hex) => {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.6;
+};
+const barPage = (name, accent) =>
+  'data:text/html;charset=utf-8,' +
+  encodeURIComponent(`<!doctype html><title>${esc(name)}</title><style>
+html,body{margin:0;height:${BAR}px;overflow:hidden;background:var(--bg,#121315);transition:background .5s}
+body{-webkit-app-region:drag;display:flex;align-items:center;padding-left:14px;font:500 12px Bahnschrift,'Segoe UI',sans-serif;letter-spacing:.02em;color:var(--fg,#e9e6df);opacity:.62;user-select:none;cursor:default}
+${accent ? `body:after{content:'';position:fixed;left:0;right:0;top:${BAR - 2}px;height:2px;background:${accent}}` : ''}
+</style><body>${esc(name)}`);
 const appIdOf = (name) => 'com.seankani.app.' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 function openApp(argv) {
   const url = appArg(argv, 'app');
@@ -3731,6 +3751,7 @@ function openApp(argv) {
   const icon = appArg(argv, 'app-icon');
   const okIcon = icon && fs.existsSync(icon) ? icon : null;
   const b = (settings.appBounds || {})[origin];
+  const tint = (settings.appTint || {})[origin] || (serve ? '#121315' : '#f4f3f0');
   const w = new BrowserWindow({
     width: (b && b.width) || 1280,
     height: (b && b.height) || 860,
@@ -3739,16 +3760,57 @@ function openApp(argv) {
     icon: okIcon || path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
     show: false,
-    backgroundColor: serve ? '#121315' : '#ffffff',
-    webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+    backgroundColor: tint,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: tint, symbolColor: lightOf(tint) ? '#1b1b1b' : '#f2f2f2', height: accent ? BAR - 2 : BAR },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   w.setMenuBarVisibility(false);
+  // the page lives in a view under the bar
+  const view = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true } });
+  view.setBackgroundColor(tint);
+  w.contentView.addChildView(view);
+  const fit = () => {
+    const [cw, ch] = w.getContentSize();
+    view.setBounds({ x: 0, y: BAR, width: cw, height: Math.max(0, ch - BAR) });
+  };
+  fit();
+  w.on('resize', fit);
+  w.webContents.loadURL(barPage(name, accent)).catch(() => {});
+  let painted = tint;
+  const paint = (hex) => {
+    if (!hex || hex === painted || w.isDestroyed()) return;
+    painted = hex;
+    const lit = lightOf(hex);
+    w.setTitleBarOverlay({ color: hex, symbolColor: lit ? '#1b1b1b' : '#f2f2f2', height: accent ? BAR - 2 : BAR });
+    w.setBackgroundColor(hex);
+    w.webContents.executeJavaScript(`document.documentElement.style.setProperty('--bg','${hex}');document.documentElement.style.setProperty('--fg','${lit ? '#151515' : '#f2efe8'}')`).catch(() => {});
+    if (inside(view.webContents.getURL())) settings.appTint = { ...(settings.appTint || {}), [origin]: hex };
+  };
+  // theme-color if the page names one, else the average of its top two rows
+  const sample = async () => {
+    const vc = view.webContents;
+    if (w.isDestroyed() || vc.isDestroyed()) return;
+    try {
+      const meta = await vc.executeJavaScript(`(document.querySelector('meta[name=theme-color]:not([media]), meta[name=theme-color][media*="${nativeTheme.shouldUseDarkColors ? 'dark' : 'light'}"]')||{}).content||''`);
+      if (/^#[0-9a-f]{6}$/i.test(meta)) return paint(meta.toLowerCase());
+      const { width } = view.getBounds();
+      const img = await vc.capturePage({ x: 0, y: 0, width, height: 2 });
+      const px = img.toBitmap();
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i + 3 < px.length; i += 16) (b += px[i]), (g += px[i + 1]), (r += px[i + 2]), n++;
+      if (n) paint(hexOf(r / n, g / n, b / n));
+    } catch {}
+  };
   if (process.platform === 'win32') {
     const relaunch = `"${process.execPath}" --app=${url} --app-name="${name}"` + (okIcon ? ` --app-icon="${okIcon}"` : '') + (serve ? ` --app-serve="${serve}"` : '') + (accent ? ` --app-accent=${accent}` : '');
     w.setAppDetails({ appId: appIdOf(name), ...(okIcon ? { appIconPath: okIcon, appIconIndex: 0 } : {}), relaunchCommand: relaunch, relaunchDisplayName: name });
   }
   appWins.set(origin, w);
-  const wc = w.webContents;
+  const wc = view.webContents;
+  wc.on('did-finish-load', () => setTimeout(sample, 250));
+  wc.on('did-navigate-in-page', () => setTimeout(sample, 250));
+  w.on('focus', () => setTimeout(sample, 100));
   fitUA(wc);
   // The title stays the app's name: it is what the taskbar shows and how its launcher finds the window.
   wc.on('page-title-updated', (e) => e.preventDefault());
@@ -3802,12 +3864,9 @@ function openApp(argv) {
   w.on('closed', () => (appWins.delete(origin), stopServer(origin)));
   // Shown once it has drawn something, so it never opens as a white or half-drawn window.
   const show = () => !w.isDestroyed() && !w.isVisible() && w.show();
-  w.once('ready-to-show', show);
+  wc.once('did-finish-load', () => setTimeout(show, 60));
   setTimeout(show, 2500);
-  if (accent)
-    wc.on('dom-ready', () => {
-      if (inside(wc.getURL())) wc.insertCSS(`html::after{content:'';position:fixed;inset:0 0 auto 0;height:2px;background:${accent};z-index:2147483647;pointer-events:none}`).catch(() => {});
-    });
+  w.on('closed', () => !wc.isDestroyed() && wc.close());
   if (!serve) {
     wc.loadURL(url).catch(() => {});
     return true;
@@ -3816,9 +3875,11 @@ function openApp(argv) {
     if (await portUp(url)) return wc.loadURL(url).catch(() => {});
     wc.loadURL(startingPage(name, accent || '#e0a040')).catch(() => {});
     let tail = '';
-    const p = require('child_process').spawn('cmd.exe', ['/c', 'npm run dev'], { cwd: serve, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    if (!fs.existsSync(path.join(serve, 'package.json'))) return wc.loadURL(startingPage(name, accent || '#e0a040', 'No package.json in ' + serve)).catch(() => {});
+    const shell = process.env.ComSpec || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+    const p = require('child_process').spawn(shell, ['/c', 'npm run dev'], { cwd: serve, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     appServers.set(origin, p);
-    const keep = (d) => (tail = (tail + d.toString()).replace(/[[0-9;]*m/g, '').slice(-3000));
+    const keep = (d) => (process.env.KANI_DEBUG && process.stdout.write('serve: ' + d), (tail = (tail + d.toString()).replace(/\x1b\[[0-9;]*m/g, '').slice(-3000)));
     p.stdout.on('data', keep);
     p.stderr.on('data', keep);
     let dead = false;
