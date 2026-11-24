@@ -37,6 +37,7 @@ const ICONS = {
   mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 5l5.5 4 5.5-4"/>',
   claude: '<path d="M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v5.5A1.5 1.5 0 0 1 12 11H7l-3 2.5V11a1.5 1.5 0 0 1-1.5-1.5z"/>',
   down: '<path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 13.2h10"/>',
+  jobs: '<rect x="2.5" y="5" width="11" height="8" rx="1.5"/><path d="M6 5V3.4h4V5M2.5 8.8h11"/>',
   sound: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="M10.4 5.8a3 3 0 0 1 0 4.4"/>',
   muted: '<path d="M3 6.2h2.2L8 3.8v8.4L5.2 9.8H3z"/><path d="m10.6 6.4 2.8 3.2M13.4 6.4l-2.8 3.2"/>',
   tile: '<rect x="2.5" y="3" width="4.6" height="10" rx="1.2"/><rect x="8.9" y="3" width="4.6" height="10" rx="1.2"/>',
@@ -1665,7 +1666,7 @@ async function openSite(card, url, e) {
 // Bookmarks, History, Downloads, Mail, Claude and Look each remember where you last put them. Docked, the panel
 // sits beside the pages (they make room for it), stays open while you browse, and its inner edge drags to resize
 // it. One panel can be docked on each side, so two stay open at once (Claude on the right, Look on the left).
-const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', mail: 'Mail', claude: 'Claude', look: 'Look' };
+const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', jobs: 'Applications', mail: 'Mail', claude: 'Claude', look: 'Look' };
 const dockEls = { left: h('aside', { class: 'dock', 'data-side': 'left', hidden: '' }), right: h('aside', { class: 'dock', 'data-side': 'right', hidden: '' }) };
 const dockGrips = { left: h('div', { class: 'dockgrip', 'data-side': 'left', title: 'Drag to resize', hidden: '' }), right: h('div', { class: 'dockgrip', 'data-side': 'right', title: 'Drag to resize', hidden: '' }) };
 document.body.append(dockEls.left, dockEls.right, dockGrips.left, dockGrips.right);
@@ -1682,6 +1683,7 @@ async function buildPanel(kind, root, arg) {
   if (kind === 'marks') await buildMarks(arg);
   else if (kind === 'history') await buildHistory();
   else if (kind === 'downloads') await buildDownloads();
+  else if (kind === 'jobs') await buildJobs();
   else if (kind === 'mail') buildMail(root);
   else if (kind === 'claude') buildClaude(root);
   else if (kind === 'look') buildLook();
@@ -1776,7 +1778,7 @@ for (const grip of Object.values(dockGrips)) {
 
 /* ---------- sheets ---------- */
 
-const SHEET_BTN = { about: 'b-about', claude: 'b-claude', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', shield: 'b-shield', look: 'b-look' };
+const SHEET_BTN = { about: 'b-about', claude: 'b-claude', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', jobs: 'b-jobs', shield: 'b-shield', look: 'b-look' };
 // Points the sheet's transform origin at its toolbar button; false when that button isn't on screen.
 function fromButton(kind) {
   const b = document.getElementById(SHEET_BTN[kind] || '');
@@ -1808,7 +1810,7 @@ async function openSheet(kind, arg) {
   else if (kind === 'about') buildAbout();
   else if (kind === 'shield') await buildShield();
   else buildLook();
-  if (kind === 'shield' || (kind === 'downloads' && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
+  if (kind === 'shield' || ((kind === 'downloads' || kind === 'jobs') && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
   else placeSheet();
   // Home stays fully in view and usable under the panel (the loop pad, the shelves); Esc or the button closes it.
   scrim.classList.toggle('through', homeUnder);
@@ -3193,6 +3195,116 @@ async function buildHistory(view) {
   setTimeout(() => filter.focus(), 60);
 }
 
+/* ---------- applications ---------- */
+
+// The jobs you applied to and the ones you started. Rows come from main (attaching a file on a job site starts
+// one, the site's "thanks" page marks it sent); "Log this page" adds any page by hand.
+let jobsDraw = null;
+let jobsKind = 'all';
+let jobsOn = 0; // the row the arrow keys are on
+async function buildJobs() {
+  const list = h('div', { class: 'dl jb' });
+  const act = (id, what, text) => api.send('jobs:do', { id, act: what, text });
+  const day = (t) => {
+    const d = new Date(t);
+    const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+    return days <= 0 ? 'today' : days === 1 ? 'yesterday' : d.toLocaleDateString('en-US', d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+  const SAYS = { open: () => 'Not sent yet', sent: (j) => 'Sent ' + day(j.sent || j.t), heard: () => 'Heard back', closed: () => 'Closed' };
+  const KINDS = [['all', 'All'], ['open', 'Not sent yet'], ['sent', 'Sent'], ['heard', 'Heard back'], ['closed', 'Closed']];
+  // a line you type in the row itself: Enter keeps it, Esc leaves it as it was
+  const type = (row, j, field, hint) => {
+    const inp = h('input', { placeholder: hint, value: j[field] || '', spellcheck: 'false' });
+    inp.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') act(j.id, field, inp.value);
+      else if (e.key === 'Escape') jobsDraw();
+    };
+    inp.onblur = () => jobsDraw && jobsDraw();
+    row.append(inp);
+    inp.focus();
+    inp.select();
+  };
+  let busy = false;
+  let shown = [];
+  jobsDraw = async () => {
+    if (busy || (list.contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) return;
+    busy = true;
+    const r = (await api.invoke('jobs')) || { list: [] };
+    busy = false;
+    if (ui !== 'jobs' && !isDocked('jobs')) return;
+    const all = r.list;
+    const n = (k) => all.filter((j) => j.state === k).length;
+    shown = all.filter((j) => jobsKind === 'all' || j.state === jobsKind);
+    if (!shown.some((j) => j.id === jobsOn)) jobsOn = 0;
+    const foot = h('div', { class: 'foot' },
+      r.here && h('button', { class: 'opt', title: 'Adds the page you are on to this list', onclick: () => act(0, 'log') }, 'Log this page'),
+      r.undo && h('a', { onclick: () => act(0, 'undo') }, 'Put ' + r.undo + ' back'));
+    if (!all.length) return list.replaceChildren(h('p', null, 'No applications yet. Attach a resume on a job site and it shows up here, or open a job page and press Log this page.'), foot);
+    const sentN = n('sent') + n('heard') + n('closed');
+    list.replaceChildren(
+      h('div', { class: 'tally' }, sentN + ' sent' + (n('open') ? ', ' + n('open') + ' not sent yet' : '') + (n('heard') ? ', ' + n('heard') + ' heard back' : '')),
+      h('div', { class: 'kinds' }, ...KINDS.filter(([k]) => k === 'all' || n(k)).map(([k, say]) => h('a', { class: k === jobsKind ? 'on' : '', onclick: () => ((jobsKind = k), jobsDraw()) }, say))),
+      ...(shown.length ? [] : [h('p', null, 'Nothing here.')]),
+      ...shown.map((j) => {
+        const row = h(
+          'div',
+          { class: 'row s-' + j.state + (j.id === jobsOn ? ' on' : ''), title: j.url },
+          h('b', null, j.company || 'Unnamed'),
+          h('span', { class: 'st s-' + j.state }, SAYS[j.state](j)),
+          j.role && h('span', { class: 'wide role' }, j.role),
+          j.files.length > 0 && h('span', { class: 'wide', title: j.files.join('\n') }, j.files.join(', ')),
+          j.note && h('span', { class: 'wide note' }, j.note),
+          h(
+            'div',
+            { class: 'acts' },
+            h('a', { onclick: () => act(j.id, 'page') }, j.tab ? 'Go to tab' : 'Open page'),
+            j.state === 'open' && h('a', { onclick: () => act(j.id, 'sent') }, 'Mark sent'),
+            j.state === 'sent' && h('a', { onclick: () => act(j.id, 'heard') }, 'Heard back'),
+            (j.state === 'sent' || j.state === 'heard') && h('a', { onclick: () => act(j.id, 'closed') }, 'Close'),
+            h('a', { onclick: () => type(row, j, 'note', 'A note: who you spoke to, what comes next') }, j.note ? 'Edit note' : 'Add a note'),
+            h('a', { title: 'Takes it off this list. "Put it back" shows right after.', onclick: () => act(j.id, 'remove') }, 'Remove'),
+          ),
+        );
+        row.ondblclick = (e) => !e.target.closest('a, input') && act(j.id, 'page');
+        onMenu(row, () => [
+          [j.tab ? 'Go to tab' : 'Open page', () => act(j.id, 'page')],
+          ['Copy link', () => navigator.clipboard.writeText(j.url)],
+          '-',
+          ['Rename the company', () => type(row, j, 'company', 'Company')],
+          ['Change the role', () => type(row, j, 'role', 'Role')],
+          [j.note ? 'Edit note' : 'Add a note', () => type(row, j, 'note', 'A note: who you spoke to, what comes next')],
+          '-',
+          j.state !== 'open' && ['Mark as not sent yet', () => act(j.id, 'open')],
+          j.state !== 'sent' && ['Mark sent', () => act(j.id, 'sent')],
+          j.state !== 'heard' && ['Mark heard back', () => act(j.id, 'heard')],
+          j.state !== 'closed' && ['Mark closed', () => act(j.id, 'closed')],
+          '-',
+          ['Remove', () => act(j.id, 'remove')],
+        ].filter(Boolean));
+        return row;
+      }),
+      foot,
+    );
+  };
+  // arrows move, Enter opens the page, Delete removes (Put it back shows after)
+  const keys = (e) => {
+    if (e.target.tagName === 'INPUT' || !shown.length) return;
+    const at = shown.findIndex((j) => j.id === jobsOn);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') jobsOn = shown[Math.max(0, Math.min(shown.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].id;
+    else if (e.key === 'Enter' && at >= 0) return act(jobsOn, 'page');
+    else if (e.key === 'Delete' && at >= 0) return act(jobsOn, 'remove');
+    else return;
+    e.preventDefault();
+    jobsDraw();
+  };
+  const scroll = h('div', { class: 'scroll', tabindex: '0' }, list);
+  scroll.addEventListener('keydown', keys);
+  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'Applications')), scroll);
+  await jobsDraw();
+  scroll.focus({ preventScroll: true });
+}
+
 /* ---------- downloads ---------- */
 
 let downDraw = null;
@@ -3960,7 +4072,7 @@ function buildLook() {
     ['Tile a tab beside this one', 'Shift+click it'], ['Open a link behind this tab', 'Middle click'],
     ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+N'],
     ['Look and settings (this panel)', 'Ctrl+,'], ['Mail', 'Ctrl+M'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
-    ['Downloads', 'Ctrl+J'], ['Ask Claude about this page', 'Ctrl+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
+    ['Downloads', 'Ctrl+J'], ['Applications', 'Ctrl+Shift+J'], ['Ask Claude about this page', 'Ctrl+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
     ['Find on page', 'Ctrl+F'], ['Reload', 'Ctrl+R'], ['Back, forward', 'Alt+Left, Alt+Right'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
     ['Whole screen', 'F11'], ['Desktop and phone side by side', 'Ctrl+Shift+M'], ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
   ];
@@ -4190,7 +4302,7 @@ const readSheet = () => (sheetBox = { x: sheet.offsetLeft, y: sheet.offsetTop, w
 // so you do not have to hit a thin line: the pointer changes as soon as you are near an edge.
 const EDGE_IN = 10;
 const EDGE_OUT = 12;
-const canResize = () => !sheet.hidden && !sheet.classList.contains('full') && !sheet.classList.contains('shield') && !sheet.classList.contains('downloads');
+const canResize = () => !sheet.hidden && !sheet.classList.contains('full') && !sheet.classList.contains('shield') && !sheet.classList.contains('downloads') && !sheet.classList.contains('jobs');
 function edgeAt(e) {
   if (!canResize()) return '';
   const r = sheet.getBoundingClientRect();
@@ -4325,6 +4437,7 @@ function buildAbout() {
     ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', 'Ctrl+M', () => openMail()],
     ['Claude', 'Ask about the page you are on. It reads and looks at the page, rings what to press, and can open pages, switch tabs and scroll.', 'Ctrl+E', go(() => openSheet('claude'))],
     ['Downloads', 'What you downloaded, with progress. Drag a finished file anywhere.', 'Ctrl+J', go(() => openSheet('downloads'))],
+    ['Applications', 'Jobs you applied to and ones you started, with the files each one got.', 'Ctrl+Shift+J', go(() => openSheet('jobs'))],
     ['History', 'Search what you read.', 'Ctrl+H', go(() => openSheet('history'))],
     ['Find on page', '', 'Ctrl+F', go(() => openFind())],
   ];
@@ -4609,7 +4722,7 @@ $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');
 $('#b-tr').onclick = () => S.activeId && api.send('tab:translate', S.activeId);
 // Right-click Bookmarks or Downloads in the toolbar to choose where that panel opens.
-for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-mail', 'mail'], ['#b-claude', 'claude']]) {
+for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b-jobs', 'jobs'], ['#b-mail', 'mail'], ['#b-claude', 'claude']]) {
   onMenu($(sel), () => {
     const now = placeOf(kind);
     const row = (where, label) => [(now === where ? '✓  ' : '    ') + label, () => movePanel(kind, where)];
@@ -4622,6 +4735,7 @@ $('#b-site').onclick = () => {
   api.send('site:lookmenu', { x: r.left - 120, y: r.bottom + 6 });
 };
 $('#b-down').onclick = () => openSheet('downloads');
+$('#b-jobs').onclick = () => openSheet('jobs');
 $('#w-min').onclick = () => api.send('win:min');
 $('#w-max').onclick = () => api.send('win:max');
 $('#w-close').onclick = () => api.send('win:close');
@@ -4688,6 +4802,7 @@ api.on('cmd', (name, a) => {
       api.send('marks:menu', r ? { x: r.left, y: r.bottom + 6 } : null);
     },
     downloads: () => openSheet('downloads'),
+    jobs: () => openSheet('jobs'),
     history: () => openSheet('history'),
     'downloads:show': () => ui !== 'downloads' && !isDocked('downloads') && openSheet('downloads'),
     find: async () => {
@@ -4747,6 +4862,13 @@ api.on('state', (s) => {
   if (ui === 'over') markPick();
   if (ui === 'shield' && shieldDraw) shieldDraw();
   if ((ui === 'downloads' || isDocked('downloads')) && downDraw) downDraw();
+  if ((ui === 'jobs' || isDocked('jobs')) && jobsDraw) jobsDraw();
+  const jb = $('#b-jobs');
+  const jbs = S.jobs || { n: 0, open: 0 };
+  jb.hidden = !jbs.n;
+  jb.classList.toggle('n', jbs.open > 0);
+  jb.dataset.n = jbs.open;
+  jb.classList.toggle('live', ui === 'jobs');
   const dn = $('#b-down');
   const dl = S.downloads || { n: 0, active: 0, pct: -1 };
   dn.hidden = !dl.n;
@@ -4776,7 +4898,7 @@ api.send('ui:ready');
 /* ---------- sounds for everything you touch ---------- */
 
 // Anything clickable gives a tap unless it already has a sound of its own (tabs, looks, panel buttons).
-const OWN_SOUND = { back: 'back', fwd: 'forward', reload: 'reload', 'b-over': '', 'b-about': '', 'b-mail': '', 'b-marks': '', 'b-down': '', 'b-shield': '', 'b-look': '' };
+const OWN_SOUND = { back: 'back', fwd: 'forward', reload: 'reload', 'b-over': '', 'b-about': '', 'b-mail': '', 'b-marks': '', 'b-down': '', 'b-jobs': '', 'b-shield': '', 'b-look': '' };
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button, .nm, .site, .mrow, .feat, .row, a');
   if (!t || t.closest('#tabs') || t.classList.contains('pair')) return;

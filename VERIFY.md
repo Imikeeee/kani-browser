@@ -10,3 +10,5 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 
 ## Breakages (trigger -> check, date)
 - tools/wild-shot.html capture -> a WebGL frame must be copied to 2D before the screenshot, else all-black (Nov 21)
+- new panel talking to main -> its channels must be in preload.js SEND/INVOKE, else the panel opens empty with "Error: blocked" (Nov 23)
+- new panel rows using class "row" -> global .row is 44px high and nowrap; reset both or lines overlap (Nov 23)

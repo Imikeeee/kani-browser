@@ -214,6 +214,57 @@ function taskbarProgress() {
   for (const w of wins) if (w.win && !w.win.isDestroyed()) w.win.setProgressBar(total ? got / total : -1, { mode: going.some((d) => d.paused) ? 'paused' : 'normal' });
 }
 const saveDls = () => saveSoon('downloads.json', () => dls.filter((d) => d.state !== 'going'));
+
+// ---------- applications: the jobs you applied to, and the ones you started ----------
+// A row appears when you attach a file on a job site (the form is started), turns to Sent when the site shows its
+// "thanks" page, and "Log this page" adds any other page by hand. Kept in applications.json; private windows log nothing.
+let jobs = [];
+let jobGone = null; // the row last removed, for Undo
+const saveJobs = () => saveSoon('applications.json', () => jobs);
+const JOB_SITE = /(^|\.)(greenhouse\.io|lever\.co|myworkdayjobs\.com|ashbyhq\.com|smartrecruiters\.com|icims\.com|workable\.com|bamboohr\.com|jobvite\.com|breezy\.hr|recruitee\.com|teamtailor\.com|taleo\.net|ats\.rippling\.com)$/i;
+const JOB_END = /\/(application|apply|confirmation|thanks|thank[-_]?you)\/?$/i;
+const JOB_DONE = /\/(confirmation|thanks|thank[-_]?you)\/?$/i;
+const jobUrl = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x : null; } catch { return null; } };
+// one job is one address: the form, its "apply" page and its "thanks" page are the same row
+const jobKey = (u) => { const x = jobUrl(u); return x ? (x.hostname + x.pathname.replace(JOB_END, '').replace(/\/$/, '')).toLowerCase() + (x.searchParams.get('gh_jid') ? '?' + x.searchParams.get('gh_jid') : '') : ''; };
+const jobSite = (u) => { const x = jobUrl(u); return !!x && JOB_SITE.test(x.hostname); };
+function jobNames(title, u) {
+  const x = jobUrl(u);
+  const t = String(title || '').trim();
+  const nice = (w) => w.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  const m = /^Job Application for (.+?) at (.+)$/i.exec(t);
+  if (m) return { role: m[1].trim(), company: m[2].trim() };
+  const seg = x ? x.pathname.split('/').filter(Boolean)[0] || '' : '';
+  const host = x ? x.hostname : '';
+  let company = '';
+  if (/myworkdayjobs\.com$/i.test(host)) company = nice(host.split('.')[0]);
+  else if (/(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com)$/i.test(host) && seg) company = nice(seg);
+  else company = nice(host.replace(/^www\./, '').split('.').slice(-2, -1)[0] || host);
+  let role = t.slice(0, 120);
+  const cut = / [-|\u2013] /.exec(role);
+  if (cut && role.slice(0, cut.index).toLowerCase() === company.toLowerCase()) role = role.slice(cut.index + cut[0].length);
+  return { company, role };
+}
+function jobFor(u, title, make) {
+  const key = jobKey(u);
+  if (!key) return null;
+  let j = jobs.find((x) => x.key === key);
+  if (!j && make) {
+    j = { id: Date.now(), key, url: u, ...jobNames(title, u), state: 'open', t: Date.now(), sent: 0, files: [], note: '' };
+    jobs.unshift(j);
+  }
+  return j;
+}
+// a tab arrived somewhere: a job site's "thanks" page means that application went out
+function jobSeen(t) {
+  if (!t || t.app || (t.w && t.w.private) || !JOB_DONE.test((jobUrl(t.url) || { pathname: '' }).pathname)) return;
+  const j = jobFor(t.url, t.title, jobSite(t.url));
+  if (!j || j.state !== 'open') return;
+  j.state = 'sent';
+  j.sent = Date.now();
+  saveJobs();
+  cmd('say', 'Logged as sent: ' + j.company);
+}
 const saveMarks = () => saveSoon('bookmarks.json', () => marks);
 
 /* ---------- trash ---------- */
@@ -1060,7 +1111,7 @@ const EXT_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif:
   pdf: 'application/pdf', json: 'application/json', txt: 'text/plain', csv: 'text/csv', html: 'text/html', zip: 'application/zip' };
 ipcMain.on('page:hasAtrium', (e) => { e.returnValue = hasAtrium(); });
 // a page's "choose file": Atrium picks, the files are read here and handed to the page as if chosen in Windows' window
-ipcMain.handle('page:pickFiles', async (_e, o) => {
+ipcMain.handle('page:pickFiles', async (e, o) => {
   const paths = await atriumPick('open', { multi: !!(o && o.multi), exts: acceptExts(o && o.accept) });
   const files = [];
   for (const p of paths) {
@@ -1070,6 +1121,16 @@ ipcMain.handle('page:pickFiles', async (_e, o) => {
       const ext = path.extname(p).slice(1).toLowerCase();
       files.push({ name: path.basename(p), type: EXT_MIME[ext] || '', mtime: st.mtimeMs, data: fs.readFileSync(p) });
     } catch {}
+  }
+  // a file attached on a job site: that application is started, and these are the files it got
+  const jt = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  if (files.length && jt && !jt.app && !(jt.w && jt.w.private)) {
+    const j = jobFor(jt.url, jt.title, jobSite(jt.url));
+    if (j) {
+      for (const f of files) if (!j.files.includes(f.name)) j.files.push(f.name);
+      saveJobs();
+      push();
+    }
   }
   return files;
 });
@@ -1260,6 +1321,7 @@ function snapshot() {
     settings,
     tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
     pass: pass.status(),
+    jobs: { n: jobs.length, open: jobs.filter((j) => j.state === 'open').length },
     downloads: (() => {
       const live = dls.filter((d) => d.state === 'going');
       const total = live.reduce((a, d) => a + d.total, 0);
@@ -1411,8 +1473,9 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     t.favicon = '';
     t.theme = t.iconTint = t.tintOf = '';
     sync();
+    jobSeen(t);
   });
-  on('did-navigate-in-page', (_e, _u, isMain) => isMain && sync());
+  on('did-navigate-in-page', (_e, _u, isMain) => isMain && (sync(), jobSeen(t)));
   // A clicked link starts a new page: it grows out of the link (ui.js growLink), and the way back is kept.
   on('did-start-navigation', (d) => {
     if (!d || !d.isMainFrame || d.isSameDocument) return;
@@ -1933,6 +1996,7 @@ function onKey(e, input, tab) {
   else if (c && k === ',') cmd('look');
   else if (c && !s && k === 'm') cmd('mail');
   else if (c && !s && k === 'j') cmd('downloads');
+  else if (c && s && k === 'j') cmd('jobs');
   else if (c && !s && k === 'e') cmd('claude');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
@@ -2230,7 +2294,35 @@ async function savePage() {
   const t = tabs.get(activeId);
   const wc = activeWc();
   if (!t || !wc || t.app) return;
-  const name = (t.title || hostOf(t.url) || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'page';
+  // A PDF, picture or other plain file showing in the tab: save the file itself to Downloads, never the viewer
+  // around it (that came out as a 1 KB "name.pdf.html" no upload box would list).
+  const url = wc.getURL();
+  let kind = '';
+  try { kind = String(await wc.executeJavaScript('document.contentType', true) || ''); } catch {}
+  let pdfPath = false;
+  try { pdfPath = /\.pdf$/i.test(new URL(url).pathname); } catch {}
+  if (pdfPath || (kind && !/^(text\/html|application\/xhtml\+xml)$/i.test(kind))) {
+    if (!url.startsWith('file:')) return wc.downloadURL(url);
+    try {
+      const src = require('url').fileURLToPath(url);
+      const dir = app.getPath('downloads');
+      const ext = path.extname(src);
+      const stem = path.basename(src, ext);
+      let name = stem + ext;
+      for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `${stem} (${n})${ext}`;
+      const full = path.join(dir, name);
+      fs.copyFileSync(src, full);
+      const size = fs.statSync(full).size;
+      dls.unshift({ id: Date.now() * 10 + (dls.length % 10), name, path: full, state: 'done', got: size, total: size, t: Date.now(), url, from: url, rate: 0 });
+      if (dls.length > 60) dls.length = 60;
+      sfx('downDone');
+      saveDls();
+      push();
+      cmd('say', 'Saved to Downloads');
+    } catch { cmd('say', 'Could not save this file'); }
+    return;
+  }
+  const name =(t.title || hostOf(t.url) || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'page';
   const r = await dialog.showSaveDialog(win, { title: 'Save page', defaultPath: path.join(app.getPath('downloads'), name + '.html'), filters: [{ name: 'Web page', extensions: ['html'] }] });
   if (r.canceled || !r.filePath) return;
   wc.savePage(r.filePath, 'HTMLComplete').then(() => cmd('say', 'Saved'), () => cmd('say', 'Could not save this page'));
@@ -2261,6 +2353,7 @@ function stripMenu() {
     { label: 'Bookmarks', hint: 'Ctrl+B', click: () => cmd('marks') },
     { label: 'History', hint: 'Ctrl+H', click: () => cmd('history') },
     { label: 'Downloads', click: () => cmd('downloads') },
+    { label: 'Applications', hint: 'Ctrl+Shift+J', click: () => cmd('jobs') },
     { type: 'separator' },
     { label: 'Look and settings', hint: 'Ctrl+,', click: () => cmd('look') },
     { type: 'separator' },
@@ -2497,6 +2590,7 @@ function loadData() {
   icons = h.icons || {};
   history = new Map((h.visits || []).map((v) => [v.url, v]));
   dls = readJson('downloads.json', []).filter((d) => d && d.path);
+  jobs = readJson('applications.json', []).filter((j) => j && j.key);
   closed.splice(0, closed.length, ...readJson('closed.json', []).filter((x) => x && (x.url || x.tabs)).map((x) => (typeof x === 'string' ? { url: x, title: '', at: 0 } : x)));
   trash = readJson('trash.json', []).filter((x) => x && x.id && Date.now() - x.at < TRASH_DAYS * 864e5);
   marks = readJson('bookmarks.json', null);
@@ -3098,6 +3192,37 @@ function setupIpc() {
     if (op.do === 'start') return t3.start(s(op.project), s(op.text, 20000), s(op.provider), s(op.model));
     return null;
   });
+  // Applications: each row says whether its page is open in a tab right now
+  handle('jobs', () => {
+    const at = tabs.get(activeId);
+    const k = at && !at.app ? jobKey(at.url) : '';
+    return {
+      list: jobs.map((j) => ({ ...j, tab: ([...tabs.entries()].find(([, t]) => !t.app && jobKey(t.url) === j.key) || [0])[0] })),
+      undo: jobGone ? jobGone.j.company : '',
+      here: !!k && !jobs.some((j) => j.key === k),
+    };
+  });
+  on('jobs:do', ({ id, act, text } = {}) => {
+    const j = jobs.find((x) => x.id === id);
+    if (act === 'log') {
+      const t = tabs.get(activeId);
+      if (t && !t.app && !(t.w && t.w.private)) jobFor(t.url, t.title, true);
+    } else if (act === 'undo') {
+      if (jobGone) jobs.splice(Math.min(jobGone.at, jobs.length), 0, jobGone.j);
+      jobGone = null;
+    } else if (!j) return;
+    else if (act === 'sent') { j.state = 'sent'; j.sent = Date.now(); }
+    else if (act === 'heard' || act === 'closed' || act === 'open') j.state = act;
+    else if (act === 'remove') { jobGone = { j, at: jobs.indexOf(j) }; jobs = jobs.filter((x) => x !== j); }
+    else if (act === 'company' || act === 'role' || act === 'note') j[act] = String(text || '').trim().slice(0, act === 'note' ? 400 : 120);
+    else if (act === 'page') {
+      const hit = [...tabs.entries()].find(([, t]) => !t.app && jobKey(t.url) === j.key);
+      if (hit) activate_(hit[0]);
+      else go({ text: j.url, newTab: true });
+    }
+    saveJobs();
+    push();
+  });
   handle('downloads', () => {
     for (const d of dls) if (d.state === 'done') dragIcon(d.path);
     // A finished file that was moved or deleted since says so, and offers to download it again.
@@ -3305,6 +3430,16 @@ function shotRun() {
       setTimeout(() => { wc0().sendInputEvent({ type: 'mouseMove', x: 200, y: 200 }); for (let i = 0; i < 3; i++) wc0().sendInputEvent({ type: 'mouseWheel', x: 200, y: 200, deltaX: 0, deltaY: 120, wheelTicksX: 0, wheelTicksY: 1, canScroll: true, modifiers: ['control'] }); }, 4500);
       setTimeout(async () => console.log('wheel: page saw', JSON.stringify(await wc0().executeJavaScript('__w'))), 5600);
       setTimeout(() => console.log('wheel: zoom level', wc0().getZoomLevel()), 5800);
+    }
+    // --do=jobs: made-up applications in every state, for a picture of the panel
+    if (act === 'jobs') {
+      const day = 864e5;
+      jobs = [
+        { id: 1, key: 'a', url: 'https://job-boards.greenhouse.io/ashleydigital/jobs/1', company: 'Ashley Digital', role: 'AI Quality Analyst', state: 'open', t: Date.now(), sent: 0, files: ['Seankanishov resume ashley.pdf', 'Seankanishov coverletter ashley.pdf'], note: '' },
+        { id: 2, key: 'b', url: 'https://jobs.lever.co/x/1', company: 'A company with a very long name that keeps going on', role: 'Human Intelligence Analyst', state: 'sent', t: Date.now() - 3 * day, sent: Date.now() - 3 * day, files: ['resume.pdf'], note: 'Recruiter is Dana, asked for references' },
+        { id: 3, key: 'c', url: 'https://x.wd5.myworkdayjobs.com/1', company: 'BHHC', role: 'SIU Background Data Analyst', state: 'heard', t: Date.now() - 20 * day, sent: Date.now() - 20 * day, files: [], note: '' },
+        { id: 4, key: 'd', url: 'https://example.com/jobs/4', company: 'PlanetPharma', role: 'Distribution Coordinator', state: 'closed', t: Date.now() - 200 * day, sent: Date.now() - 200 * day, files: ['resume.docx'], note: '' },
+      ];
     }
     // --do=downloads: two made-up finished downloads, the first lit as if the pointer were on it
     if (act === 'downloads') {

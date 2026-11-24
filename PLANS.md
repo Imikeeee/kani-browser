@@ -114,6 +114,13 @@ asks for something new. Order inside a section = build order.
 - [ ] History: group by day and by site, search, delete a site's history.
 - [ ] Downloads: open, show in folder, retry, clear; progress on the toolbar icon.
 
+## Applications (asked 11-23)
+
+- [x] The log (11-23, built, real-site check still owed): Ctrl+Shift+J or the briefcase button. A row starts when you attach a file on a job site (Greenhouse, Lever, Workday, Ashby and the like), turns to Sent on the site's thanks page, and "Log this page" adds any page. States: not sent yet, sent, heard back, closed. Notes, rename, remove with "Put it back". Picture: --do=jobs.
+- [ ] Job answers in autofill: work authorization, sponsorship, state, LinkedIn, portfolio, salary. Fills on ask, never submits.
+- [ ] Upload box opens in the Resumes folder, newest first, when a form asks for a resume.
+- [ ] Sent detection for sites with no thanks address (Workday, Ashby): read the page for its "application received" line.
+
 ## Motion across the app (the Motion library, already in)
 
 - [x] Links grow into pages: a clicked link grows into its page (another site starts from its kept picture); Back shrinks the page into the link it came from, over the page you left. Not yet: links that open a new tab, Forward.

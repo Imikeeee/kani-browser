@@ -371,11 +371,33 @@ button:disabled { opacity: .5; }
 /* ---------- blocking ---------- */
 
 .look .clear { display: flex; flex-wrap: wrap; gap: 8px; }
-#b-shield.n, #b-down.n { display: flex; align-items: center; width: auto; padding: 0 9px 0 7px; gap: 5px; }
-#b-shield.n::after, #b-down.n::after { content: attr(data-n); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-#sheet.shield, #sheet.downloads { top: 8px; right: 8px; left: auto; bottom: auto; margin: 0; width: 340px; height: auto; max-height: calc(100% - 16px); min-height: 0; resize: none; }
-#sheet.shield > header, #sheet.downloads > header { cursor: default; }
-.downloads .scroll { padding: 0 28px 24px; }
+#b-shield.n, #b-down.n, #b-jobs.n { display: flex; align-items: center; width: auto; padding: 0 9px 0 7px; gap: 5px; }
+#b-shield.n::after, #b-down.n::after, #b-jobs.n::after { content: attr(data-n); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#sheet.jobs:not(.full) { width: 430px; }
+#sheet.shield, #sheet.downloads, #sheet.jobs:not(.full) { top: 8px; right: 8px; left: auto; bottom: auto; margin: 0; width: 340px; height: auto; max-height: calc(100% - 16px); min-height: 0; resize: none; }
+#sheet.shield > header, #sheet.downloads > header, #sheet.jobs:not(.full) > header { cursor: default; }
+.downloads .scroll, .jobs .scroll { padding: 0 28px 24px; }
+/* applications: the same rows as downloads, with the state on the right */
+.jb .tally { color: var(--b2); font-size: 13px; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+.jb .kinds { display: flex; gap: 16px; margin-bottom: 10px; font-size: 13px; color: var(--b2); }
+.jb .kinds a { cursor: pointer; padding-bottom: 3px; border-bottom: 2px solid transparent; }
+.jb .kinds a:hover { color: var(--b); }
+.jb .kinds a.on { color: var(--b); border-bottom-color: var(--c); }
+.jb .row { height: auto; cursor: default; white-space: normal; }
+.jb .row b { font-size: 14px; }
+.jb .row .wide { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jb .row .role { color: var(--b3); }
+.jb .row .note { white-space: normal; line-height: 1.4; }
+.jb .row .st.s-open { color: var(--c); }
+.jb .row.s-closed b, .jb .row.s-closed .role { color: var(--b2); }
+.jb .row.s-closed .st { text-decoration: line-through; text-decoration-thickness: 1px; }
+.jb .row.on { background: var(--a2); }
+.jb .row .acts { flex-wrap: wrap; row-gap: 2px; }
+.jb .row:not(:hover):not(.on) .acts { display: none; }
+.jb .row input { grid-column: 1 / -1; height: 30px; padding: 0 9px; border-radius: 7px; background: var(--a3); font-size: 13px; }
+.jb .foot { display: flex; gap: 14px; align-items: center; margin-top: 8px; }
+.jb .foot a { cursor: pointer; color: var(--b2); text-decoration: underline; text-underline-offset: 3px; font-size: 13px; }
+.jb .foot a:hover { color: var(--b); }
 .dl { margin-bottom: 16px; }
 .dl p { color: var(--b2); line-height: 1.45; }
 /* each download is a rounded row with room inside it, so the light under the pointer never touches the words */
