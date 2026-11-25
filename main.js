@@ -2512,13 +2512,65 @@ const readGlass = (ms = 450) => {
 const GW = 24;
 const GH = 14;
 let glassMap = null;
+// The screen is read by a page that is never shown (ui/glass-read.html), where Chromium captures on its own threads:
+// desktopCapturer.getSources held Kani's main process 0.4 to 0.7 s per read (measured 11-25), and reads come on every
+// focus, move, resize and tinted page load, so the whole window stopped answering for that long each time.
+let reader = null;
+let readerIdle = null;
+function glassReader() {
+  clearTimeout(readerIdle);
+  readerIdle = setTimeout(() => reader && !reader.isDestroyed() && reader.close(), 120000); // its process goes when unused
+  if (reader && !reader.isDestroyed()) return reader;
+  const ses = session.fromPartition('kani-glass');
+  ses.setPermissionRequestHandler((wc, p, cb) => cb(p === 'display-capture' && wc === reader));
+  ses.setPermissionCheckHandler((wc, p) => p === 'media' && wc === reader);
+  reader = new WebContentsView({ webPreferences: { partition: 'kani-glass', sandbox: true, contextIsolation: true, backgroundThrottling: false } }).webContents;
+  reader.setAudioMuted(true);
+  reader.setWindowOpenHandler(() => ({ action: 'deny' }));
+  reader.on('will-navigate', (e) => e.preventDefault());
+  reader.loaded = reader.loadFile(path.join(__dirname, 'ui', 'glass-read.html')).catch(() => {});
+  return reader;
+}
+// The part of the screen under the box (window points, the window's own display), about 1/k of its pixels, RGBA:
+// { w, h, px, ox, oy, fx, fy }, where (ox, oy) is the box's corner in the picture and fx, fy picture pixels per point.
+async function readScreen(box, k) {
+  const ds = screen.getAllDisplays().map((x) => screen.dipToScreenRect(null, x.bounds));
+  const ux = Math.min(...ds.map((r) => r.x));
+  const uy = Math.min(...ds.map((r) => r.y));
+  const uw = Math.max(...ds.map((r) => r.x + r.width)) - ux;
+  const uh = Math.max(...ds.map((r) => r.y + r.height)) - uy;
+  const p = screen.dipToScreenRect(win, box);
+  const x0 = Math.max(p.x, ux);
+  const y0 = Math.max(p.y, uy);
+  const x1 = Math.min(p.x + p.width, ux + uw);
+  const y1 = Math.min(p.y + p.height, uy + uh);
+  if (x1 - x0 < 40 || y1 - y0 < 40) return null;
+  const wc = glassReader();
+  await wc.loaded;
+  if (wc.isDestroyed()) return null;
+  const at = [(x0 - ux) / uw, (y0 - uy) / uh, (x1 - x0) / uw, (y1 - y0) / uh];
+  const r = await inTime(wc.executeJavaScript(`readBox(${Math.round(uw / k)}, ${Math.round(uh / k)}, ${JSON.stringify(at)})`).catch(() => null), 6000);
+  if (!r || !r.px || r.px.length !== r.w * r.h * 4) return null;
+  const sx = r.w / (x1 - x0);
+  const sy = r.h / (y1 - y0);
+  return { ...r, ox: (p.x - x0) * sx, oy: (p.y - y0) * sy, fx: (sx * p.width) / box.width, fy: (sy * p.height) / box.height };
+}
+let glassBusy = false;
 async function readGlassNow() {
+  if (glassBusy) return readGlass(); // one read at a time; this one comes again once the last is done
+  glassBusy = true;
+  try {
+    await readGlassOnce();
+  } finally {
+    glassBusy = false;
+  }
+}
+async function readGlassOnce() {
   const gen = glassGen;
   if (settings.material !== 'clear' || process.platform !== 'win32' || (SHOT && !ONSCREEN)) return;
   if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !(win.isFocused() || SHOT)) return;
   const t = tabs.get(activeId);
   if (t && !t.app && lookOf(t.url) !== 'tint') return; // an untinted page is its own white, not the glass
-  const d = screen.getDisplayMatching(win.getBounds());
   const k = 4;
   const wb = win.getContentBounds();
   // where the pages' bars are now: they are our own paint, not the glass
@@ -2533,17 +2585,9 @@ async function readGlassNow() {
     const list = await inTime(sitelook.bars(s.view.webContents), 800);
     for (const r of list || []) bars.push([vb.x + r[0] * z, vb.y + r[1] * z, r[2] * z, r[3] * z]);
   }
-  const src = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.bounds.width / k), height: Math.round(d.bounds.height / k) } })).find((s) => String(s.display_id) === String(d.id));
-  if (!src || src.thumbnail.isEmpty() || win.isDestroyed()) return;
-  const { width: W, height: H } = src.thumbnail.getSize();
-  const px = src.thumbnail.toBitmap();
-  const sc = Math.sqrt(px.length / 4 / (W * H));
-  const bw = Math.round(W * sc);
-  const bh = Math.round(H * sc);
-  const fx = bw / d.bounds.width;
-  const fy = bh / d.bounds.height;
-  const ox = (wb.x - d.bounds.x) * fx; // the window's corner in the copy
-  const oy = (wb.y - d.bounds.y) * fy;
+  const shot = await readScreen(wb, k);
+  if (!shot || !win || win.isDestroyed()) return;
+  const { w: bw, h: bh, px, fx, fy, ox, oy } = shot; // ox, oy: the window's corner in the copy (RGBA)
   const x0 = Math.max(0, Math.ceil(ox) + 1);
   const x1 = Math.min(bw, Math.floor(ox + wb.width * fx) - 1);
   const y0 = Math.max(0, Math.ceil(oy + top * fy));
@@ -2563,10 +2607,10 @@ async function readGlassNow() {
       if (own[y * bw + x]) continue;
       all++;
       const i = (y * bw + x) * 4;
-      const key = (px[i + 2] >> 4 << 8) | (px[i + 1] >> 4 << 4) | (px[i] >> 4);
+      const key = (px[i] >> 4 << 8) | (px[i + 1] >> 4 << 4) | (px[i + 2] >> 4);
       let e = seen.get(key);
       if (!e) seen.set(key, (e = [0, 0, 0, 0]));
-      e[0]++; e[1] += px[i + 2]; e[2] += px[i + 1]; e[3] += px[i];
+      e[0]++; e[1] += px[i]; e[2] += px[i + 1]; e[3] += px[i + 2];
       if (!best || e[0] > best[0]) best = e;
     }
   }
@@ -2582,8 +2626,8 @@ async function readGlassNow() {
         tot++;
         if (own[y * bw + x]) continue;
         const i = (y * bw + x) * 4;
-        if (Math.abs(px[i + 2] - ref[0]) > 22 || Math.abs(px[i + 1] - ref[1]) > 22 || Math.abs(px[i] - ref[2]) > 22) continue;
-        n++; r += px[i + 2]; g += px[i + 1]; b += px[i];
+        if (Math.abs(px[i] - ref[0]) > 22 || Math.abs(px[i + 1] - ref[1]) > 22 || Math.abs(px[i + 2] - ref[2]) > 22) continue;
+        n++; r += px[i]; g += px[i + 1]; b += px[i + 2];
       }
     }
     return n >= Math.max(3, tot * 0.3) ? [r / n, g / n, b / n] : null;
