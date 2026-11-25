@@ -63,7 +63,6 @@ function tint(pal) {
   };
 
   const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR']);
-  const HOT = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem]';
   function paint(el) {
     // A light site's drawn logo (an SVG file, a word mark or a small icon) is dark ink meant for white; on a dark
     // ground it vanished (Wikipedia's name). It is turned light, keeping its hues. Photos are never touched.
@@ -83,16 +82,12 @@ function tint(pal) {
     let o = K.orig.get(el);
     if (!o) {
       const cs = getComputedStyle(el);
-      const up = K.orig.get(el.parentElement) || {};
       o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A',
         // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
         mask: !!cs.webkitMaskImage && cs.webkitMaskImage !== 'none',
         // Bars that stay put while the page scrolls under them (and what sits inside them). A side column that sticks
         // (X's right column, short on a tall window) or the whole app in one fixed box is not a bar. A site's own frosting counts too: over a see-through page Chromium draws it black.
-        // Nor is a box that sticks inside a column that itself sticks (X's search box): nothing scrolls under it, and
-        // its square ground showed as corners around the round search field.
-        pinned: up.pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140 && !up.stuck) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
-        stuck: up.stuck || cs.position === 'sticky' || cs.position === 'fixed',
+        pinned: (K.orig.get(el.parentElement) || {}).pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
         bf: cs.backdropFilter !== 'none',
         // menus and dialogs that open over the page
         over: !!el.closest('[role=menu],[role=dialog],[role=listbox],[role=tooltip]'),
@@ -108,25 +103,8 @@ function tint(pal) {
     } else if (!(o.bg && o.bg[3] > 0.05) && !o.mask) {
       // It had no ground of its own when first seen. Sites give parts one later by switching a class (YouTube's
       // theatre mode and next video), which left them near-black on a tinted page; look again.
-      // Not while the pointer is on a link or button: that ground is its hover, and kept, it never went away again
-      // (X's side menu stayed lit after the pointer left). The site's own hover shows instead.
       const now = parse(getComputedStyle(el).backgroundColor);
-      if (now && now[3] > 0.05 && !(el.matches(':hover') && el.closest(HOT))) (o.bg = now), (o.late = true);
-    } else if (o.late) {
-      // A ground that came later can go again. Read what the site says now, without ours on top and without its fade.
-      const st = el.style;
-      const tr = [st.getPropertyValue('transition'), st.getPropertyPriority('transition')];
-      st.setProperty('transition', 'none', 'important');
-      st.removeProperty('background-color');
-      const now = parse(getComputedStyle(el).backgroundColor);
-      tr[0] ? st.setProperty('transition', tr[0], tr[1]) : st.removeProperty('transition');
-      if (now && now[3] > 0.05 && !(el.matches(':hover') && el.closest(HOT))) o.bg = now;
-      else {
-        o.bg = null;
-        o.late = false;
-        const own = o.own.find((x) => x[0] === 'background-color');
-        if (own[1]) st.setProperty('background-color', own[1], own[2]);
-      }
+      if (now && now[3] > 0.05) o.bg = now;
     }
     const P = K.pal;
     const s = el.style;
@@ -149,10 +127,7 @@ function tint(pal) {
       // page scrolls under are a denser pane so words never cross words, and menus and dialogs stay solid. The denser
       // pane is the ground colour pulled most of the way to the grey Windows puts under the blur, because that is
       // what the thin wash around it looks like; the pure ground colour stood out as a bright box.
-      // A hairline or a thin track (X's line under the reply field) is a line, not a pane.
-      if (o.thin == null) o.thin = el.offsetHeight > 0 && (el.offsetHeight <= 6 || el.offsetWidth <= 6);
-      if (P.see === 'clear' && o.thin) s.setProperty('background-color', css(mix(P.a, P.b, 0.5), 0.16 * o.bg[3]), 'important');
-      else if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.9) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
+      if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.9) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
       else s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
     if (o.bf) {
