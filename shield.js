@@ -30,9 +30,18 @@ const site = (u) => {
 };
 // A site's own requests are never blocked, only other companies' ads and trackers. Blocking a site's own
 // calls is what breaks sign-ins and buttons (X's sign-in failed with two of api.x.com's stopped).
+// The page a request belongs to. While a page is still arriving its tab has no address yet, or still has the last
+// page's, so a site's own first calls looked like another company's and were stopped (X's viewer_context.json:
+// the page then sat half loaded until a refresh). The address of the page being fetched is kept from its own
+// request, which always comes first.
+const tops = new Map(); // webContents id -> address of the page it is loading or showing
+const topOf = (d) => {
+  if (d.resourceType === 'mainFrame') tops.set(d.webContentsId, d.url);
+  return tops.get(d.webContentsId) || (d.webContents && d.webContents.getURL()) || '';
+};
 const ownSite = (d) => {
   try {
-    const top = d.webContents && d.webContents.getURL();
+    const top = topOf(d);
     return !!top && site(top) !== '' && site(top) === site(d.url);
   } catch {
     return false;
@@ -56,7 +65,7 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false, ligh
       write: fs.promises.writeFile,
     });
     const before = engine.onBeforeRequest;
-    engine.onBeforeRequest = (d, cb) => (allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents))) ? cb({}) : before(d, cb));
+    engine.onBeforeRequest = (d, cb) => (allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents, topOf(d)))) ? cb({}) : before(d, cb));
     const cosmetic = engine.onInjectCosmeticFilters;
     engine.onInjectCosmeticFilters = (e, url, msg) => {
       if (process.argv.includes('--nocosmetic')) return;

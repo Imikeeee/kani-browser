@@ -4325,7 +4325,8 @@ app.whenReady().then(async () => {
   shield.init(ses, {
     dir: app.getPath('userData'),
     skip: (wc) => !!ctxOf(wc),
-    paused: (wc) => settings.paused.includes(hostOf(wc.getURL())) || signIn(wc.getURL()) || shopping(wc.getURL()),
+    // url: the page being fetched, when the tab does not have its address yet (shield.js topOf)
+    paused: (wc, url = wc.getURL()) => settings.paused.includes(hostOf(url)) || signIn(url) || shopping(url),
     allow: (u) => antiBot(u) || payment(u),
     light: (wc) => (settings.light || []).includes(hostOf(wc.getURL())),
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
