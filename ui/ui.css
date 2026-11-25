@@ -956,7 +956,8 @@ body.clear #scrim.top.clear { background: transparent; }
 body.clear .dock { background: color-mix(in oklch, var(--a) 16%, transparent); border-color: color-mix(in oklch, var(--b) 12%, transparent); }
 /* no frosting of our own here: over a see-through window Chromium draws a backdrop blur black */
 body.clear #sheet, body.clear #emoji, body.clear .pop { background: color-mix(in oklch, var(--a) 94%, transparent); border-color: color-mix(in oklch, var(--b) 14%, transparent); }
-body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); }
+/* the tab you are on is a faint veil of ink, so its words are the ink: in the ground's colour they sank into the glass */
+body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); color: var(--b); }
 body.clear .tab:not(.on) { background: transparent; }
 /* The pinned colour controls: clear until the looks scroll under them, then a ground dense enough that nothing reads
    through (no blur here, see above). */
