@@ -41,7 +41,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1528,6 +1528,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   on('did-stop-loading', paint);
   // Kani's look on this site (tint or reader), each time a page of it loads.
   on('dom-ready', () => lookOn(wc));
+  on('dom-ready', () => wc.insertCSS(SCROLLBAR, { cssOrigin: 'user' }).catch(() => {}));
   on('did-stop-loading', () => {
     t.loading = false;
     push();
@@ -2421,6 +2422,18 @@ function tintTab(t) {
   });
 }
 
+// Every page's scrollbar: a slim pill with no track and no arrows, wider under the pointer. On a tinted page it is
+// the look's ink (sitelook sets --kani-sb), elsewhere a grey that shows on light and dark pages alike. Sites that
+// hide their scrollbars keep them hidden.
+const SCROLLBAR = `
+  ::-webkit-scrollbar { width: 14px !important; height: 14px !important; background: transparent !important; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-track-piece, ::-webkit-scrollbar-corner { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+  ::-webkit-scrollbar-button { display: none !important; width: 0 !important; height: 0 !important; }
+  ::-webkit-scrollbar-thumb { background-color: var(--kani-sb, rgb(128 128 128 / .42)) !important; background-clip: content-box !important; border: 4px solid transparent !important; border-radius: 99px !important; min-height: 48px; box-shadow: none !important; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--kani-sb-on, rgb(128 128 128 / .7)) !important; border-width: 2px !important; }
+  ::-webkit-scrollbar-thumb:active { background-color: var(--kani-sb-held, rgb(128 128 128 / .9)) !important; border-width: 2px !important; }
+  html, body { scrollbar-color: auto !important; }
+`;
 // Every site's look unless set for that site. Unset, it follows the material: Planet tints every site, so the world
 // shows behind all of them, not only the ones picked one by one.
 const allLook = () => settings.siteLook || (settings.material === 'planet' || settings.material === 'clear' ? 'tint' : 'off');

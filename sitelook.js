@@ -166,6 +166,10 @@ function tint(pal) {
       st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; } #cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; } html.__kclear * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }';
       (document.head || document.documentElement).append(st);
     }
+    // the scrollbar (main.js SCROLLBAR) in the look's ink, the accent while it is held
+    document.documentElement.style.setProperty('--kani-sb', css(K.pal.b, 0.34));
+    document.documentElement.style.setProperty('--kani-sb-on', css(K.pal.b, 0.62));
+    document.documentElement.style.setProperty('--kani-sb-held', css(K.pal.c, 0.9));
     // Clear: no frosting anywhere on the page, also where a site turns it on after we first saw the element.
     document.documentElement.classList.toggle('__kclear', K.pal.see === 'clear');
     document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see === 'clear' ? 0 : K.pal.see ? 0.74 : 1), 'important');
@@ -280,6 +284,7 @@ function undo() {
     const o = K.orig.get(el);
     if (o && o.own) for (const [k, v, pr] of o.own) v ? el.style.setProperty(k, v, pr) : el.style.removeProperty(k);
   }
+  for (const k of ['--kani-sb', '--kani-sb-on', '--kani-sb-held']) document.documentElement.style.removeProperty(k);
   document.documentElement.style.removeProperty('color-scheme');
   document.documentElement.style.removeProperty('background-color');
   delete window.__kaniTint;

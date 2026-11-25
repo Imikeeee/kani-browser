@@ -146,6 +146,8 @@ function applyLook() {
   const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
   const ground = (c) => (k < 1 ? `oklch(from ${shift(c)} l calc(c * ${k}) h)` : shift(c));
   const root = document.documentElement.style;
+  // Clear: how much of the ground colour lies over the desktop. Fully see-through is none of it.
+  root.setProperty('--wash', (100 - Math.max(0, Math.min(100, S.settings.see ?? 70))) * 0.8 + '%');
   root.setProperty('--a', ground(swap ? p.b : p.a));
   root.setProperty('--b', shift(swap ? p.a : p.b));
   // Accent from the site: the tab you are on gives the accent (its theme colour, else its favicon's), set to a
@@ -4066,6 +4068,12 @@ function buildLook() {
   };
   paintStrength();
   strength.addEventListener('input', () => set({ strength: +strength.value }));
+  // Clear only: from a solid colour to nothing but the blurred desktop. Its own slider, because Roll and Reset put
+  // Strength back to full.
+  const see = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.see ?? 70) });
+  see.style.background = 'linear-gradient(to right, var(--a), color-mix(in oklch, var(--b) 22%, transparent))';
+  see.addEventListener('input', () => set({ see: +see.value }));
+  strength.seeLine = S.settings.material === 'clear' ? h('div', { class: 'line' }, h('label', null, 'Clarity'), see) : null;
   const keys = [
     ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'],
     ['Next tab, tab before', 'Ctrl+Tab, Ctrl+Shift+Tab'], ['Go to tab 1 to 8, last tab', 'Ctrl+1 to 8, Ctrl+9'], ['See every tab, the grid', 'Ctrl+G'],
@@ -4218,6 +4226,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
+        strength.seeLine,
         // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
         h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 a surface, 5 a quiet ink' }, h('label', null, 'Roll'), (() => {
           const box = h('div', { class: 'seg' });

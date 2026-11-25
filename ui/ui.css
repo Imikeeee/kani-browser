@@ -943,7 +943,7 @@ body.planet:not(.covered) .pane.has img.page { display: none; }
 
 /* Clear: the window is one pane over the desktop. Windows blurs what is behind it; the look is a wash of the ground
    colour over that, and everything else gives up its own ground so nothing reads as a box on a box. */
-body.clear { background: color-mix(in oklch, var(--a) 26%, transparent); }
+body.clear { background: color-mix(in oklch, var(--a) var(--wash, 24%), transparent); }
 body.clear .pane .shot { background: transparent; }
 body.clear:not(.covered) .pane.has img.page { display: none; }
 /* the letter and title that stand in for a page with no picture yet sit under the live page: through a see-through
@@ -955,7 +955,7 @@ body.clear #scrim { background: rgb(0 0 0 / .3); }
 body.clear #scrim.top.clear { background: transparent; }
 body.clear .dock { background: color-mix(in oklch, var(--a) 16%, transparent); border-color: color-mix(in oklch, var(--b) 12%, transparent); }
 /* no frosting of our own here: over a see-through window Chromium draws a backdrop blur black */
-body.clear #sheet, body.clear #emoji, body.clear .pop { background: color-mix(in oklch, var(--a) 88%, transparent); border-color: color-mix(in oklch, var(--b) 14%, transparent); }
+body.clear #sheet, body.clear #emoji, body.clear .pop { background: color-mix(in oklch, var(--a) 94%, transparent); border-color: color-mix(in oklch, var(--b) 14%, transparent); }
 body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); }
 body.clear .tab:not(.on) { background: transparent; }
 body.clear .look .pin { background: transparent; }
