@@ -2459,31 +2459,59 @@ const readGlass = (ms = 450) => {
   clearTimeout(glassTimer);
   glassTimer = setTimeout(() => readGlassNow().catch(() => {}), ms);
 };
+// The glass is not one colour: it follows what is behind the window. So besides the commonest colour, a coarse map
+// of it is kept (GW x GH cells over the window): each cell is the average of its pixels that look like glass, cells
+// under pictures, words or the page's own bars are filled in from their neighbours. Bars are painted with the map.
+const GW = 24;
+const GH = 14;
+let glassMap = null;
 async function readGlassNow() {
   if (settings.material !== 'clear' || process.platform !== 'win32' || (SHOT && !ONSCREEN)) return;
   if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !(win.isFocused() || SHOT)) return;
   const t = tabs.get(activeId);
   if (t && !t.app && lookOf(t.url) !== 'tint') return; // an untinted page is its own white, not the glass
   const d = screen.getDisplayMatching(win.getBounds());
-  const k = 6;
+  const k = 4;
+  const wb = win.getContentBounds();
+  // where the pages' bars are now: they are our own paint, not the glass
+  const bars = [];
+  for (const id of shownIds()) {
+    const s = tabs.get(id);
+    if (!s || s.lazy || s.app || s.view.webContents.isDestroyed() || lookOf(s.url) !== 'tint') continue;
+    const vb = s.view.getBounds();
+    const z = s.view.webContents.getZoomFactor() || 1;
+    const list = await inTime(sitelook.bars(s.view.webContents), 800);
+    for (const r of list || []) bars.push([vb.x + r[0] * z, vb.y + r[1] * z, r[2] * z, r[3] * z]);
+  }
   const src = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.bounds.width / k), height: Math.round(d.bounds.height / k) } })).find((s) => String(s.display_id) === String(d.id));
-  if (!src || src.thumbnail.isEmpty()) return;
+  if (!src || src.thumbnail.isEmpty() || win.isDestroyed()) return;
   const { width: W, height: H } = src.thumbnail.getSize();
   const px = src.thumbnail.toBitmap();
-  const s = Math.sqrt(px.length / 4 / (W * H));
-  const bw = Math.round(W * s);
-  const bh = Math.round(H * s);
-  const wb = win.getContentBounds();
+  const sc = Math.sqrt(px.length / 4 / (W * H));
+  const bw = Math.round(W * sc);
+  const bh = Math.round(H * sc);
   const fx = bw / d.bounds.width;
   const fy = bh / d.bounds.height;
-  const x0 = Math.max(0, Math.ceil((wb.x - d.bounds.x) * fx) + 1);
-  const x1 = Math.min(bw, Math.floor((wb.x + wb.width - d.bounds.x) * fx) - 1);
-  const y0 = Math.max(0, Math.ceil((wb.y + 90 - d.bounds.y) * fy)); // below Kani's own bar
-  const y1 = Math.min(bh, Math.floor((wb.y + wb.height - d.bounds.y) * fy) - 1);
+  const ox = (wb.x - d.bounds.x) * fx; // the window's corner in the copy
+  const oy = (wb.y - d.bounds.y) * fy;
+  const x0 = Math.max(0, Math.ceil(ox) + 1);
+  const x1 = Math.min(bw, Math.floor(ox + wb.width * fx) - 1);
+  const y0 = Math.max(0, Math.ceil(oy + 90 * fy)); // below Kani's own bar
+  const y1 = Math.min(bh, Math.floor(oy + wb.height * fy) - 1);
+  if (x1 - x0 < GW || y1 - y0 < GH) return;
+  const own = new Uint8Array(bw * bh);
+  for (const r of bars) {
+    for (let y = Math.max(y0, Math.floor(oy + r[1] * fy) - 1); y < Math.min(y1, Math.ceil(oy + (r[1] + r[3]) * fy) + 1); y++) {
+      for (let x = Math.max(x0, Math.floor(ox + r[0] * fx) - 1); x < Math.min(x1, Math.ceil(ox + (r[0] + r[2]) * fx) + 1); x++) own[y * bw + x] = 1;
+    }
+  }
   const seen = new Map();
   let best = null;
+  let all = 0;
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
+      if (own[y * bw + x]) continue;
+      all++;
       const i = (y * bw + x) * 4;
       const key = (px[i + 2] >> 4 << 8) | (px[i + 1] >> 4 << 4) | (px[i] >> 4);
       let e = seen.get(key);
@@ -2492,11 +2520,75 @@ async function readGlassNow() {
       if (!best || e[0] > best[0]) best = e;
     }
   }
-  if (!best || best[0] < (x1 - x0) * (y1 - y0) * 0.12) return; // nothing is common enough to be the glass
+  if (!best || best[0] < all * 0.12) return; // nothing is common enough to be the glass
   const c = [1, 2, 3].map((j) => Math.round(best[j] / best[0]));
-  if (glass && c.every((v, j) => Math.abs(v - glass[j]) < 4)) return;
+  // one cell: the average of its pixels within reach of ref, if enough of the cell is such pixels
+  const cw = (x1 - x0) / GW;
+  const ch = (y1 - y0) / GH;
+  const cell = (gx, gy, ref) => {
+    let n = 0, r = 0, g = 0, b = 0, tot = 0;
+    for (let y = Math.floor(y0 + gy * ch); y < Math.floor(y0 + (gy + 1) * ch); y++) {
+      for (let x = Math.floor(x0 + gx * cw); x < Math.floor(x0 + (gx + 1) * cw); x++) {
+        tot++;
+        if (own[y * bw + x]) continue;
+        const i = (y * bw + x) * 4;
+        if (Math.abs(px[i + 2] - ref[0]) > 22 || Math.abs(px[i + 1] - ref[1]) > 22 || Math.abs(px[i] - ref[2]) > 22) continue;
+        n++; r += px[i + 2]; g += px[i + 1]; b += px[i];
+      }
+    }
+    return n >= Math.max(3, tot * 0.3) ? [r / n, g / n, b / n] : null;
+  };
+  const grid = new Array(GW * GH).fill(null);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) grid[gy * GW + gx] = cell(gx, gy, c);
+  const around = (g, gx, gy) => {
+    let n = 0;
+    const s = [0, 0, 0];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const v = gx + dx >= 0 && gx + dx < GW && gy + dy >= 0 && gy + dy < GH && g[(gy + dy) * GW + gx + dx];
+      if (v) (n++, (s[0] += v[0]), (s[1] += v[1]), (s[2] += v[2]));
+    }
+    return n ? s.map((v) => v / n) : null;
+  };
+  // the glass drifts across the window: a cell that failed against the commonest colour is tried against its neighbours
+  for (let round = 0; round < 8; round++) {
+    const next = grid.slice();
+    let grew = false;
+    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+      if (grid[gy * GW + gx]) continue;
+      const ref = around(grid, gx, gy);
+      const v = ref && cell(gx, gy, ref);
+      if (v) (next[gy * GW + gx] = v), (grew = true);
+    }
+    next.forEach((v, i) => (grid[i] = v));
+    if (!grew) break;
+  }
+  // what is still empty (under pictures and bars) takes the average of its neighbours, outwards from the known cells
+  for (let round = 0; round < GW + GH && grid.includes(null); round++) {
+    const next = grid.slice();
+    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) if (!grid[gy * GW + gx]) next[gy * GW + gx] = around(grid, gx, gy);
+    next.forEach((v, i) => (grid[i] = v));
+  }
+  if (grid.includes(null)) return;
+  const flat = [];
+  for (const v of grid) flat.push(Math.round(v[0]), Math.round(v[1]), Math.round(v[2]));
+  const same = glassMap && flat.every((v, i) => Math.abs(v - glassMap.px[i]) < 3);
+  // the map covers the window below Kani's bar, in window points
+  glassMap = { w: GW, h: GH, px: same ? glassMap.px : flat, box: [0, 90, wb.width, wb.height - 90] };
+  const first = !glass;
   glass = c;
-  retint();
+  if (first) await retint();
+  pushGlass();
+}
+// Hands the map to tinted pages, each told where its own corner is in it.
+function pushGlass(only) {
+  if (!glassMap || settings.material !== 'clear') return;
+  for (const t of only ? [only] : tabs.values()) {
+    if (!t || t.lazy || t.app || t.view.webContents.isDestroyed() || lookOf(t.url) !== 'tint') continue;
+    const vb = t.view.getBounds();
+    const z = t.view.webContents.getZoomFactor() || 1;
+    const [bx, by, bW, bH] = glassMap.box;
+    sitelook.glass(t.view.webContents, { w: glassMap.w, h: glassMap.h, px: glassMap.px, size: [bW / z, bH / z], pos: [(bx - vb.x) / z, (by - vb.y) / z] });
+  }
 }
 // Ground and ink as hex, as they are on screen: the UI's word for them when it has said, else worked out here.
 const shownTones = () => {
@@ -2535,6 +2627,7 @@ function lookOn(wc) {
   const look = lookOf(wc.getURL());
   viewGround([...tabs.values()].find((x) => x.view.webContents === wc), look);
   if (look !== 'off') sitelook.apply(wc, look, lookPal());
+  if (look === 'tint') pushGlass([...tabs.values()].find((x) => x.view.webContents === wc));
 }
 // Off reloads the page as its makers drew it; tint and reader go straight onto it.
 // Shows one look on every open tab of a site without saving it (the menu's preview, and the real change).
@@ -2652,7 +2745,7 @@ function applyLook() {
     win.setBackgroundColor(clear ? '#00000000' : a);
   });
   if (clear) readGlass(700);
-  else glass = null;
+  else glass = glassMap = null;
 }
 
 /* ---------- window ---------- */

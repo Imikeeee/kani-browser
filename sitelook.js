@@ -101,7 +101,7 @@ function tint(pal) {
         fade: ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)) };
       if (o.fade) el.classList.add('__kfade');
       // what the element said for itself, so the tint can be taken off again
-      o.own = ['background-color', 'background-image', 'color', 'border-color', 'backdrop-filter'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
+      o.own = ['background-color', 'background-image', 'background-size', 'background-position', 'background-attachment', 'background-repeat', 'color', 'border-color', 'backdrop-filter'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
       K.orig.set(el, o);
       K.done.add(el);
     } else if (!(o.bg && o.bg[3] > 0.05) && !o.mask) {
@@ -134,8 +134,28 @@ function tint(pal) {
       // pane is the ground colour pulled most of the way to the grey Windows puts under the blur, because that is
       // what the thin wash around it looks like; the pure ground colour stood out as a bright box.
       // A hairline or a thin track (X's line under the reply field) is a line, not a pane.
-      if (P.see === 'clear' && el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24) s.setProperty('background-color', css(mix(P.a, P.b, 0.5), 0.16 * o.bg[3]), 'important');
-      else if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? (P.glass ? css(P.glass, 0.82) : css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6)) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
+      // A bar, where Kani has read the glass off the screen (P.glass): it is painted with the map of the glass
+      // (--kani-glass, set by glassVars below), held to the window and not to the bar, so the bar shows the piece of
+      // glass it sits on and looks like the page around it while hiding what scrolls under. Without a map, one colour.
+      const GL = ['background-image', 'background-size', 'background-position', 'background-attachment', 'background-repeat'];
+      const bar = P.see === 'clear' && !o.over && o.pinned && P.glass && !(el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24);
+      if (o.gl && !bar) {
+        GL.forEach((k) => s.removeProperty(k));
+        if (o.grad) s.setProperty('background-image', 'none', 'important');
+        o.gl = false;
+      }
+      if (bar) {
+        const one = css(P.glass, 0.82);
+        s.setProperty('background-color', 'transparent', 'important');
+        s.setProperty('background-image', `var(--kani-glass, linear-gradient(${one}, ${one}))`, 'important');
+        s.setProperty('background-size', 'var(--kani-gs, auto)', 'important');
+        s.setProperty('background-position', 'var(--kani-gp, 0 0)', 'important');
+        s.setProperty('background-attachment', 'fixed', 'important');
+        s.setProperty('background-repeat', 'no-repeat', 'important');
+        o.gl = true;
+        (K.pins = K.pins || new Set()).add(el);
+      } else if (P.see === 'clear' && el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24) s.setProperty('background-color', css(mix(P.a, P.b, 0.5), 0.16 * o.bg[3]), 'important');
+      else if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
       else s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
     // No frosting for those bars: in a see-through page Chromium draws no backdrop blur at all (tried with ours and
@@ -292,7 +312,7 @@ function undo() {
     const o = K.orig.get(el);
     if (o && o.own) for (const [k, v, pr] of o.own) v ? el.style.setProperty(k, v, pr) : el.style.removeProperty(k);
   }
-  for (const k of ['--kani-sb', '--kani-sb-on', '--kani-sb-held']) document.documentElement.style.removeProperty(k);
+  for (const k of ['--kani-sb', '--kani-sb-on', '--kani-sb-held', '--kani-glass', '--kani-gs', '--kani-gp']) document.documentElement.style.removeProperty(k);
   document.documentElement.style.removeProperty('color-scheme');
   document.documentElement.style.removeProperty('background-color');
   delete window.__kaniTint;
@@ -308,4 +328,44 @@ function apply(wc, look, pal) {
   return wc.executeJavaScript(`(${fn.toString()})(${JSON.stringify(pal)})`, true).catch(() => false);
 }
 
-module.exports = { apply, clear, palette };
+// Runs inside the page: the map of the glass (main.js readGlassNow) as a tiny picture the bars are painted with,
+// stretched over the window so it blends smoothly. A site that forbids such pictures keeps the one flat colour.
+function glassVars(g) {
+  const r = document.documentElement.style;
+  const cv = document.createElement('canvas');
+  cv.width = g.w;
+  cv.height = g.h;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(g.w, g.h);
+  for (let i = 0; i < g.w * g.h; i++) {
+    img.data[i * 4] = g.px[i * 3];
+    img.data[i * 4 + 1] = g.px[i * 3 + 1];
+    img.data[i * 4 + 2] = g.px[i * 3 + 2];
+    img.data[i * 4 + 3] = 224;
+  }
+  ctx.putImageData(img, 0, 0);
+  const url = cv.toDataURL();
+  const im = new Image();
+  im.onerror = () => r.removeProperty('--kani-glass');
+  im.src = url;
+  r.setProperty('--kani-glass', 'url(' + url + ')');
+  r.setProperty('--kani-gs', g.size[0] + 'px ' + g.size[1] + 'px');
+  r.setProperty('--kani-gp', g.pos[0] + 'px ' + g.pos[1] + 'px');
+  return true;
+}
+const ok = (wc) => wc && !wc.isDestroyed() && /^https?:/.test(wc.getURL());
+const glass = (wc, g) => (ok(wc) ? wc.executeJavaScript(`(${glassVars.toString()})(${JSON.stringify(g)})`, true).catch(() => false) : Promise.resolve(false));
+// Runs inside the page: where its bars are now, as [left, top, width, height].
+function barRects() {
+  const K = window.__kaniTint;
+  const out = [];
+  for (const el of (K && K.pins) || []) {
+    if (!el.isConnected) { K.pins.delete(el); continue; }
+    const b = el.getBoundingClientRect();
+    if (b.width > 0 && b.height > 0 && out.length < 300) out.push([b.left, b.top, b.width, b.height]);
+  }
+  return out;
+}
+const bars = (wc) => (ok(wc) ? wc.executeJavaScript(`(${barRects.toString()})()`, true).catch(() => []) : Promise.resolve([]));
+
+module.exports = { apply, clear, palette, glass, bars };

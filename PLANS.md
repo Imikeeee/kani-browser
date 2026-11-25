@@ -48,6 +48,8 @@ asks for something new. Order inside a section = build order.
 - [x] Clear material, first pass (Sean 11-24): the window is a pane over the desktop (Windows blurs what is behind), websites lose their ground, cards are faint panes, bars the page scrolls under are denser. Picture: --shot=x.png --screen=-1700,250 --top=1 --material=clear --open=<url> (x-screen.png is the real screen).
 - [x] Clear, Clarity slider (11-24): Look > Colours, shown in Clear only; from solid colour to only the blurred desktop (setting: see, 70 by default). Not Strength, because Roll and Reset put Strength back to full.
 - [x] Page scrollbars (Sean 11-24): every page gets a slim pill, no track or arrows, wider under the pointer; the look's ink on tinted pages, grey elsewhere (main.js SCROLLBAR).
+- [x] Clear, bars (11-25): Kani reads the glass off the screen (a coarse map, 24 x 14 cells, re-read on focus, move and resize) and a page's pinned bars are painted with it, so a bar is the same glass as the page around it. Sites that forbid data: pictures get one flat glass colour.
+- [ ] App icon, again (asked 11-25): Sean does not like the current one, it reads too close to T3 and not like a nice browser app. Mock-ups first, shown in chat (Opus high), then pick.
 - [ ] Clear, next (11-24): chrome and panels as one sheet (tabs, bar, menus); light looks checked; home page; pinned sheets drawn with gradients (X logged out) still let words cross.
 - [ ] Glass and Planet redone with care (Sean 11-20: "really roughly done, it breaks my heart"): next burst, start from a named gold-standard reference.
 - [x] Roll makes the number of tones you pick (Any, 2, 3, 4, 5); picking a number rolls one at once.
