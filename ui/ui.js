@@ -4238,8 +4238,8 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         'div',
         { class: 'lk-set' },
       h('h2', null, 'Material'),
-      h('p', null, 'Matte is solid. Glass lets the page show through what floats over it, bent at the rim. Planet puts a turning world behind everything, websites included. Wild puts a living night garden behind home that now and then flows into a deep sea.'),
-      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['planet', 'Planet'], ['wild', 'Wild']]),
+      h('p', null, 'Matte is solid. Glass lets the page show through what floats over it, bent at the rim. Clear makes the whole window a pane over your desktop, websites included. Planet puts a turning world behind everything, websites included. Wild puts a living night garden behind home that now and then flows into a deep sea.'),
+      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['clear', 'Clear'], ['planet', 'Planet'], ['wild', 'Wild']]),
       h('h2', null, 'Websites'),
       h('p', null, 'As made shows sites in their own colours. Tint gives every site your two tones (and with Planet, the world behind it). A site set on its own, from the look button by the address, keeps its setting.'),
       seg('siteLook', [[null, 'Follow material'], ['off', 'As made'], ['tint', 'Tint']]),
@@ -4830,6 +4830,7 @@ api.on('state', (s) => {
   showClaudeZoom();
   if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw();
   Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
+  document.body.classList.toggle('clear', S.settings.material === 'clear');
   Planet.set(S.settings.material === 'planet');
   Wild.set(S.settings.material === 'wild');
   Wild.scene(S.settings.wildScene || 'cycle');

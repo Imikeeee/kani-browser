@@ -8,9 +8,24 @@
 function tint(pal) {
   const K = (window.__kaniTint = window.__kaniTint || { orig: new WeakMap(), done: new Set(), pal: null, obs: null, queue: new Set(), busy: false });
   K.pal = pal;
+  // Sites also write colours as oklab(), oklch(), color() and the like (X's top bar): a 1px canvas turns those into
+  // red, green, blue; each one is worked out once.
+  const other = (str) => {
+    if (!/^(oklab|oklch|lab|lch|color|hsl|hwb)\(/.test(str)) return null;
+    K.seen = K.seen || new Map();
+    if (!K.seen.has(str)) {
+      K.ctx = K.ctx || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      K.ctx.clearRect(0, 0, 1, 1);
+      K.ctx.fillStyle = str;
+      K.ctx.fillRect(0, 0, 1, 1);
+      const d = K.ctx.getImageData(0, 0, 1, 1).data;
+      K.seen.set(str, [d[0], d[1], d[2], Math.round(d[3] / 2.55) / 100]);
+    }
+    return K.seen.get(str);
+  };
   const parse = (s) => {
     const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s || '');
-    return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : null;
+    return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : other(s || '');
   };
   const light = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
   const sat = (c) => (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])) / 255;
@@ -70,13 +85,19 @@ function tint(pal) {
       o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A',
         // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
         mask: !!cs.webkitMaskImage && cs.webkitMaskImage !== 'none',
+        // Bars that stay put while the page scrolls under them (and what sits inside them); a tall side column or
+        // the whole app in one fixed box is not a bar. A site's own frosting counts too: over a see-through page Chromium draws it black.
+        pinned: (K.orig.get(el.parentElement) || {}).pinned || cs.backdropFilter !== 'none' || ((cs.position === 'fixed' || cs.position === 'sticky') && el.offsetHeight < innerHeight * 0.35),
+        bf: cs.backdropFilter !== 'none',
+        // menus and dialogs that open over the page
+        over: !!el.closest('[role=menu],[role=dialog],[role=listbox],[role=tooltip]'),
         // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
         grad: /gradient\(/.test(cs.backgroundImage),
         // the same fades drawn by ::before or ::after, which no inline style reaches: a class turns them off
         fade: ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)) };
       if (o.fade) el.classList.add('__kfade');
       // what the element said for itself, so the tint can be taken off again
-      o.own = ['background-color', 'background-image', 'color', 'border-color'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
+      o.own = ['background-color', 'background-image', 'color', 'border-color', 'backdrop-filter'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
       K.orig.set(el, o);
       K.done.add(el);
     } else if (!(o.bg && o.bg[3] > 0.05) && !o.mask) {
@@ -102,7 +123,14 @@ function tint(pal) {
       // With Planet on, whatever was the page's own ground opens up, so the world shows through behind the page;
       // cards and boxes that stood apart from the ground stay solid, so words keep a surface under them.
       const open = P.see && dd < 0.06;
-      s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
+      // Clear: the whole page is one pane over the desktop. Its ground opens, cards are faint panes on it, bars the
+      // page scrolls under are a denser pane so words never cross words, and menus and dialogs stay solid.
+      if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(ground, 0.8) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
+      else s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
+    }
+    if (o.bf) {
+      if (P.see === 'clear') s.setProperty('backdrop-filter', 'none', 'important');
+      else if (s.getPropertyValue('backdrop-filter') === 'none' && s.getPropertyPriority('backdrop-filter')) s.removeProperty('backdrop-filter');
     }
     if (o.fg) {
       // see-through text (YouTube's 70% white) is quiet text: judge it by how it shows on the page
@@ -133,10 +161,12 @@ function tint(pal) {
       st.id = '__kani_fade';
       // YouTube's ambient mode paints a blurred copy of the video behind the player, up under the header: on a
       // tinted page it showed as a near-black block. It goes while the tint is on.
-      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; } #cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; }';
+      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; } #cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; } html.__kclear * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }';
       (document.head || document.documentElement).append(st);
     }
-    document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see ? 0.74 : 1), 'important');
+    // Clear: no frosting anywhere on the page, also where a site turns it on after we first saw the element.
+    document.documentElement.classList.toggle('__kclear', K.pal.see === 'clear');
+    document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see === 'clear' ? 0 : K.pal.see ? 0.74 : 1), 'important');
     // Always dark: switching it made sites like X swap their own theme mid-tint and rebuild half the page.
     document.documentElement.style.setProperty('color-scheme', 'dark');
     sweep(document.documentElement);
@@ -231,11 +261,12 @@ const hex = (h) => {
 };
 // see: the page's ground lets the world behind it through (Planet).
 // Four and five tone looks: d is the surface (cards, boxes, bars), e the quiet ink (times, counts, names).
-const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b), d: p.d && !swap ? hex(p.d) : null, e: p.e && !swap ? hex(p.e) : null, see: !!see });
+const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a : p.b), c: hex(p.c && !swap ? p.c : swap ? p.a : p.b), d: p.d && !swap ? hex(p.d) : null, e: p.e && !swap ? hex(p.e) : null, see: see === true ? 'planet' : see || false });
 
 // Runs inside the page: takes Tint or Reader off again, leaving the page as the site made it.
 function undo() {
   for (const el of document.querySelectorAll('.__kfade')) el.classList.remove('__kfade');
+  document.documentElement.classList.remove('__kclear');
   for (const id of ['__kani_reader', '__kani_reader_css', '__kani_fade']) {
     const el = document.getElementById(id);
     if (el) el.remove();

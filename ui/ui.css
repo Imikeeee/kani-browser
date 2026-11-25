@@ -941,6 +941,19 @@ body.wild #stage:has(> #home:not([hidden])) #panes { visibility: hidden; }
 body.planet .pane .shot { background: transparent; } /* under a tinted page the world shows through its ground */
 body.planet:not(.covered) .pane.has img.page { display: none; }
 
+/* Clear: the window is one pane over the desktop. Windows blurs what is behind it; the look is a wash of the ground
+   colour over that, and everything else gives up its own ground so nothing reads as a box on a box. */
+body.clear { background: color-mix(in oklch, var(--a) 46%, transparent); }
+body.clear .pane .shot { background: transparent; }
+body.clear:not(.covered) .pane.has img.page { display: none; }
+body.clear #home { background: transparent; }
+body.clear .dock { background: color-mix(in oklch, var(--a) 22%, transparent); border-color: color-mix(in oklch, var(--b) 12%, transparent); }
+/* no frosting of our own here: over a see-through window Chromium draws a backdrop blur black */
+body.clear #sheet, body.clear #emoji, body.clear .pop { background: color-mix(in oklch, var(--a) 88%, transparent); border-color: color-mix(in oklch, var(--b) 14%, transparent); }
+body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); }
+body.clear .tab:not(.on) { background: transparent; }
+body.clear .look .pin { background: transparent; }
+
 /* the gap between tiles: drag to resize, double-click to even out */
 .tgut { position: absolute; z-index: 3; cursor: ew-resize; }
 .tgut:not(.row) { cursor: ns-resize; }

@@ -8,6 +8,9 @@ Screenshot check (temp profile, 4 public sites, exits by itself):
 `npm exec -- electron . --shot=<out.png> [--do=bar|overview|tile|gutdrag|look|marks|pass|signin] [--wait=ms] [--profile=name] --enable-logging`
 The shot window opens off-screen, never takes focus and stays out of the taskbar. Off-screen, our UI and the
 Pass popup are pictured but web pages are not painted (the pane shows the letter placeholder).
+`--screen=x,y` puts the shot window on the real screen at that spot and also saves `<out>-screen.png` copied off the screen
+(the only picture that shows the Clear material: Windows draws the blur, not us). `--top=1` keeps it above other windows
+so its pages paint; `--material=clear|glass|planet|wild` sets the material for the run.
 `--profile=name` gives a run its own temp profile so two chats do not fight over one.
 `--do=signin` presses the Pass popup's "Sign in with Proton" (types nothing); `KANI_DEBUG=1` prints what the extension calls.
 

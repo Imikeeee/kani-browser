@@ -30,6 +30,9 @@ const arg = (name) => {
 };
 // Dev only: --shot=file.png [--do=overview|bar|marks|look|tile] takes a picture of the window and quits.
 const SHOT = arg('shot');
+// --screen=x,y with --shot: the shot window sits on the real screen at that spot, on top (still never focused), and the picture is taken off
+// the screen itself, for what only Windows draws (Clear's blur of the desktop behind).
+const ONSCREEN = SHOT && arg('screen') ? String(arg('screen')) : '';
 // --profile=name keeps two screenshot runs at once from fighting over one temp profile.
 if (SHOT) app.setPath('userData', path.join(os.tmpdir(), 'kani-shot-profile' + (arg('profile') ? '-' + arg('profile').replace(/[^a-z0-9]/gi, '') : '')));
 if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
@@ -2417,7 +2420,9 @@ function tintTab(t) {
 
 // Every site's look unless set for that site. Unset, it follows the material: Planet tints every site, so the world
 // shows behind all of them, not only the ones picked one by one.
-const allLook = () => settings.siteLook || (settings.material === 'planet' ? 'tint' : 'off');
+const allLook = () => settings.siteLook || (settings.material === 'planet' || settings.material === 'clear' ? 'tint' : 'off');
+// What a tinted page's ground opens onto: Planet's world, Clear's desktop behind the window, or nothing.
+const seeThrough = () => (settings.material === 'planet' ? 'planet' : settings.material === 'clear' ? 'clear' : false);
 const lookOf = (url) => ((settings.looks || {})[hostOf(url)]) || allLook();
 // Planet: the darker tone is always the ground, as in the UI (ui.js applyLook), so the page and Kani agree.
 const darkFirst = (p) => { const v = sitelook.palette(p, false); const l = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return l(v.a) > l(v.b); };
@@ -2425,9 +2430,9 @@ const darkFirst = (p) => { const v = sitelook.palette(p, false); const l = (c) =
 // worked out here from the saved look before the UI has said.
 const lookPal = () => {
   const t = uiLook && uiLook.tones;
-  if (t && t.a && t.b) return sitelook.palette(t, false, settings.material === 'planet');
+  if (t && t.a && t.b) return sitelook.palette(t, false, seeThrough());
   const night = settings.material === 'planet' || settings.material === 'wild';
-  return sitelook.palette(curPal(), (night && darkFirst(curPal())) !== !!settings.swap, settings.material === 'planet');
+  return sitelook.palette(curPal(), (night && darkFirst(curPal())) !== !!settings.swap, seeThrough());
 };
 // Ground and ink as hex, as they are on screen: the UI's word for them when it has said, else worked out here.
 const shownTones = () => {
@@ -2460,7 +2465,7 @@ async function retint() {
 // A tinted page with Planet on is see-through where its ground was, so the tab itself must not paint white under it.
 function viewGround(t, look) {
   if (!t || t.view.webContents.isDestroyed()) return;
-  t.view.setBackgroundColor(look === 'tint' && settings.material === 'planet' ? '#00000000' : '#ffffff');
+  t.view.setBackgroundColor(look === 'tint' && seeThrough() ? '#00000000' : '#ffffff');
 }
 function lookOn(wc) {
   const look = lookOf(wc.getURL());
@@ -2576,7 +2581,12 @@ function applyLook() {
   const { a } = shownTones();
   const c = sitelook.palette({ a, b: a }, false).a;
   nativeTheme.themeSource = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 128 ? 'dark' : 'light';
-  each(() => win.setBackgroundColor(a));
+  // Clear: Windows blurs whatever is behind the window and that is the ground; the window paints nothing of its own.
+  const clear = settings.material === 'clear' && process.platform === 'win32' && (!SHOT || ONSCREEN);
+  each(() => {
+    if (process.platform === 'win32' && win.__clear !== clear) win.setBackgroundMaterial((win.__clear = clear) ? 'acrylic' : 'none');
+    win.setBackgroundColor(clear ? '#00000000' : a);
+  });
 }
 
 /* ---------- window ---------- */
@@ -2585,6 +2595,7 @@ function loadData() {
   saved = readJson('state.json', {});
   settings = { ...DEFAULTS, ...(saved.settings || {}) };
   // Dev only: --level=0|1 opens the --open site with the blocking slider at that level.
+  if (SHOT && arg('material')) settings.material = arg('material');
   if (SHOT && arg('level') && arg('open')) settings[arg('level') === '0' ? 'paused' : 'light'] = [hostOf(arg('open'))];
   const h = readJson('history.json', {});
   icons = h.icons || {};
@@ -2620,7 +2631,7 @@ function createWindow(init = {}) {
     frame: false,
     show: false,
     // Screenshot runs stay off the screen and out of the taskbar.
-    ...(SHOT ? { x: -8000, y: -8000, skipTaskbar: true, focusable: false } : {}),
+    ...(SHOT ? { x: ONSCREEN ? +ONSCREEN.split(',')[0] || 40 : -8000, y: ONSCREEN ? +ONSCREEN.split(',')[1] || 40 : -8000, skipTaskbar: true, focusable: false } : {}),
     title: 'Kani',
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
@@ -2659,7 +2670,12 @@ function createWindow(init = {}) {
     layoutViews();
   });
   W.once('ready-to-show', () => {
-    if (SHOT) return W.showInactive();
+    if (SHOT) {
+      W.showInactive();
+      // --top=1: on top from the start. Chromium does not paint pages in a window that is fully behind others
+      if (ONSCREEN && arg('top')) W.setAlwaysOnTop(true, 'screen-saver');
+      return;
+    }
     if (init.max) W.maximize();
     W.show();
   });
@@ -3760,6 +3776,12 @@ function shotRun() {
         console.log(src ? 'shot: window' : 'shot: ui only', JSON.stringify(pass.status()));
       } catch (err) {
         console.error('shot failed', err);
+      }
+      if (ONSCREEN) {
+        const b = win.getBounds();
+        const to = SHOT.split('\\').join('/').replace(/\.png$/, '-screen.png');
+        const ps = `Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap(${b.width},${b.height}); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(${b.x},${b.y},0,0,$b.Size); $b.Save('${to}');`;
+        return require('child_process').execFile('powershell', ['-NoProfile', '-Command', ps], () => app.exit(0));
       }
       app.exit(0);
     }, +(arg('wait') || 7500));
