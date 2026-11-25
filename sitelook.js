@@ -127,7 +127,7 @@ function tint(pal) {
       // page scrolls under are a denser pane so words never cross words, and menus and dialogs stay solid. The denser
       // pane is the ground colour pulled most of the way to the grey Windows puts under the blur, because that is
       // what the thin wash around it looks like; the pure ground colour stood out as a bright box.
-      if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.78) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
+      if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.9) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
       else s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
     if (o.bf) {

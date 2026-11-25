@@ -946,6 +946,9 @@ body.planet:not(.covered) .pane.has img.page { display: none; }
 body.clear { background: color-mix(in oklch, var(--a) 26%, transparent); }
 body.clear .pane .shot { background: transparent; }
 body.clear:not(.covered) .pane.has img.page { display: none; }
+/* the letter and title that stand in for a page with no picture yet sit under the live page: through a see-through
+   page they showed as a ghost in the middle of it, wherever you scrolled */
+body.clear:not(.covered) .pane .blank, body.planet:not(.covered) .pane .blank { display: none; }
 body.clear #home { background: transparent; }
 /* what dims the pages behind a sheet: a little dark, not the ground colour, which turned the whole window solid */
 body.clear #scrim { background: rgb(0 0 0 / .3); }
