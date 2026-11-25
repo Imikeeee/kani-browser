@@ -950,6 +950,17 @@ body.clear:not(.covered) .pane.has img.page { display: none; }
    page they showed as a ghost in the middle of it, wherever you scrolled */
 body.clear:not(.covered) .pane .blank, body.planet:not(.covered) .pane .blank { display: none; }
 body.clear #home { background: transparent; }
+/* ...nor under the home page, which is see-through too: the new tab's big N and "New tab" showed between the tiles */
+body:is(.clear, .planet):has(#home:not([hidden])) .pane .blank { display: none; }
+/* The search field is a faint veil of ink on the glass with the ink's words, like the tab you are on: as a solid slab
+   of the accent it was a white (or, on a light look, black) block. With results it gets the ground, dense enough
+   that the rows read over the tiles under it. */
+body.clear #bar { background: color-mix(in oklch, var(--b) 10%, transparent); color: var(--b); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 20%, transparent); transition: background .15s; }
+body.clear #bar:not(.empty) { background: color-mix(in oklch, var(--a) 94%, transparent); }
+body.clear #q { caret-color: var(--b); }
+body.clear #q::placeholder { color: color-mix(in oklch, var(--b) 55%, transparent); }
+body.clear #q::selection { background: color-mix(in oklch, var(--b) 28%, transparent); }
+body.clear #list li.sel { background: color-mix(in oklch, var(--b) 13%, transparent); }
 /* what dims the pages behind a sheet: a little dark, not the ground colour, which turned the whole window solid */
 body.clear #scrim { background: rgb(0 0 0 / .3); }
 body.clear #scrim.top.clear { background: transparent; }
