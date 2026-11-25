@@ -2475,10 +2475,12 @@ async function readGlassNow() {
   const wb = win.getContentBounds();
   // where the pages' bars are now: they are our own paint, not the glass
   const bars = [];
+  let top = 90; // where pages begin, below Kani's own bar
   for (const id of shownIds()) {
     const s = tabs.get(id);
     if (!s || s.lazy || s.app || s.view.webContents.isDestroyed() || lookOf(s.url) !== 'tint') continue;
     const vb = s.view.getBounds();
+    top = Math.min(top, Math.max(0, vb.y));
     const z = s.view.webContents.getZoomFactor() || 1;
     const list = await inTime(sitelook.bars(s.view.webContents), 800);
     for (const r of list || []) bars.push([vb.x + r[0] * z, vb.y + r[1] * z, r[2] * z, r[3] * z]);
@@ -2496,7 +2498,7 @@ async function readGlassNow() {
   const oy = (wb.y - d.bounds.y) * fy;
   const x0 = Math.max(0, Math.ceil(ox) + 1);
   const x1 = Math.min(bw, Math.floor(ox + wb.width * fx) - 1);
-  const y0 = Math.max(0, Math.ceil(oy + 90 * fy)); // below Kani's own bar
+  const y0 = Math.max(0, Math.ceil(oy + top * fy));
   const y1 = Math.min(bh, Math.floor(oy + wb.height * fy) - 1);
   if (x1 - x0 < GW || y1 - y0 < GH) return;
   const own = new Uint8Array(bw * bh);
@@ -2573,7 +2575,7 @@ async function readGlassNow() {
   for (const v of grid) flat.push(Math.round(v[0]), Math.round(v[1]), Math.round(v[2]));
   const same = glassMap && flat.every((v, i) => Math.abs(v - glassMap.px[i]) < 3);
   // the map covers the window below Kani's bar, in window points
-  glassMap = { w: GW, h: GH, px: same ? glassMap.px : flat, box: [0, 90, wb.width, wb.height - 90] };
+  glassMap = { w: GW, h: GH, px: same ? glassMap.px : flat, box: [0, top, wb.width, wb.height - top] };
   const first = !glass;
   glass = c;
   if (first) await retint();
@@ -2628,6 +2630,7 @@ function lookOn(wc) {
   viewGround([...tabs.values()].find((x) => x.view.webContents === wc), look);
   if (look !== 'off') sitelook.apply(wc, look, lookPal());
   if (look === 'tint') pushGlass([...tabs.values()].find((x) => x.view.webContents === wc));
+  if (look === 'tint') readGlass(1500); // the page is new: look at the glass again once it has drawn
 }
 // Off reloads the page as its makers drew it; tint and reader go straight onto it.
 // Shows one look on every open tab of a site without saving it (the menu's preview, and the real change).
@@ -2755,6 +2758,7 @@ function loadData() {
   settings = { ...DEFAULTS, ...(saved.settings || {}) };
   // Dev only: --level=0|1 opens the --open site with the blocking slider at that level.
   if (SHOT && arg('material')) settings.material = arg('material');
+  if (SHOT && arg('tones')) settings.custom = { a: '#' + arg('tones').split(',')[0], b: '#' + arg('tones').split(',')[1], dark: false, name: 'shot', id: 'shot' };
   if (SHOT && arg('pair') && arg('do') !== 'lookpair') settings.pair = +arg('pair') || 0;
   if (SHOT && arg('level') && arg('open')) settings[arg('level') === '0' ? 'paused' : 'light'] = [hostOf(arg('open'))];
   const h = readJson('history.json', {});
@@ -3744,7 +3748,7 @@ function shotRun() {
     else if (act === 'probe') {
       // --look=tint|reader: that look on the first page's site, to measure what it does
       if (arg('look')) settings.looks = { [hostOf(arg('open') || '')]: arg('look') };
-      setTimeout(async () => console.log('PROBE', await tabs.get(order[0]).view.webContents.executeJavaScript(arg('js'), true).catch((e) => 'error ' + e), JSON.stringify(require('electron').webContents.getAllWebContents().map((w) => w.getURL().slice(0, 70)))), +arg('at') || 6000);
+      setTimeout(async () => console.log('PROBE', await tabs.get(order[0]).view.webContents.executeJavaScript(arg('jsfile') ? fs.readFileSync(arg('jsfile'), 'utf8') : arg('js'), true).catch((e) => 'error ' + e), JSON.stringify(require('electron').webContents.getAllWebContents().map((w) => w.getURL().slice(0, 70)))), +arg('at') || 6000);
     }
     // --do=translate: the first page is translated after 6 s; prints what the toolbar is told
     else if (act === 'translate') {

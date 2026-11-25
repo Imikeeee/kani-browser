@@ -88,3 +88,4 @@ Ctrl+Shift+M (was: flip the tab into phone view, which stays in the tab menu "Vi
 tab: desktop page left, an independent phone page right (main.js `splitView`, `twin*`; CDP device metrics + touch).
 The phone follows the left page's navigations and reloads. Check: `--do=split --open=<url>` then
 `python tools/split-shot.py <out.png>` for the composite (off-screen shots do not paint the phone).
+- Shot runs: --tones=aefb00,0e140f sets a custom look (ground, ink); --do=probe --jsfile=<path> reads the probe script from a file (long scripts break on the command line).

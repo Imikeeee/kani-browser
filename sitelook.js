@@ -110,7 +110,8 @@ function tint(pal) {
       // Not while the pointer is on a link or button: that ground is its hover, and once taken it never went away
       // again (X's side menu stayed lit after the pointer left). The site's own hover shows instead.
       const now = parse(getComputedStyle(el).backgroundColor);
-      if (now && now[3] > 0.05 && !(el.matches(':hover') && el.closest('a,button,[role=button],[role=link],[role=tab],[role=menuitem]'))) o.bg = now;
+      // Nor while its colour is still moving: the site fades a hover out, and halfway through the pointer has already left.
+      if (now && now[3] > 0.05 && !(el.matches(':hover') && el.closest('a,button,[role=button],[role=link],[role=tab],[role=menuitem]')) && !(el.getAnimations && el.getAnimations().length)) o.bg = now;
     }
     const P = K.pal;
     const s = el.style;
@@ -134,9 +135,10 @@ function tint(pal) {
       // pane is the ground colour pulled most of the way to the grey Windows puts under the blur, because that is
       // what the thin wash around it looks like; the pure ground colour stood out as a bright box.
       // A hairline or a thin track (X's line under the reply field) is a line, not a pane.
-      // A bar, where Kani has read the glass off the screen (P.glass): it is painted with the map of the glass
-      // (--kani-glass, set by glassVars below), held to the window and not to the bar, so the bar shows the piece of
-      // glass it sits on and looks like the page around it while hiding what scrolls under. Without a map, one colour.
+      // A bar, where Kani has read the glass off the screen (P.glass): it takes the colours the glass has right where
+      // the bar sits, read from the map of the glass (K.glass, handed over by glassVars below) at a few points along
+      // it, so it looks like the page around it while hiding what scrolls under. Without a map, one colour.
+      // (A picture of the map held to the window was tried first, 11-25: it drew as a white or black strip.)
       const GL = ['background-image', 'background-size', 'background-position', 'background-attachment', 'background-repeat'];
       const bar = P.see === 'clear' && !o.over && o.pinned && P.glass && !(el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24);
       if (o.gl && !bar) {
@@ -145,13 +147,29 @@ function tint(pal) {
         o.gl = false;
       }
       if (bar) {
-        const one = css(P.glass, 0.82);
-        s.setProperty('background-color', 'transparent', 'important');
-        s.setProperty('background-image', `var(--kani-glass, linear-gradient(${one}, ${one}))`, 'important');
-        s.setProperty('background-size', 'var(--kani-gs, auto)', 'important');
-        s.setProperty('background-position', 'var(--kani-gp, 0 0)', 'important');
-        s.setProperty('background-attachment', 'fixed', 'important');
-        s.setProperty('background-repeat', 'no-repeat', 'important');
+        K.bar = (el) => {
+          const G = K.glass;
+          const b = G && el.getBoundingClientRect();
+          const at = (x, y) => {
+            const u = Math.max(0, Math.min(G.w - 1, ((x - G.pos[0]) / G.size[0]) * G.w - 0.5));
+            const v = Math.max(0, Math.min(G.h - 1, ((y - G.pos[1]) / G.size[1]) * G.h - 0.5));
+            const x0 = Math.floor(u), y0 = Math.floor(v), x1 = Math.min(G.w - 1, x0 + 1), y1 = Math.min(G.h - 1, y0 + 1);
+            const px = (i, j, c) => G.px[(j * G.w + i) * 3 + c];
+            return [0, 1, 2].map((c) => Math.round((px(x0, y0, c) * (x1 - u) + px(x1, y0, c) * (u - x0)) * (y1 - v) + (px(x0, y1, c) * (x1 - u) + px(x1, y1, c) * (u - x0)) * (v - y0) || px(x0, y0, c)));
+          };
+          let stops = [css(K.pal.glass, 0.88), css(K.pal.glass, 0.88)];
+          let dir = 'to right';
+          if (b && b.width > 0 && b.height > 0) {
+            const wide = b.width >= b.height;
+            const n = Math.max(1, Math.min(8, Math.ceil((wide ? b.width : b.height) / 150)));
+            dir = wide ? 'to right' : 'to bottom';
+            stops = [];
+            for (let i = 0; i <= n; i++) stops.push(css(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n), 0.88));
+          }
+          el.style.setProperty('background-color', 'transparent', 'important');
+          el.style.setProperty('background-image', 'linear-gradient(' + dir + ', ' + stops.join(', ') + ')', 'important');
+        };
+        K.bar(el);
         o.gl = true;
         (K.pins = K.pins || new Set()).add(el);
       } else if (P.see === 'clear' && el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24) s.setProperty('background-color', css(mix(P.a, P.b, 0.5), 0.16 * o.bg[3]), 'important');
@@ -312,7 +330,7 @@ function undo() {
     const o = K.orig.get(el);
     if (o && o.own) for (const [k, v, pr] of o.own) v ? el.style.setProperty(k, v, pr) : el.style.removeProperty(k);
   }
-  for (const k of ['--kani-sb', '--kani-sb-on', '--kani-sb-held', '--kani-glass', '--kani-gs', '--kani-gp']) document.documentElement.style.removeProperty(k);
+  for (const k of ['--kani-sb', '--kani-sb-on', '--kani-sb-held']) document.documentElement.style.removeProperty(k);
   document.documentElement.style.removeProperty('color-scheme');
   document.documentElement.style.removeProperty('background-color');
   delete window.__kaniTint;
@@ -328,29 +346,16 @@ function apply(wc, look, pal) {
   return wc.executeJavaScript(`(${fn.toString()})(${JSON.stringify(pal)})`, true).catch(() => false);
 }
 
-// Runs inside the page: the map of the glass (main.js readGlassNow) as a tiny picture the bars are painted with,
-// stretched over the window so it blends smoothly. A site that forbids such pictures keeps the one flat colour.
+// Runs inside the page: keeps the map of the glass (main.js readGlassNow) and paints the bars from it again.
+// g: { w, h, px: red, green, blue per cell, size and pos: where the map lies on this page, in its own points }.
 function glassVars(g) {
-  const r = document.documentElement.style;
-  const cv = document.createElement('canvas');
-  cv.width = g.w;
-  cv.height = g.h;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(g.w, g.h);
-  for (let i = 0; i < g.w * g.h; i++) {
-    img.data[i * 4] = g.px[i * 3];
-    img.data[i * 4 + 1] = g.px[i * 3 + 1];
-    img.data[i * 4 + 2] = g.px[i * 3 + 2];
-    img.data[i * 4 + 3] = 224;
+  const K = window.__kaniTint;
+  if (!K) return false;
+  K.glass = g;
+  for (const el of K.pins || []) {
+    if (!el.isConnected) K.pins.delete(el);
+    else if (K.bar && (K.orig.get(el) || {}).gl) K.bar(el);
   }
-  ctx.putImageData(img, 0, 0);
-  const url = cv.toDataURL();
-  const im = new Image();
-  im.onerror = () => r.removeProperty('--kani-glass');
-  im.src = url;
-  r.setProperty('--kani-glass', 'url(' + url + ')');
-  r.setProperty('--kani-gs', g.size[0] + 'px ' + g.size[1] + 'px');
-  r.setProperty('--kani-gp', g.pos[0] + 'px ' + g.pos[1] + 'px');
   return true;
 }
 const ok = (wc) => wc && !wc.isDestroyed() && /^https?:/.test(wc.getURL());
