@@ -2,7 +2,7 @@
 // its see-through parts kept, and each picture is laid over a stand-in desktop by tools/tint-shot.py.
 //
 //   npx electron tools/tint-shot.js --url=https://x.com/elonmusk --out=<dir> --tones=aefb00,0e140f;5b2bd9,f2eefc
-//     [--see=clear|planet|none] [--theme=dark|follow] [--wait=9000] [--size=1280,860] [--probe=<file.js>] [--early=1]
+//     [--see=clear|planet|none] [--theme=dark|follow] [--wait=9000] [--size=1280,860] [--probe=<file.js>] [--early=1] [--hover=x,y;x,y]
 //
 // It loads the page in the first look, then switches through the others the way Kani does (themeSource, then the
 // tint), taking a picture just after each switch and once it has settled. Last, it plays a site that resets its own
@@ -78,6 +78,14 @@ app.whenReady().then(async () => {
   // window, which Kani's views do not: it is opened again in a new window, its cookies now saying the theme.
   if (navs > 1) (open(), await sleep(wait));
   await shot('0-settled');
+  // --hover=x,y;x,y: the pointer rests on each point in turn (inside the off-screen page only), pictured after 400 ms
+  for (const [n, p] of (arg('hover') ? arg('hover').split(';') : []).entries()) {
+    const [x, y] = p.split(',').map(Number);
+    wc.sendInputEvent({ type: 'mouseMove', x, y });
+    await sleep(400);
+    await shot('0' + (n + 1) + '-hover-' + x + '-' + y);
+  }
+  if (arg('hover')) (wc.sendInputEvent({ type: 'mouseMove', x: W - 30, y: H - 30 }), await sleep(500), await shot('08-hover-left'));
   // --probe=<file>: a script run in the page once it has settled; what it returns is printed
   if (arg('probe')) console.log('probe:', JSON.stringify(await wc.executeJavaScript(fs.readFileSync(arg('probe'), 'utf8')).catch((e) => String(e)), null, 1));
   for (let i = 1; i < looks.length; i++) {

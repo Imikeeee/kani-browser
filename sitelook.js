@@ -346,6 +346,11 @@ function tint(pal) {
   };
 
   K.set = (p) => {
+    // The page may show (tab-preload.js held it back, its own ground taken away, until it was tinted). Said first:
+    // the site's ground must be back before it is read, or a dark site (X) was read as having none and taken for a
+    // light one, and its black came back untinted. Nothing is drawn before this run ends, so it still shows tinted.
+    // Taking the tint off leaves it on.
+    if (!document.documentElement.hasAttribute('data-kin')) document.documentElement.setAttribute('data-kin', '');
     const sig = JSON.stringify([p.a, p.b, p.c, p.d, p.e, p.see]);
     if (K.sig && K.sig !== sig) K.drop(); // the glass was read under the last look
     K.pal = p;
@@ -365,8 +370,6 @@ function tint(pal) {
     }
     render();
     watch();
-    // the page may show now (tab-preload.js held it back until it was tinted); taking the tint off leaves this on
-    if (!document.documentElement.hasAttribute('data-kin')) document.documentElement.setAttribute('data-kin', '');
     return true;
   };
   return K.set(pal);
