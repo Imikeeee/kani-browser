@@ -85,9 +85,9 @@ function tint(pal) {
       o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A',
         // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
         mask: !!cs.webkitMaskImage && cs.webkitMaskImage !== 'none',
-        // Bars that stay put while the page scrolls under them (and what sits inside them); a tall side column or
-        // the whole app in one fixed box is not a bar. A site's own frosting counts too: over a see-through page Chromium draws it black.
-        pinned: (K.orig.get(el.parentElement) || {}).pinned || cs.backdropFilter !== 'none' || ((cs.position === 'fixed' || cs.position === 'sticky') && el.offsetHeight < innerHeight * 0.35),
+        // Bars that stay put while the page scrolls under them (and what sits inside them). A side column that sticks
+        // (X's right column, short on a tall window) or the whole app in one fixed box is not a bar. A site's own frosting counts too: over a see-through page Chromium draws it black.
+        pinned: (K.orig.get(el.parentElement) || {}).pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
         bf: cs.backdropFilter !== 'none',
         // menus and dialogs that open over the page
         over: !!el.closest('[role=menu],[role=dialog],[role=listbox],[role=tooltip]'),
@@ -124,8 +124,10 @@ function tint(pal) {
       // cards and boxes that stood apart from the ground stay solid, so words keep a surface under them.
       const open = P.see && dd < 0.06;
       // Clear: the whole page is one pane over the desktop. Its ground opens, cards are faint panes on it, bars the
-      // page scrolls under are a denser pane so words never cross words, and menus and dialogs stay solid.
-      if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(ground, 0.8) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
+      // page scrolls under are a denser pane so words never cross words, and menus and dialogs stay solid. The denser
+      // pane is the ground colour pulled most of the way to the grey Windows puts under the blur, because that is
+      // what the thin wash around it looks like; the pure ground colour stood out as a bright box.
+      if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.78) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
       else s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
     if (o.bf) {

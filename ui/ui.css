@@ -943,11 +943,14 @@ body.planet:not(.covered) .pane.has img.page { display: none; }
 
 /* Clear: the window is one pane over the desktop. Windows blurs what is behind it; the look is a wash of the ground
    colour over that, and everything else gives up its own ground so nothing reads as a box on a box. */
-body.clear { background: color-mix(in oklch, var(--a) 46%, transparent); }
+body.clear { background: color-mix(in oklch, var(--a) 26%, transparent); }
 body.clear .pane .shot { background: transparent; }
 body.clear:not(.covered) .pane.has img.page { display: none; }
 body.clear #home { background: transparent; }
-body.clear .dock { background: color-mix(in oklch, var(--a) 22%, transparent); border-color: color-mix(in oklch, var(--b) 12%, transparent); }
+/* what dims the pages behind a sheet: a little dark, not the ground colour, which turned the whole window solid */
+body.clear #scrim { background: rgb(0 0 0 / .3); }
+body.clear #scrim.top.clear { background: transparent; }
+body.clear .dock { background: color-mix(in oklch, var(--a) 16%, transparent); border-color: color-mix(in oklch, var(--b) 12%, transparent); }
 /* no frosting of our own here: over a see-through window Chromium draws a backdrop blur black */
 body.clear #sheet, body.clear #emoji, body.clear .pop { background: color-mix(in oklch, var(--a) 88%, transparent); border-color: color-mix(in oklch, var(--b) 14%, transparent); }
 body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); }

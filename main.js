@@ -1425,6 +1425,9 @@ async function capture(id) {
     const small = img.resize({ width: Math.min(1280, img.getSize().width), quality: 'best' }).toJPEG(82);
     t.snap = 'data:image/jpeg;base64,' + small.toString('base64');
     if (!t.w.private) saveShot(t.url, small);
+    // A see-through page (Clear, Planet) keeps its clear ground in the picture that stands in for it while Kani draws
+    // over the pages; a JPEG has no clear, so the page turned into a solid block whenever a panel or menu moved.
+    if (seeThrough() && lookOf(t.url) === 'tint') return 'data:image/png;base64,' + img.toPNG().toString('base64');
     return 'data:image/jpeg;base64,' + img.toJPEG(90).toString('base64');
   } catch {
     return null;
@@ -2596,6 +2599,7 @@ function loadData() {
   settings = { ...DEFAULTS, ...(saved.settings || {}) };
   // Dev only: --level=0|1 opens the --open site with the blocking slider at that level.
   if (SHOT && arg('material')) settings.material = arg('material');
+  if (SHOT && arg('pair') && arg('do') !== 'lookpair') settings.pair = +arg('pair') || 0;
   if (SHOT && arg('level') && arg('open')) settings[arg('level') === '0' ? 'paused' : 'light'] = [hostOf(arg('open'))];
   const h = readJson('history.json', {});
   icons = h.icons || {};
