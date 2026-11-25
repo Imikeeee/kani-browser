@@ -89,3 +89,4 @@ tab: desktop page left, an independent phone page right (main.js `splitView`, `t
 The phone follows the left page's navigations and reloads. Check: `--do=split --open=<url>` then
 `python tools/split-shot.py <out.png>` for the composite (off-screen shots do not paint the phone).
 - Shot runs: --tones=aefb00,0e140f sets a custom look (ground, ink); --do=probe --jsfile=<path> reads the probe script from a file (long scripts break on the command line).
+- Tint pictures without any window: `npx electron tools/tint-shot.js --url=<site> --out=<dir> [--tones=a,b;a,b] [--see=clear|planet|none] [--probe=<file.js>] [--lib=<older sitelook.js>]`, then `python tools/tint-shot.py <dir>` lays them over a stand-in desktop on one sheet. Muted. It switches looks and pictures each switch at once, at 250 ms and settled, then plays a site resetting its page colour.

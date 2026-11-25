@@ -4,24 +4,32 @@
 // Both run as small scripts inside the page. They only change how things look, never what the page does,
 // and turning a site back to Off reloads it as its makers drew it.
 
-// Runs inside the page. pal: { a: ground, b: ink, c: accent } as [r, g, b].
+// Runs inside the page. pal: { a: ground, b: ink, c: accent, d: surface, e: quiet ink } as [r, g, b], see: Planet
+// or Clear, glass: the colour Clear's glass has on screen (main.js readGlassNow).
+// Each part of the page is sorted once, by the colours the site gave it, into a kind: page ground, card, bar, line,
+// menu, text by how strong it is, link. It is marked with its kind (data-kg for its ground, data-ki for its text) and
+// one style sheet colours the kinds. A new look rewrites only that sheet, so the whole page changes in one frame, and a
+// site that sets its own colours again (X sets its page colour once its app has started) can not undo it.
+// (Until 11-25 every element had the colours written onto it one by one: a look switch showed part old, part new
+// colours for a second, and X's reset left the page white until the next switch.)
 function tint(pal) {
-  const K = (window.__kaniTint = window.__kaniTint || { orig: new WeakMap(), done: new Set(), pal: null, obs: null, queue: new Set(), busy: false });
-  K.pal = pal;
+  if (window.__kaniTint && window.__kaniTint.set) return window.__kaniTint.set(pal);
+  const K = (window.__kaniTint = { rec: new WeakMap(), kinds: new Set(), pins: new Set(), queue: new Set(), busy: false, pal: null, sig: '', glass: null });
   // Sites also write colours as oklab(), oklch(), color() and the like (X's top bar): a 1px canvas turns those into
   // red, green, blue; each one is worked out once.
+  const seen = new Map();
+  let ctx = null;
   const other = (str) => {
     if (!/^(oklab|oklch|lab|lch|color|hsl|hwb)\(/.test(str)) return null;
-    K.seen = K.seen || new Map();
-    if (!K.seen.has(str)) {
-      K.ctx = K.ctx || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-      K.ctx.clearRect(0, 0, 1, 1);
-      K.ctx.fillStyle = str;
-      K.ctx.fillRect(0, 0, 1, 1);
-      const d = K.ctx.getImageData(0, 0, 1, 1).data;
-      K.seen.set(str, [d[0], d[1], d[2], Math.round(d[3] / 2.55) / 100]);
+    if (!seen.has(str)) {
+      ctx = ctx || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = str;
+      ctx.fillRect(0, 0, 1, 1);
+      const d = ctx.getImageData(0, 0, 1, 1).data;
+      seen.set(str, [d[0], d[1], d[2], Math.round(d[3] / 2.55) / 100]);
     }
-    return K.seen.get(str);
+    return seen.get(str);
   };
   const parse = (s) => {
     const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s || '');
@@ -30,25 +38,7 @@ function tint(pal) {
   const light = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
   const sat = (c) => (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])) / 255;
   const mix = (x, y, t) => x.map((v, i) => Math.round(v + (y[i] - v) * t));
-  const css = (c, al) => `rgba(${c[0]},${c[1]},${c[2]},${al == null ? 1 : al})`;
-  // Is the page itself light? Then light things become ground and dark things become ink, and the other
-  // way round for a dark page.
-  // Read once, before anything is painted: read again on a new look, it was the last look's ground, not the site's,
-  // so a page judged dark stayed judged dark after Swap and took the new colours the wrong way round.
-  if (!K.base) {
-    const pageBg = parse(getComputedStyle(document.body || document.documentElement).backgroundColor);
-    const htmlBg = parse(getComputedStyle(document.documentElement).backgroundColor);
-    K.base = pageBg && pageBg[3] > 0.1 ? pageBg : htmlBg && htmlBg[3] > 0.1 ? htmlBg : [255, 255, 255, 1];
-  }
-  const base = K.base;
-  const lightPage = light(base) > 0.5;
-  const depth = (c) => (lightPage ? 1 - light(c) : light(c)); // 0: like the page ground, 1: like its ink
-  // How far a background stands from the page's own ground. Near enough counts as the ground itself: X's ground is
-  // not pure black, so its black side column and its grey ground came out as two tints with a hard edge between.
-  const away = (c) => {
-    const d = Math.abs(depth(c) - depth(base));
-    return d < 0.13 ? 0 : d;
-  };
+  const css = (c, al) => `rgba(${c[0]},${c[1]},${c[2]},${al == null ? 1 : +al.toFixed(3)})`;
   // Contrast as WCAG counts it. Links and names use the accent only where it reads on the ground; otherwise
   // the accent is pulled toward the ink until it does (a lime accent on a lime look turned X's names invisible).
   const lin = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -62,187 +52,322 @@ function tint(pal) {
     return K.pal.b;
   };
 
-  const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR']);
-  function paint(el) {
-    // A light site's drawn logo (an SVG file, a word mark or a small icon) is dark ink meant for white; on a dark
-    // ground it vanished (Wikipedia's name). It is turned light, keeping its hues. Photos are never touched.
-    if (el && el.tagName === 'IMG' && lightPage && /\.svg(\?|#|$)/i.test(el.currentSrc || el.src) && el.getBoundingClientRect().height <= 120) {
-      if (!K.orig.has(el)) {
-        K.orig.set(el, { own: [['filter', el.style.getPropertyValue('filter'), el.style.getPropertyPriority('filter')]] });
-        K.done.add(el);
-      }
-      // turned light on a dark ground, back as drawn on a light one (Swap goes both ways)
-      const [, v, pr] = K.orig.get(el).own[0];
-      if (light(K.pal.a) < 0.4) el.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
-      else v ? el.style.setProperty('filter', v, pr) : el.style.removeProperty('filter');
-    }
-    if (!el || el.nodeType !== 1 || SKIP.has(el.tagName)) return;
-    // some site elements have a 'style' of their own that is not a style (YouTube's yt-attributed-string)
-    if (!el.style || typeof el.style.setProperty !== 'function') return;
-    let o = K.orig.get(el);
-    if (!o) {
-      const cs = getComputedStyle(el);
-      const up = K.orig.get(el.parentElement) || {};
-      o = { bg: parse(cs.backgroundColor), fg: parse(cs.color), bd: parse(cs.borderTopColor), bw: parseFloat(cs.borderTopWidth) || 0, link: el.tagName === 'A',
-        // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
-        mask: !!cs.webkitMaskImage && cs.webkitMaskImage !== 'none',
-        // Bars that stay put while the page scrolls under them (and what sits inside them). A side column that sticks
-        // (X's right column, short on a tall window) or the whole app in one fixed box is not a bar. A site's own frosting counts too: over a see-through page Chromium draws it black.
-        // Nor is a box that sticks inside a column that itself sticks (X's search box): nothing scrolls under it, and
-        // its square ground showed as corners around the round search field.
-        pinned: up.pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140 && !up.stuck) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
-        stuck: up.stuck || cs.position === 'sticky' || cs.position === 'fixed',
-        bf: cs.backdropFilter !== 'none',
-        // menus and dialogs that open over the page
-        over: !!el.closest('[role=menu],[role=dialog],[role=listbox],[role=tooltip]'),
-        // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
-        grad: /gradient\(/.test(cs.backgroundImage),
-        // the same fades drawn by ::before or ::after, which no inline style reaches: a class turns them off
-        fade: ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)) };
-      if (o.fade) el.classList.add('__kfade');
-      // what the element said for itself, so the tint can be taken off again
-      o.own = ['background-color', 'background-image', 'background-size', 'background-position', 'background-attachment', 'background-repeat', 'color', 'border-color', 'backdrop-filter'].map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
-      K.orig.set(el, o);
-      K.done.add(el);
-    } else if (!(o.bg && o.bg[3] > 0.05) && !o.mask) {
-      // It had no ground of its own when first seen. Sites give parts one later by switching a class (YouTube's
-      // theatre mode and next video), which left them near-black on a tinted page; look again.
-      // Not while the pointer is on a link or button: that ground is its hover, and once taken it never went away
-      // again (X's side menu stayed lit after the pointer left). The site's own hover shows instead.
-      const now = parse(getComputedStyle(el).backgroundColor);
-      // Nor while its colour is still moving: the site fades a hover out, and halfway through the pointer has already left.
-      if (now && now[3] > 0.05 && !(el.matches(':hover') && el.closest('a,button,[role=button],[role=link],[role=tab],[role=menuitem]')) && !(el.getAnimations && el.getAnimations().length)) o.bg = now;
-    }
-    const P = K.pal;
-    const s = el.style;
-    let ground = P.a;
-    if (o.mask) {
-      // icons take the text colour, so they read on the ground like the words beside them
-      if (o.bg && o.bg[3] > 0.05) s.setProperty('background-color', css(o.link ? readable(P.c, P.a, 3) : mix(P.a, P.b, 0.8), o.bg[3]), 'important');
-      return;
-    }
-    if (o.grad) s.setProperty('background-image', 'none', 'important');
-    if (o.bg && o.bg[3] > 0.05) {
-      // Backgrounds stay near the ground; the further a background was from the page's own, the more ink it takes.
-      // A four or five tone look gives cards and boxes their own surface tone.
-      const dd = away(o.bg);
-      ground = P.d && dd >= 0.06 ? mix(P.d, P.b, Math.min(0.2, dd * 0.25)) : mix(P.a, P.b, Math.min(0.32, dd * 0.4));
-      // With Planet on, whatever was the page's own ground opens up, so the world shows through behind the page;
-      // cards and boxes that stood apart from the ground stay solid, so words keep a surface under them.
-      const open = P.see && dd < 0.06;
-      // Clear: the whole page is one pane over the desktop. Its ground opens, cards are faint panes on it, bars the
-      // page scrolls under are a denser pane so words never cross words, and menus and dialogs stay solid. The denser
-      // pane is the ground colour pulled most of the way to the grey Windows puts under the blur, because that is
-      // what the thin wash around it looks like; the pure ground colour stood out as a bright box.
-      // A hairline or a thin track (X's line under the reply field) is a line, not a pane.
-      // A bar, where Kani has read the glass off the screen (P.glass): it takes the colours the glass has right where
-      // the bar sits, read from the map of the glass (K.glass, handed over by glassVars below) at a few points along
-      // it, so it looks like the page around it while hiding what scrolls under. Without a map, one colour.
-      // (A picture of the map held to the window was tried first, 11-25: it drew as a white or black strip.)
-      const GL = ['background-image', 'background-size', 'background-position', 'background-attachment', 'background-repeat'];
-      const bar = P.see === 'clear' && !o.over && o.pinned && P.glass && !(el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24);
-      if (o.gl && !bar) {
-        GL.forEach((k) => s.removeProperty(k));
-        if (o.grad) s.setProperty('background-image', 'none', 'important');
-        o.gl = false;
-      }
-      if (bar) {
-        K.bar = (el) => {
-          const G = K.glass;
-          const b = G && el.getBoundingClientRect();
-          const at = (x, y) => {
-            const u = Math.max(0, Math.min(G.w - 1, ((x - G.pos[0]) / G.size[0]) * G.w - 0.5));
-            const v = Math.max(0, Math.min(G.h - 1, ((y - G.pos[1]) / G.size[1]) * G.h - 0.5));
-            const x0 = Math.floor(u), y0 = Math.floor(v), x1 = Math.min(G.w - 1, x0 + 1), y1 = Math.min(G.h - 1, y0 + 1);
-            const px = (i, j, c) => G.px[(j * G.w + i) * 3 + c];
-            return [0, 1, 2].map((c) => Math.round((px(x0, y0, c) * (x1 - u) + px(x1, y0, c) * (u - x0)) * (y1 - v) + (px(x0, y1, c) * (x1 - u) + px(x1, y1, c) * (u - x0)) * (v - y0) || px(x0, y0, c)));
-          };
-          let stops = [css(K.pal.glass, 0.88), css(K.pal.glass, 0.88)];
-          let dir = 'to right';
-          if (b && b.width > 0 && b.height > 0) {
-            const wide = b.width >= b.height;
-            const n = Math.max(1, Math.min(8, Math.ceil((wide ? b.width : b.height) / 150)));
-            dir = wide ? 'to right' : 'to bottom';
-            stops = [];
-            for (let i = 0; i <= n; i++) stops.push(css(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n), 0.88));
-          }
-          el.style.setProperty('background-color', 'transparent', 'important');
-          el.style.setProperty('background-image', 'linear-gradient(' + dir + ', ' + stops.join(', ') + ')', 'important');
-        };
-        K.bar(el);
-        o.gl = true;
-        (K.pins = K.pins || new Set()).add(el);
-      } else if (P.see === 'clear' && el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24) s.setProperty('background-color', css(mix(P.a, P.b, 0.5), 0.16 * o.bg[3]), 'important');
-      else if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
-      else s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
-    }
-    // No frosting for those bars: in a see-through page Chromium draws no backdrop blur at all (tried with ours and
-    // with X's own, 11-24), so a bar is a wash dense enough to dim what passes under it and no denser. Where Kani has read the glass's own
-    // colour off the screen (P.glass) the bar is that colour: it looks like the page around it and still hides what
-    // scrolls under.
-    if (o.fg) {
-      // see-through text (YouTube's 70% white) is quiet text: judge it by how it shows on the page
-      const t = depth(o.fg[3] < 1 ? mix(base, o.fg, o.fg[3]) : o.fg);
-      const colourful = sat(o.fg) > 0.25;
-      // Quiet text (times, counts, 'Translated from') stays dimmer than the main text but never below 4.5:1.
-      // a five tone look has a quiet ink of its own for the dimmer text
-      const fg = o.link || colourful ? readable(P.c, ground, 3.5) : P.e && t < 0.8 ? readable(P.e, ground, 4.5) : readable(mix(P.a, P.b, 0.55 + 0.45 * t), ground, 4.5);
-      s.setProperty('color', css(fg, P.e && t < 0.8 && !o.link && !colourful ? 1 : o.fg[3]), 'important');
-    }
-    if (o.bd && o.bw > 0 && o.bd[3] > 0.05) s.setProperty('border-color', css(mix(P.a, P.b, 0.22)), 'important');
-  }
-  function sweep(root) {
-    // one odd element must not stop the rest of the page being painted
-    const one = (el) => {
-      try {
-        paint(el);
-      } catch (e) {
-        K.err = K.err || String(e && e.stack || e) + ' @ ' + el.tagName;
-      }
-    };
-    one(root);
-    if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) one(el);
-  }
-  const start = () => {
-    if (!document.getElementById('__kani_fade')) {
-      const st = document.createElement('style');
-      st.id = '__kani_fade';
-      // YouTube's ambient mode paints a blurred copy of the video behind the player, up under the header: on a
-      // tinted page it showed as a near-black block. It goes while the tint is on.
-      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; } #cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; }';
-      (document.head || document.documentElement).append(st);
-    }
-    // the scrollbar (main.js SCROLLBAR) in the look's ink, the accent while it is held
-    document.documentElement.style.setProperty('--kani-sb', css(K.pal.b, 0.34));
-    document.documentElement.style.setProperty('--kani-sb-on', css(K.pal.b, 0.62));
-    document.documentElement.style.setProperty('--kani-sb-held', css(K.pal.c, 0.9));
-    // Clear: no frosting anywhere on the page, also where a site turns it on after we first saw the element.
-    document.documentElement.classList.toggle('__kclear', K.pal.see === 'clear');
-    document.documentElement.style.setProperty('background-color', css(K.pal.a, K.pal.see === 'clear' ? 0 : K.pal.see ? 0.74 : 1), 'important');
-    // Always dark: switching it made sites like X swap their own theme mid-tint and rebuild half the page.
-    document.documentElement.style.setProperty('color-scheme', 'dark');
-    sweep(document.documentElement);
+  // The page's own ground, as the site paints it (Kani's sheet is switched off for the moment it takes to read).
+  // Is it light? Then light things become ground and dark things become ink, and the other way round for a dark page.
+  const siteBase = () => {
+    const sh = K.style && K.style.sheet;
+    if (sh) sh.disabled = true;
+    const b = parse(getComputedStyle(document.body || document.documentElement).backgroundColor);
+    const h = parse(getComputedStyle(document.documentElement).backgroundColor);
+    if (sh) sh.disabled = false;
+    return b && b[3] > 0.1 ? b : h && h[3] > 0.1 ? h : [255, 255, 255, 1];
   };
-  start();
-  // New parts of the page (feeds, menus, comments) get painted as they arrive, a batch at a time.
-  if (!K.obs) {
+  const depth = (c) => (K.lp ? 1 - light(c) : light(c)); // 0: like the page ground, 1: like its ink
+  // How far a background stands from the page's own ground. Near enough counts as the ground itself: X's ground is
+  // not pure black, so its black side column and its grey ground came out as two tints with a hard edge between.
+  const away = (c) => {
+    const d = Math.abs(depth(c) - depth(K.base));
+    return d < 0.13 ? 0 : d;
+  };
+  const q = (v, n) => Math.max(0, Math.min(n, Math.round(v * n)));
+
+  const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR', 'TITLE', 'NOSCRIPT']);
+  const HOVER = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem]';
+  // What one element is, read from the site's own colours. Reads only: nothing is written while a batch is read.
+  const read = (el) => {
+    // A small drawn logo (an SVG file) is ink meant for the site's own ground; on a ground the other way round it
+    // vanished (Wikipedia's name). The sheet turns it over when the look's ground is. Photos are never touched.
+    if (el.tagName === 'IMG') return /\.svg(\?|#|$)/i.test(el.currentSrc || el.src) && el.getBoundingClientRect().height <= 120 ? { svg: true } : null;
+    if (el.nodeType !== 1 || SKIP.has(el.tagName)) return null;
+    // some site elements have a 'style' of their own that is not a style (YouTube's yt-attributed-string)
+    if (!el.style || typeof el.style.setProperty !== 'function') return null;
+    const cs = getComputedStyle(el);
+    const root = el === document.documentElement;
+    // the nearest part above it that has been sorted (an SVG or the like in between is not)
+    let upEl = el.parentElement;
+    let up = null;
+    for (let i = 0; upEl && i < 8 && !(up = K.rec.get(upEl)); i++) upEl = upEl.parentElement;
+    up = up || {};
+    const o = {
+      bg: root ? null : parse(cs.backgroundColor),
+      bd: parse(cs.borderTopColor),
+      bw: parseFloat(cs.borderTopWidth) || 0,
+      link: el.tagName === 'A',
+      // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
+      mask: !!cs.webkitMaskImage && cs.webkitMaskImage !== 'none',
+      // Bars that stay put while the page scrolls under them (and what sits inside them). A side column that sticks
+      // (X's right column, short on a tall window) or the whole app in one fixed box is not a bar. A site's own frosting
+      // counts too. Nor is a box that sticks inside a column that itself sticks (X's search box): nothing scrolls under
+      // it, and its square ground showed as corners around the round search field.
+      pinned: up.pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140 && !up.stuck) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
+      stuck: up.stuck || cs.position === 'sticky' || cs.position === 'fixed',
+      // menus and dialogs that open over the page
+      over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || ''),
+      // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
+      grad: /gradient\(/.test(cs.backgroundImage),
+      // the same fades drawn by ::before or ::after: a class turns them off
+      fade: ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)),
+    };
+    // Its text. The same colour as the part above it, as the site gave that part or as Kani has tinted it, is that
+    // part's kind: whether the site wrote the colour again or it is inherited can not be told apart, and a word the
+    // site wrote its colour on kept the site's colour (X's names and tabs stayed white on a light look). Any other
+    // colour is its own, sorted by how strong it is; coloured words and links the site set apart from the words
+    // around them take the accent.
+    const col = cs.color;
+    if (!root && up.site && (col === up.site || col === getComputedStyle(upEl).color)) {
+      o.site = up.site;
+      o.ki = up.ki;
+    } else {
+      o.site = col;
+      const fg = parse(col);
+      // see-through text (YouTube's 70% white) is quiet text: judge it by how it shows on the page
+      if (fg) o.ki = (sat(fg) > 0.25 || (o.link && !root && up.site) ? 'L' : 't' + q(depth(fg[3] < 1 ? mix(K.base, fg, fg[3]) : fg), 10)) + '-' + q(fg[3], 20);
+    }
+    if (o.bg && o.bg[3] > 0.05) o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
+    return o;
+  };
+  // An element that had no ground when first seen may get one later: sites switch a class (YouTube's theatre mode and
+  // next video), which left those parts near-black on a tinted page. Not while the pointer is on a link or button,
+  // though: that ground is its hover, and once taken it never went away again (X's side menu stayed lit after the
+  // pointer left). Nor while its colour is still moving: a hover fading out, the pointer already gone.
+  const relook = (el, o) => {
+    if (o.svg || o.mask || (o.bg && o.bg[3] > 0.05) || el === document.documentElement) return false;
+    const now = parse(getComputedStyle(el).backgroundColor);
+    if (!now || now[3] <= 0.05 || (el.matches(':hover') && el.closest(HOVER)) || (el.getAnimations && el.getAnimations().length)) return false;
+    o.bg = now;
+    o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
+    return true;
+  };
+  // The kinds. Ground: m mask icon, o menu or dialog, l line, p pinned bar, c anything else; then how far it stands
+  // from the page's ground (0 is the ground itself, 10 its ink) and how solid it is (of 20). Text: t and how strong
+  // (0 like the ground, 10 the ink) or L for coloured words and links set apart; then how solid.
+  const ATTRS = ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv'];
+  const put = (el, a, v) => {
+    if (v == null) {
+      if (el.hasAttribute(a)) el.removeAttribute(a);
+    } else if (el.getAttribute(a) !== v) el.setAttribute(a, v);
+  };
+  const mark = (el, o) => {
+    if (o.svg) return put(el, 'data-ksv', '');
+    let kg = null;
+    const ki = o.ki || null;
+    if (o.bg && o.bg[3] > 0.05) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? 'o' : o.line ? 'l' : o.pinned ? 'p' : 'c') + q(away(o.bg), 10) + '-' + q(o.bg[3], 20);
+    put(el, 'data-kg', kg);
+    put(el, 'data-ki', ki);
+    put(el, 'data-kb', o.bd && o.bw > 0 && o.bd[3] > 0.05 ? '' : null);
+    put(el, 'data-kx', o.grad ? '' : null);
+    if (o.fade && !el.classList.contains('__kfade')) el.classList.add('__kfade');
+    for (const k of [kg, ki]) if (k && !K.kinds.has(k)) (K.kinds.add(k), (K.dirty = true));
+    if (kg && kg[0] === 'p') {
+      K.pins.add(el);
+      bar(el);
+    }
+  };
+  // Reads every element under root first, then marks them, so the page is laid out once per batch, not once per element.
+  const sweep = (root) => {
+    const els = [root];
+    if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) els.push(el);
+    const todo = [];
+    for (const el of els) {
+      // one odd element must not stop the rest of the page being sorted
+      try {
+        const had = K.rec.get(el);
+        if (!had) {
+          const o = read(el);
+          if (o) (K.rec.set(el, o), todo.push(el));
+        } else if (relook(el, had)) todo.push(el);
+      } catch (e) {
+        K.err = K.err || String((e && e.stack) || e) + ' @ ' + el.tagName;
+      }
+    }
+    for (const el of todo) {
+      try {
+        mark(el, K.rec.get(el));
+      } catch (e) {
+        K.err = K.err || String((e && e.stack) || e) + ' @ ' + el.tagName;
+      }
+    }
+  };
+
+  // The sheet: every kind's colours in the look now on. Each rule carries an id it can never match, so it outweighs
+  // the site's own rules, !important ones too (YouTube keeps its page black with html[dark] {...!important}).
+  const X = ':not(#__kani_)';
+  const rule = (k) => {
+    const P = K.pal;
+    const clear = P.see === 'clear';
+    const [head, aq] = k.split('-');
+    const al = +aq / 20;
+    const type = head[0];
+    if (type === 't' || type === 'L') {
+      let c;
+      if (type === 'L') c = css(readable(P.c, P.a, 3.5), al);
+      else {
+        // Quiet text (times, counts, 'Translated from') stays dimmer than the main text but never below 4.5:1;
+        // a five tone look has a quiet ink of its own for it.
+        const t = +head.slice(1) / 10;
+        c = P.e && t < 0.8 ? css(readable(P.e, P.a, 4.5)) : css(readable(mix(P.a, P.b, 0.55 + 0.45 * t), P.a, 4.5), al);
+      }
+      return `[data-ki="${k}"]${X}{color:${c}!important}`;
+    }
+    let c;
+    if (type === 'm') c = css(head[1] === 'L' ? readable(P.c, P.a, 3) : mix(P.a, P.b, 0.8), al); // icons take the text colour
+    else {
+      // Grounds stay near the page's; the further one was from the site's own, the more ink it takes. A four or five
+      // tone look gives cards and boxes their own surface tone.
+      const dd = +head.slice(1) / 10;
+      const ground = P.d && dd >= 0.06 ? mix(P.d, P.b, Math.min(0.2, dd * 0.25)) : mix(P.a, P.b, Math.min(0.32, dd * 0.4));
+      // Planet and Clear: whatever was the page's own ground opens up, so the world or the desktop shows through.
+      const open = P.see && dd < 0.06;
+      if (type === 'o') c = css(ground, al); // menus and dialogs never open up, so words never cross words
+      else if (clear && type === 'l') c = css(mix(P.a, P.b, 0.5), 0.16 * al); // a hairline or thin track is a line
+      // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the colour the glass has
+      // on screen where Kani has read it (P.glass; bar() paints the glass's colours right where the bar sits on top),
+      // else the ground pulled most of the way to the grey Windows puts under the blur.
+      else if (clear && type === 'p') c = P.glass ? css(P.glass, 0.88) : css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6);
+      else if (clear) c = open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * al); // cards are faint panes
+      else c = open ? 'transparent' : css(ground, al);
+    }
+    return `[data-kg="${k}"]${X}{background-color:${c}!important}`;
+  };
+  const render = () => {
+    const P = K.pal;
+    const r = [
+      `html${X}{background-color:${css(P.a, P.see === 'clear' ? 0 : P.see ? 0.74 : 1)}!important;color-scheme:dark!important;` +
+        // the scrollbar (main.js SCROLLBAR) in the look's ink, the accent while it is held
+        `--kani-sb:${css(P.b, 0.34)};--kani-sb-on:${css(P.b, 0.62)};--kani-sb-held:${css(P.c, 0.9)}}`,
+      `[data-kx]${X}{background-image:none!important}`,
+      `.__kfade${X}::before,.__kfade${X}::after{background-image:none!important}`,
+      // YouTube's ambient mode paints a blurred copy of the video behind the player, up under the header: on a tinted
+      // page it showed as a near-black block.
+      '#cinematics,#cinematics-container,ytd-watch-flexy #cinematics{display:none!important}',
+      `[data-kb]${X}{border-color:${css(mix(P.a, P.b, 0.22))}!important}`,
+    ];
+    // Clear: no frosting anywhere on the page. Over a see-through page Chromium draws a site's frosting black (X's top
+    // bar), and draws no blur at all for ours.
+    if (P.see === 'clear') r.push(`*${X},*${X}::before,*${X}::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}`);
+    if (K.lp ? light(P.a) < 0.4 : light(P.a) > 0.6) r.push(`img[data-ksv]${X}{filter:invert(1) hue-rotate(180deg)!important}`);
+    for (const k of K.kinds) r.push(rule(k));
+    K.style.textContent = r.join('\n');
+    K.dirty = false;
+  };
+
+  // Clear's bars: the colours the glass has right where a bar sits, read from the map of the glass main.js hands
+  // over (K.glass), at a few points along the bar, so it looks like the page around it while hiding what scrolls
+  // under. The map is dropped the moment the look changes and the bar shows the sheet's plain colour until a map of
+  // the new look comes. (A picture of the map held to the window was tried first, 11-25: a white or black strip.)
+  const BAR = ['background-color', 'background-image'];
+  const bar = (el) => {
+    const G = K.glass;
+    const o = K.rec.get(el);
+    if (!G || !o || K.pal.see !== 'clear') return;
+    const b = el.getBoundingClientRect();
+    if (!(b.width > 0 && b.height > 0)) return;
+    const at = (x, y) => {
+      const u = Math.max(0, Math.min(G.w - 1, ((x - G.pos[0]) / G.size[0]) * G.w - 0.5));
+      const v = Math.max(0, Math.min(G.h - 1, ((y - G.pos[1]) / G.size[1]) * G.h - 0.5));
+      const x0 = Math.floor(u), y0 = Math.floor(v), x1 = Math.min(G.w - 1, x0 + 1), y1 = Math.min(G.h - 1, y0 + 1);
+      const px = (i, j, c) => G.px[(j * G.w + i) * 3 + c];
+      return [0, 1, 2].map((c) => Math.round((px(x0, y0, c) * (x1 - u) + px(x1, y0, c) * (u - x0)) * (y1 - v) + (px(x0, y1, c) * (x1 - u) + px(x1, y1, c) * (u - x0)) * (v - y0) || px(x0, y0, c)));
+    };
+    const wide = b.width >= b.height;
+    const n = Math.max(1, Math.min(8, Math.ceil((wide ? b.width : b.height) / 150)));
+    const stops = [];
+    for (let i = 0; i <= n; i++) stops.push(css(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n), 0.88));
+    if (!o.own) o.own = BAR.map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
+    el.style.setProperty('background-color', 'transparent', 'important');
+    el.style.setProperty('background-image', 'linear-gradient(' + (wide ? 'to right' : 'to bottom') + ', ' + stops.join(', ') + ')', 'important');
+    o.gl = true;
+  };
+  const unbar = (el) => {
+    const o = K.rec.get(el);
+    if (!o || !o.gl) return;
+    for (const [k, v, pr] of o.own) v ? el.style.setProperty(k, v, pr) : el.style.removeProperty(k);
+    o.gl = false;
+  };
+  K.drop = () => {
+    K.glass = null;
+    for (const el of K.pins) unbar(el);
+  };
+  K.paintGlass = (g) => {
+    K.glass = g;
+    for (const el of K.pins) el.isConnected ? bar(el) : K.pins.delete(el);
+  };
+
+  // The page or its body changed its style or class. If the site switched its own light or dark (its page ground went
+  // from light to dark or back), everything is sorted again from the site's own colours, read with Kani's sheet off.
+  const rebase = () => {
+    // a page body that had no ground of its own when first seen and has one now (a site painting it once its app starts)
+    const rb = document.body && K.rec.get(document.body);
+    if (rb && relook(document.body, rb)) mark(document.body, rb);
+    const nb = siteBase();
+    if (Math.abs(light(nb) - light(K.base)) < 0.25) return;
+    K.base = nb;
+    K.lp = light(nb) > 0.5;
+    K.drop();
+    K.style.sheet.disabled = true;
+    for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv]')) for (const a of ATTRS) el.removeAttribute(a);
+    K.rec = new WeakMap();
+    K.pins.clear();
+    K.kinds.clear();
+    sweep(document.documentElement);
+    render(); // a new sheet, on again
+    if (K.style.sheet) K.style.sheet.disabled = false;
+  };
+
+  const watch = () => {
+    if (K.obs) return;
+    // New parts of the page (feeds, menus, comments) are sorted as they arrive, a batch a frame.
     K.obs = new MutationObserver((list) => {
       for (const m of list) {
         if (m.type === 'attributes') K.queue.add(m.target);
         else for (const n of m.addedNodes) if (n.nodeType === 1) K.queue.add(n);
       }
-      if (K.busy) return;
-      K.busy = true;
-      requestAnimationFrame(() => {
-        const q = [...K.queue];
-        K.queue.clear();
-        K.busy = false;
-        for (const n of q) if (n.isConnected) sweep(n);
-      });
+      later();
     });
     K.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected'] });
-  }
-  return true;
+    // The page and its body: a change to their style or class may be the site switching its own light or dark.
+    K.top = new MutationObserver(() => ((K.recheck = true), later()));
+    K.top.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'dark'] });
+    if (document.body) K.top.observe(document.body, { attributes: true, attributeFilter: ['style', 'class'] });
+  };
+  const later = () => {
+    if (K.busy) return;
+    K.busy = true;
+    requestAnimationFrame(() => {
+      K.busy = false;
+      // a site that rebuilds its head took the sheet with it
+      if (!K.style.isConnected) (document.head || document.documentElement).append(K.style);
+      const qd = [...K.queue];
+      K.queue.clear();
+      for (const n of qd) if (n.isConnected) sweep(n);
+      if (K.recheck) (K.recheck = false), rebase();
+      if (K.dirty) render();
+    });
+  };
+
+  K.set = (p) => {
+    const sig = JSON.stringify([p.a, p.b, p.c, p.d, p.e, p.see]);
+    if (K.sig && K.sig !== sig) K.drop(); // the glass was read under the last look
+    K.pal = p;
+    K.sig = sig;
+    if (!K.style) {
+      K.style = document.createElement('style');
+      K.style.id = '__kani_tint';
+    }
+    if (!K.style.isConnected) (document.head || document.documentElement).append(K.style);
+    if (!K.base) {
+      K.base = siteBase();
+      K.lp = light(K.base) > 0.5;
+    }
+    if (!K.swept) {
+      K.swept = true;
+      sweep(document.documentElement);
+    }
+    render();
+    watch();
+    return true;
+  };
+  return K.set(pal);
 }
 
 // Runs inside the page: finds the article and shows only it, in Kani's type and colours.
@@ -318,21 +443,16 @@ const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a
 // Runs inside the page: takes Tint or Reader off again, leaving the page as the site made it.
 function undo() {
   for (const el of document.querySelectorAll('.__kfade')) el.classList.remove('__kfade');
-  document.documentElement.classList.remove('__kclear');
-  for (const id of ['__kani_reader', '__kani_reader_css', '__kani_fade']) {
+  for (const id of ['__kani_reader', '__kani_reader_css', '__kani_tint']) {
     const el = document.getElementById(id);
     if (el) el.remove();
   }
   const K = window.__kaniTint;
   if (!K) return true;
   if (K.obs) K.obs.disconnect();
-  for (const el of K.done || []) {
-    const o = K.orig.get(el);
-    if (o && o.own) for (const [k, v, pr] of o.own) v ? el.style.setProperty(k, v, pr) : el.style.removeProperty(k);
-  }
-  for (const k of ['--kani-sb', '--kani-sb-on', '--kani-sb-held']) document.documentElement.style.removeProperty(k);
-  document.documentElement.style.removeProperty('color-scheme');
-  document.documentElement.style.removeProperty('background-color');
+  if (K.top) K.top.disconnect();
+  if (K.drop) K.drop();
+  for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv]')) for (const a of ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv']) el.removeAttribute(a);
   delete window.__kaniTint;
   return true;
 }
@@ -350,12 +470,8 @@ function apply(wc, look, pal) {
 // g: { w, h, px: red, green, blue per cell, size and pos: where the map lies on this page, in its own points }.
 function glassVars(g) {
   const K = window.__kaniTint;
-  if (!K) return false;
-  K.glass = g;
-  for (const el of K.pins || []) {
-    if (!el.isConnected) K.pins.delete(el);
-    else if (K.bar && (K.orig.get(el) || {}).gl) K.bar(el);
-  }
+  if (!K || !K.paintGlass) return false;
+  K.paintGlass(g);
   return true;
 }
 const ok = (wc) => wc && !wc.isDestroyed() && /^https?:/.test(wc.getURL());
@@ -365,7 +481,10 @@ function barRects() {
   const K = window.__kaniTint;
   const out = [];
   for (const el of (K && K.pins) || []) {
-    if (!el.isConnected) { K.pins.delete(el); continue; }
+    if (!el.isConnected) {
+      K.pins.delete(el);
+      continue;
+    }
     const b = el.getBoundingClientRect();
     if (b.width > 0 && b.height > 0 && out.length < 300) out.push([b.left, b.top, b.width, b.height]);
   }

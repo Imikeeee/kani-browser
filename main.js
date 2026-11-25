@@ -2455,6 +2455,8 @@ const lookPal = () => {
 // pinned bars take it, so a bar is the same glass as the page around it and not a block of another colour.
 let glass = null;
 let glassTimer = null;
+// counts look switches: a read of the glass that began under the last look is thrown away
+let glassGen = 0;
 const readGlass = (ms = 450) => {
   clearTimeout(glassTimer);
   glassTimer = setTimeout(() => readGlassNow().catch(() => {}), ms);
@@ -2466,6 +2468,7 @@ const GW = 24;
 const GH = 14;
 let glassMap = null;
 async function readGlassNow() {
+  const gen = glassGen;
   if (settings.material !== 'clear' || process.platform !== 'win32' || (SHOT && !ONSCREEN)) return;
   if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !(win.isFocused() || SHOT)) return;
   const t = tabs.get(activeId);
@@ -2570,7 +2573,7 @@ async function readGlassNow() {
     for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) if (!grid[gy * GW + gx]) next[gy * GW + gx] = around(grid, gx, gy);
     next.forEach((v, i) => (grid[i] = v));
   }
-  if (grid.includes(null)) return;
+  if (grid.includes(null) || gen !== glassGen) return;
   const flat = [];
   for (const v of grid) flat.push(Math.round(v[0]), Math.round(v[1]), Math.round(v[2]));
   const same = glassMap && flat.every((v, i) => Math.abs(v - glassMap.px[i]) < 3);
@@ -2740,7 +2743,11 @@ function pageMenu(id, p) {
 function applyLook() {
   const { a } = shownTones();
   const c = sitelook.palette({ a, b: a }, false).a;
-  nativeTheme.themeSource = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 128 ? 'dark' : 'light';
+  // While sites can be tinted they are always told dark. Told by the look's ground instead, X swapped its own theme
+  // with every look switch and rebuilt half its page under the tint (a white page with black cards, a black page with
+  // white ones). Tint maps a dark site onto a light look as well as a dark one.
+  const tinting = allLook() === 'tint' || Object.values(settings.looks || {}).includes('tint');
+  nativeTheme.themeSource = tinting || 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 128 ? 'dark' : 'light';
   // Clear: Windows blurs whatever is behind the window and that is the ground; the window paints nothing of its own.
   const clear = settings.material === 'clear' && process.platform === 'win32' && (!SHOT || ONSCREEN);
   each(() => {
@@ -3177,7 +3184,8 @@ function setupIpc() {
     menu.setLook(l);
     const was = uiLook && JSON.stringify(uiLook.tones);
     uiLook = l;
-    if (l && l.tones && JSON.stringify(l.tones) !== was) (applyLook(), retint());
+    // A new look: the glass Clear read was the last look's, and its bars show the look's plain colour until it is read again.
+    if (l && l.tones && JSON.stringify(l.tones) !== was) ((glass = glassMap = null), glassGen++, applyLook(), retint());
   });
   // A hover hint for something in the UI: where the thing is comes in window points, the hint goes on the screen.
   on('tip:show', (o) => {
