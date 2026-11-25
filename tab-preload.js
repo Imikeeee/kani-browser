@@ -6,10 +6,29 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 // A page Kani will tint is held out of sight until the tint is on it (sitelook.js marks the page data-kin), then fades
 // in: before, every load and reload showed the site's own white or black first. If the tint never comes, the page
 // shows after 2.5 seconds anyway.
+// The tint is put on from here, in the page's first frame, once the site's style sheets are in: it waited for the
+// site's scripts and a word from Kani (dom-ready), which kept pages blank twice as long as untinted (Reddit 1.4 s
+// against 0.7). Parts the site adds later are sorted before they are drawn. Kani's own word at dom-ready still
+// comes, and puts the tint on if this did not.
 try {
   // The page's own ground is painted under everything even while the page is invisible (Wikipedia's grey), so it goes too.
   const held = 'html:not([data-kin]):not(#__kani_)';
-  if (window.top === window && ipcRenderer.sendSync('page:early')) webFrame.insertCSS(`${held}{opacity:0;animation:__kani_show 0s 2.5s forwards}${held},${held} body{background:transparent!important}html[data-kin]{transition:opacity .22s ease-out}@keyframes __kani_show{to{opacity:1}}`);
+  const early = window.top === window && ipcRenderer.sendSync('page:early');
+  if (early) {
+    webFrame.insertCSS(`${held}{opacity:0;animation:__kani_show 0s 2.5s forwards}${held},${held} body{background:transparent!important}html[data-kin]{transition:opacity .1s ease-out}@keyframes __kani_show{to{opacity:1}}`);
+    if (early.src && contextBridge.executeInMainWorld) {
+      const go = new Function('pal', `return (${early.src})(pal)`);
+      // style sheets the page is still waiting for: sorted against them missing, everything came out wrong
+      const ready = () => document.body && [...document.querySelectorAll('link[rel~=stylesheet]')].every((l) => l.sheet || l.disabled || !l.isConnected);
+      const tries = { n: 0 };
+      const frame = () => {
+        if (document.documentElement && document.documentElement.hasAttribute('data-kin')) return; // already on
+        if (ready()) return contextBridge.executeInMainWorld({ func: go, args: [early.pal] });
+        if (++tries.n < 600) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }
+  }
 } catch {}
 
 contextBridge.exposeInMainWorld('__kaniPrompt', (msg, value) => ipcRenderer.sendSync('page:prompt', String(msg ?? ''), String(value ?? '')));

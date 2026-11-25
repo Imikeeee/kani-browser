@@ -73,6 +73,7 @@ function tint(pal) {
 
   const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR', 'TITLE', 'NOSCRIPT']);
   const HOVER = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem]';
+  const INLINE = new Set(['A', 'SPAN', 'B', 'I', 'EM', 'STRONG', 'SMALL', 'SUP', 'SUB', 'CODE', 'ABBR', 'CITE', 'LABEL', 'TIME', 'S', 'U', 'MARK', 'Q', 'KBD', 'VAR', 'BDI', 'BDO', 'FONT']);
   // What one element is, read from the site's own colours. Reads only: nothing is written while a batch is read.
   const read = (el) => {
     // A small drawn logo (an SVG file) is ink meant for the site's own ground; on a ground the other way round it
@@ -106,7 +107,8 @@ function tint(pal) {
       // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
       grad: /gradient\(/.test(cs.backgroundImage),
       // the same fades drawn by ::before or ::after: a class turns them off
-      fade: ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)),
+      // (not looked for on words and drawings: half the time of a first pass went on asking them)
+      fade: !(el instanceof SVGElement) && !(INLINE.has(el.tagName) && cs.display === 'inline') && ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)),
     };
     // Its text. The same colour as the part above it, as the site gave that part or as Kani has tinted it, is that
     // part's kind: whether the site wrote the colour again or it is inherited can not be told apart, and a word the
@@ -497,4 +499,9 @@ function barRects() {
 }
 const bars = (wc) => (ok(wc) ? wc.executeJavaScript(`(${barRects.toString()})()`, true).catch(() => []) : Promise.resolve([]));
 
-module.exports = { apply, clear, palette, glass, bars };
+// Tint as a script a tab's preload can start itself, in the page's first frame (tab-preload.js), so a tinted page
+// shows when the site's first words would, not once the site's scripts have run and Kani has been told.
+let src = null;
+const source = () => src || (src = tint.toString());
+
+module.exports = { apply, clear, palette, glass, bars, source };

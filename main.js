@@ -1118,7 +1118,8 @@ ipcMain.on('page:hasAtrium', (e) => { e.returnValue = hasAtrium(); });
 ipcMain.on('page:early', (e) => {
   const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
   const url = (e.senderFrame && e.senderFrame.url) || '';
-  e.returnValue = !!(t && !t.app && e.senderFrame && !e.senderFrame.parent && isWeb(url) && lookOf(url) === 'tint');
+  // the tint itself and the look, so the page can put it on in its first frame (tab-preload.js)
+  e.returnValue = t && !t.app && e.senderFrame && !e.senderFrame.parent && isWeb(url) && lookOf(url) === 'tint' ? { src: sitelook.source(), pal: lookPal() } : false;
 });
 // a page's "choose file": Atrium picks, the files are read here and handed to the page as if chosen in Windows' window
 ipcMain.handle('page:pickFiles', async (e, o) => {

@@ -38,7 +38,7 @@ app.disableHardwareAcceleration();
 app.on('window-all-closed', () => {});
 const early = arg('early') === '1';
 // what Kani's main process answers the tab preload
-ipcMain.on('page:early', (e) => (e.returnValue = !e.senderFrame.parent));
+ipcMain.on('page:early', (e) => (e.returnValue = !e.senderFrame.parent && { src: sitelook.source ? sitelook.source() : null, pal: pal(looks[0]) }));
 ipcMain.on('page:hasAtrium', (e) => (e.returnValue = false)); // a page opened again closes its first window; that is not the end
 app.whenReady().then(async () => {
   // (A WebContentsView in a hidden window, as Kani has it, paints nothing to picture: hence an off-screen window.)
@@ -57,7 +57,8 @@ app.whenReady().then(async () => {
     wc.on('paint', (e, dirty, img) => (frame = img));
     // as Kani's lookOn: the view under a see-through page paints nothing
     wc.on('dom-ready', () => (win.setBackgroundColor(see === 'none' ? '#ffffff' : '#00000000'), sitelook.apply(wc, 'tint', pal(looks[0]))));
-    wc.on('did-start-navigation', (e) => e.isMainFrame && !e.isSameDocument && (navs++, win.setBackgroundColor(see === 'none' ? '#ffffff' : '#00000000')));
+    const t0 = Date.now();
+    wc.on('did-start-navigation', (e) => e.isMainFrame && !e.isSameDocument && (navs++, console.log('nav', Date.now() - t0, 'ms', e.url.slice(0, 90)), win.setBackgroundColor(see === 'none' ? '#ffffff' : '#00000000')));
     wc.loadURL(url).catch((e) => console.log('load:', e.message));
   };
   const shot = async (name) => {
