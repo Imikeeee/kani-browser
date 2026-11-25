@@ -958,7 +958,10 @@ body.clear .dock { background: color-mix(in oklch, var(--a) 16%, transparent); b
 body.clear #sheet, body.clear #emoji, body.clear .pop { background: color-mix(in oklch, var(--a) 94%, transparent); border-color: color-mix(in oklch, var(--b) 14%, transparent); }
 body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); }
 body.clear .tab:not(.on) { background: transparent; }
-body.clear .look .pin { background: transparent; }
+/* The pinned colour controls: clear until the looks scroll under them, then a ground dense enough that nothing reads
+   through (no blur here, see above). */
+body.clear .look .pin { background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s; }
+body.clear .look .pin.stuck { background: var(--a); border-bottom-color: color-mix(in oklch, var(--b) 14%, transparent); }
 
 /* the gap between tiles: drag to resize, double-click to even out */
 .tgut { position: absolute; z-index: 3; cursor: ew-resize; }
