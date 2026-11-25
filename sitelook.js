@@ -135,13 +135,11 @@ function tint(pal) {
       // what the thin wash around it looks like; the pure ground colour stood out as a bright box.
       // A hairline or a thin track (X's line under the reply field) is a line, not a pane.
       if (P.see === 'clear' && el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24) s.setProperty('background-color', css(mix(P.a, P.b, 0.5), 0.16 * o.bg[3]), 'important');
-      else if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.9) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
+      else if (P.see === 'clear' && !o.over) s.setProperty('background-color', o.pinned ? css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6) : open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * o.bg[3]), 'important');
       else s.setProperty('background-color', open ? 'transparent' : css(ground, o.bg[3]), 'important');
     }
-    if (o.bf) {
-      if (P.see === 'clear') s.setProperty('backdrop-filter', 'none', 'important');
-      else if (s.getPropertyValue('backdrop-filter') === 'none' && s.getPropertyPriority('backdrop-filter')) s.removeProperty('backdrop-filter');
-    }
+    // No frosting for those bars: in a see-through page Chromium draws no backdrop blur at all (tried with ours and
+    // with X's own, 11-24), so a bar is a wash dense enough to dim what passes under it and no denser.
     if (o.fg) {
       // see-through text (YouTube's 70% white) is quiet text: judge it by how it shows on the page
       const t = depth(o.fg[3] < 1 ? mix(base, o.fg, o.fg[3]) : o.fg);
@@ -171,7 +169,7 @@ function tint(pal) {
       st.id = '__kani_fade';
       // YouTube's ambient mode paints a blurred copy of the video behind the player, up under the header: on a
       // tinted page it showed as a near-black block. It goes while the tint is on.
-      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; } #cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; } html.__kclear * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }';
+      st.textContent = '.__kfade::before, .__kfade::after { background-image: none !important; } #cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; }';
       (document.head || document.documentElement).append(st);
     }
     // the scrollbar (main.js SCROLLBAR) in the look's ink, the accent while it is held
