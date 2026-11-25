@@ -2127,13 +2127,13 @@ const twinFrame = (dev) =>
       `</style><b>${dev.name}<i>${dev.w} × ${dev.h}</i></b><button title="Do what you do on one side on the other side too" onclick="document.title='sync'+Date.now()">Sync</button><div></div>`,
   );
 // Sync: what you do on one side happens on the other. Each page reports its own scrolling (as a share of the way
-// down), clicks, typing and link follows; Kani collects both queues ten times a second and plays them on the other page. Played
+// down), presses and drags (played on the other side as real input), keyboard clicks, typing and link follows; Kani collects both queues ten times a second and plays them on the other page. Played
 // events are not the user's (isTrusted false) and scrolling goes quiet a moment after one, so nothing echoes back.
 // Pages that lay themselves out differently on a phone can miss a click or a field; scrolling and links always land.
 // A button is found on the other side the way a person would find it: by what it says (its label, or its link), and
 // which one of that name it is; its place in the page is only the last resort, since phone and desktop layouts of
 // one app (The Grid) are built differently. Presses go as pointer down/up and click, so menus that open on press work.
-const SYNC_JS = `(() => { if (window.__ks) return; const K = (window.__ks = { quiet: 0, q: [] });
+const SYNC_JS = `(() => { if (window.__ks) return; const K = (window.__ks = { quiet: 0, mute: 0, q: [] });
 const say = (m) => K.q.length < 50 && K.q.push(m);
 const path = (el) => { const p = []; for (; el && el.nodeType === 1 && el !== document.documentElement; el = el.parentElement) { let i = 1; for (let s = el.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === el.tagName) i++; p.unshift(el.tagName.toLowerCase() + ':nth-of-type(' + i + ')'); } return p.join('>'); };
 const find = (p) => { try { return document.querySelector(':root>' + p); } catch { return null; } };
@@ -2145,17 +2145,32 @@ const kind = (el) => el.getAttribute('role') || el.tagName.toLowerCase();
 const shown = (el) => el.getClientRects().length > 0;
 const named = (el) => el.getAttribute('name') || el.getAttribute('placeholder') || el.getAttribute('aria-label') || '';
 const pick = (sel, same, d) => { const all = [...document.querySelectorAll(sel)].filter((el) => shown(el) && same(el)); return all[d.i] || all[0] || null; };
-const hitOf = (t) => { const el = (t.closest && t.closest(HITS)) || t; const d = { k: 'click', p: path(el), t: txt(el), r: kind(el), h: el.getAttribute('href') || '' }; const same = (x) => (d.h ? x.getAttribute('href') === d.h : txt(x) === d.t && kind(x) === d.r); d.i = Math.max(0, [...document.querySelectorAll(HITS)].filter((x) => shown(x) && same(x)).indexOf(el)); return d; };
+const baseOf = (t) => (t.closest && t.closest(HITS)) || t;
+const hitOf = (t) => { const el = baseOf(t); const d = { k: 'click', p: path(el), t: txt(el), r: kind(el), h: el.getAttribute('href') || '' }; const same = (x) => (d.h ? x.getAttribute('href') === d.h : txt(x) === d.t && kind(x) === d.r); d.i = Math.max(0, [...document.querySelectorAll(HITS)].filter((x) => shown(x) && same(x)).indexOf(el)); return d; };
 K.hit = (t) => hitOf(t); // for the test
+const locate = (m) => ((m.t || m.h) && pick(HITS, (x) => (m.h ? x.getAttribute('href') === m.h : txt(x) === m.t && kind(x) === m.r), m)) || (m.t && pick(HITS, (x) => txt(x) === m.t, m)) || find(m.p);
+const away = (a) => /^https?:/.test(a.href) && new URL(a.href).origin !== location.origin;
 const press = (el) => { const o = { bubbles: true, cancelable: true, view: window, button: 0 }; const P = window.PointerEvent || MouseEvent; el.dispatchEvent(new P('pointerdown', { ...o, pointerType: 'mouse', isPrimary: true })); el.dispatchEvent(new MouseEvent('mousedown', o)); el.dispatchEvent(new P('pointerup', { ...o, pointerType: 'mouse', isPrimary: true })); el.dispatchEvent(new MouseEvent('mouseup', o)); el.click(); };
+// A press or drag: the part pressed and every point the pointer went through, as a share of that part's width and
+// height, so it lands on the same spot of the same part on the other side however big it is there (the island's day
+// strip: a click replayed with no place on it always gave the wrong time). Kani plays it there as real input.
+let g = null;
+const rel = (e) => { const r = g.el.getBoundingClientRect(); return [r.width ? +((e.clientX - r.left) / r.width).toFixed(4) : 0.5, r.height ? +((e.clientY - r.top) / r.height).toFixed(4) : 0.5, Math.round(e.timeStamp - g.t0)]; };
+addEventListener('pointerdown', (e) => { g = null; if (!e.isTrusted || !e.isPrimary || e.button || performance.now() < K.mute) return; const a = e.target.closest && e.target.closest('a[href]'); if (a && away(a)) return; g = { m: hitOf(e.target), el: baseOf(e.target), id: e.pointerId, t0: e.timeStamp, last: e.timeStamp, pts: [], w: String(getSelection() || '') }; g.pts.push(rel(e)); }, true);
+addEventListener('pointermove', (e) => { if (!g || e.pointerId !== g.id || e.timeStamp - g.last < 30 || g.pts.length > 150) return; g.last = e.timeStamp; g.pts.push(rel(e)); }, true);
+// a drag that selected words stays on its own side (on a phone it would be a swipe somewhere else)
+addEventListener('pointerup', (e) => { if (!g || e.pointerId !== g.id) return; g.pts.push(rel(e)); const w = String(getSelection() || ''); if (!w || w === g.w) say({ ...g.m, k: 'press', pts: g.pts }); g = null; }, true);
+addEventListener('pointercancel', (e) => { if (g && e.pointerId === g.id) g = null; }, true);
+// The part on this side, brought into view if it is not; this side's own reporting rests while it is played here.
+K.spot = (m) => { const el = locate(m); if (!el) return null; let r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) { K.quiet = performance.now() + 400; el.scrollIntoView({ block: 'center' }); r = el.getBoundingClientRect(); } K.mute = performance.now() + (m.ms || 0) + 500; return [r.left, r.top, r.width, r.height]; };
 let raf = 0;
 addEventListener('scroll', (e) => { if (e.target !== document || performance.now() < K.quiet || raf) return; raf = setTimeout(() => { raf = 0; const max = se().scrollHeight - innerHeight; say({ k: 'scroll', r: max > 0 ? scrollY / max : 0 }); }, 60); }, { passive: true, capture: true });
 // a link to another site: both sides go there (Kani loads it); a link inside the app is a click like any other
-addEventListener('click', (e) => { if (!e.isTrusted) return; const a = e.target.closest && e.target.closest('a[href]'); if (a && /^https?:/.test(a.href) && new URL(a.href).origin !== location.origin && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); return say({ k: 'go', u: a.href }); } say(hitOf(e.target)); }, true);
-addEventListener('input', (e) => { const el = e.target; if (!e.isTrusted || !el || !('value' in el)) return; const c = el.type === 'checkbox' || el.type === 'radio'; if (c) return; const n = named(el); say({ k: 'input', p: path(el), n, i: Math.max(0, [...document.querySelectorAll(FIELDS)].filter((x) => shown(x) && named(x) === n).indexOf(el)), v: el.value }); }, true);
+addEventListener('click', (e) => { if (!e.isTrusted || performance.now() < K.mute) return; const a = e.target.closest && e.target.closest('a[href]'); if (a && away(a) && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); return say({ k: 'go', u: a.href }); } if (!e.detail) say(hitOf(e.target)); }, true);
+addEventListener('input', (e) => { const el = e.target; if (!e.isTrusted || !el || !('value' in el) || performance.now() < K.mute) return; const c = el.type === 'checkbox' || el.type === 'radio'; if (c) return; const n = named(el); say({ k: 'input', p: path(el), n, i: Math.max(0, [...document.querySelectorAll(FIELDS)].filter((x) => shown(x) && named(x) === n).indexOf(el)), v: el.value }); }, true);
 K.apply = (m) => {
   if (m.k === 'scroll') { K.quiet = performance.now() + 300; scrollTo(0, m.r * (se().scrollHeight - innerHeight)); return; }
-  if (m.k === 'click') { const el = ((m.t || m.h) && pick(HITS, (x) => (m.h ? x.getAttribute('href') === m.h : txt(x) === m.t && kind(x) === m.r), m)) || (m.t && pick(HITS, (x) => txt(x) === m.t, m)) || find(m.p); if (el) press(el); return; }
+  if (m.k === 'click') { const el = locate(m); if (el) press(el); return; }
   if (m.k === 'input') { const el = (m.n && pick(FIELDS, (x) => named(x) === m.n, m)) || find(m.p); if (!el) return; const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); d && d.set ? d.set.call(el, m.v) : (el.value = m.v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
 };
 })();`;
@@ -2169,8 +2184,27 @@ function twinSync(t, on) {
 // Both pages are wired once, when the phone opens; splitClose takes the wiring off the left page again.
 function twinWire(t) {
   const left = t.view.webContents, phone = t.twin.view.webContents;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // a press or drag: real input on the other page, at the same spot of the same part, in that page's own points
+  const pressOn = async (to, m) => {
+    const pts = m.pts || [];
+    if (!pts.length) return;
+    const r = await to.executeJavaScript(`window.__ks && window.__ks.spot(${JSON.stringify({ ...m, pts: undefined, ms: pts[pts.length - 1][2] })})`).catch(() => null);
+    if (!r || to.isDestroyed() || !t.twin) return;
+    const s = to === phone ? t.twin.scale || 1 : to.getZoomFactor() || 1;
+    const ev = (type, p, more) => !to.isDestroyed() && to.sendInputEvent({ type, x: Math.round((r[0] + p[0] * r[2]) * s), y: Math.round((r[1] + p[1] * r[3]) * s), ...more });
+    ev('mouseMove', pts[0]);
+    ev('mouseDown', pts[0], { button: 'left', clickCount: 1 });
+    for (let i = 1; i < pts.length - 1; i++) {
+      await wait(Math.min(40, Math.max(8, pts[i][2] - pts[i - 1][2])));
+      ev('mouseMove', pts[i], { modifiers: ['leftButtonDown'] });
+    }
+    await wait(30);
+    ev('mouseUp', pts[pts.length - 1], { button: 'left', clickCount: 1 });
+  };
   const play = (from, to, m) => {
     if (to.isDestroyed()) return;
+    if (m.k === 'press') return pressOn(to, m);
     if (m.k === 'go') {
       // a link on either side: the left page goes there and the phone follows it (twinFollow)
       if (!left.isDestroyed()) left.loadURL(m.u).catch(() => {});
