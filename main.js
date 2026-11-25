@@ -2446,10 +2446,58 @@ const darkFirst = (p) => { const v = sitelook.palette(p, false); const l = (c) =
 // worked out here from the saved look before the UI has said.
 const lookPal = () => {
   const t = uiLook && uiLook.tones;
-  if (t && t.a && t.b) return sitelook.palette(t, false, seeThrough());
   const night = settings.material === 'planet' || settings.material === 'wild';
-  return sitelook.palette(curPal(), (night && darkFirst(curPal())) !== !!settings.swap, seeThrough());
+  const p = t && t.a && t.b ? sitelook.palette(t, false, seeThrough()) : sitelook.palette(curPal(), (night && darkFirst(curPal())) !== !!settings.swap, seeThrough());
+  return settings.material === 'clear' && glass ? { ...p, glass } : p;
 };
+// Clear: the colour the glass really has on screen (the desktop blurred by Windows, plus the look's wash) can not be
+// worked out, so it is read: a small copy of the screen, and the commonest colour inside the window. A page's
+// pinned bars take it, so a bar is the same glass as the page around it and not a block of another colour.
+let glass = null;
+let glassTimer = null;
+const readGlass = (ms = 450) => {
+  clearTimeout(glassTimer);
+  glassTimer = setTimeout(() => readGlassNow().catch(() => {}), ms);
+};
+async function readGlassNow() {
+  if (settings.material !== 'clear' || process.platform !== 'win32' || (SHOT && !ONSCREEN)) return;
+  if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !(win.isFocused() || SHOT)) return;
+  const t = tabs.get(activeId);
+  if (t && !t.app && lookOf(t.url) !== 'tint') return; // an untinted page is its own white, not the glass
+  const d = screen.getDisplayMatching(win.getBounds());
+  const k = 6;
+  const src = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.bounds.width / k), height: Math.round(d.bounds.height / k) } })).find((s) => String(s.display_id) === String(d.id));
+  if (!src || src.thumbnail.isEmpty()) return;
+  const { width: W, height: H } = src.thumbnail.getSize();
+  const px = src.thumbnail.toBitmap();
+  const s = Math.sqrt(px.length / 4 / (W * H));
+  const bw = Math.round(W * s);
+  const bh = Math.round(H * s);
+  const wb = win.getContentBounds();
+  const fx = bw / d.bounds.width;
+  const fy = bh / d.bounds.height;
+  const x0 = Math.max(0, Math.ceil((wb.x - d.bounds.x) * fx) + 1);
+  const x1 = Math.min(bw, Math.floor((wb.x + wb.width - d.bounds.x) * fx) - 1);
+  const y0 = Math.max(0, Math.ceil((wb.y + 90 - d.bounds.y) * fy)); // below Kani's own bar
+  const y1 = Math.min(bh, Math.floor((wb.y + wb.height - d.bounds.y) * fy) - 1);
+  const seen = new Map();
+  let best = null;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * bw + x) * 4;
+      const key = (px[i + 2] >> 4 << 8) | (px[i + 1] >> 4 << 4) | (px[i] >> 4);
+      let e = seen.get(key);
+      if (!e) seen.set(key, (e = [0, 0, 0, 0]));
+      e[0]++; e[1] += px[i + 2]; e[2] += px[i + 1]; e[3] += px[i];
+      if (!best || e[0] > best[0]) best = e;
+    }
+  }
+  if (!best || best[0] < (x1 - x0) * (y1 - y0) * 0.12) return; // nothing is common enough to be the glass
+  const c = [1, 2, 3].map((j) => Math.round(best[j] / best[0]));
+  if (glass && c.every((v, j) => Math.abs(v - glass[j]) < 4)) return;
+  glass = c;
+  retint();
+}
 // Ground and ink as hex, as they are on screen: the UI's word for them when it has said, else worked out here.
 const shownTones = () => {
   const t = uiLook && uiLook.tones;
@@ -2603,6 +2651,8 @@ function applyLook() {
     if (process.platform === 'win32' && win.__clear !== clear) win.setBackgroundMaterial((win.__clear = clear) ? 'acrylic' : 'none');
     win.setBackgroundColor(clear ? '#00000000' : a);
   });
+  if (clear) readGlass(700);
+  else glass = null;
 }
 
 /* ---------- window ---------- */
@@ -2679,7 +2729,8 @@ function createWindow(init = {}) {
   });
   W.on('closed', () => dropWindow(w));
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, saveState);
-  W.on('focus', () => enter(w));
+  W.on('focus', () => (enter(w), readGlass()));
+  for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, () => readGlass());
   for (const ev of ['blur', 'move', 'resize', 'minimize']) W.on(ev, () => tip.hide());
   W.on('leave-full-screen', () => {
     enter(w);
