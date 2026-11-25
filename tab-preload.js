@@ -3,6 +3,15 @@
 // as with any browser's prompt. Nothing else crosses.
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
+// A page Kani will tint is held out of sight until the tint is on it (sitelook.js marks the page data-kin), then fades
+// in: before, every load and reload showed the site's own white or black first. If the tint never comes, the page
+// shows after 2.5 seconds anyway.
+try {
+  // The page's own ground is painted under everything even while the page is invisible (Wikipedia's grey), so it goes too.
+  const held = 'html:not([data-kin]):not(#__kani_)';
+  if (window.top === window && ipcRenderer.sendSync('page:early')) webFrame.insertCSS(`${held}{opacity:0;animation:__kani_show 0s 2.5s forwards}${held},${held} body{background:transparent!important}html[data-kin]{transition:opacity .22s ease-out}@keyframes __kani_show{to{opacity:1}}`);
+} catch {}
+
 contextBridge.exposeInMainWorld('__kaniPrompt', (msg, value) => ipcRenderer.sendSync('page:prompt', String(msg ?? ''), String(value ?? '')));
 const swap = `(() => {
   const ask = window.__kaniPrompt;

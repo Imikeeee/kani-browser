@@ -1113,6 +1113,13 @@ const EXT_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif:
   mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', ogg: 'audio/ogg',
   pdf: 'application/pdf', json: 'application/json', txt: 'text/plain', csv: 'text/csv', html: 'text/html', zip: 'application/zip' };
 ipcMain.on('page:hasAtrium', (e) => { e.returnValue = hasAtrium(); });
+// A page asks, before anything of it is drawn, whether Kani will tint it (tab-preload.js then holds it back until the
+// tint is on). Only a tab's own top page.
+ipcMain.on('page:early', (e) => {
+  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  const url = (e.senderFrame && e.senderFrame.url) || '';
+  e.returnValue = !!(t && !t.app && e.senderFrame && !e.senderFrame.parent && isWeb(url) && lookOf(url) === 'tint');
+});
 // a page's "choose file": Atrium picks, the files are read here and handed to the page as if chosen in Windows' window
 ipcMain.handle('page:pickFiles', async (e, o) => {
   const paths = await atriumPick('open', { multi: !!(o && o.multi), exts: acceptExts(o && o.accept) });
@@ -1451,6 +1458,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   const app = isApp(url);
   const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, usedAt: Date.now(), snap: '', app, painted: false, w: here };
   tabs.set(id, t);
+  if (!app && isWeb(url)) viewGround(t, lookOf(url)); // a new tab of a tinted site never starts white
   order.splice(at, 0, id);
   win.contentView.addChildView(view);
   view.setVisible(false);
@@ -1526,7 +1534,9 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   on('dom-ready', paint);
   on('did-fail-load', (_e, _code, _desc, _url, isMain) => isMain && paint());
   on('did-stop-loading', paint);
-  // Kani's look on this site (tint or reader), each time a page of it loads.
+  // Kani's look on this site (tint or reader), each time a page of it loads; the ground under the page is the new
+  // page's from the moment it is asked for (going from an untinted site to a tinted one flashed white).
+  on('did-start-navigation', (d) => d && d.isMainFrame && !d.isSameDocument && !t.app && isWeb(d.url) && viewGround(t, lookOf(d.url)));
   on('dom-ready', () => lookOn(wc));
   on('dom-ready', () => wc.insertCSS(SCROLLBAR, { cssOrigin: 'user' }).catch(() => {}));
   on('did-stop-loading', () => {
@@ -2623,10 +2633,12 @@ async function retint() {
     retinting = false;
   }
 }
-// A tinted page with Planet on is see-through where its ground was, so the tab itself must not paint white under it.
+// What the tab paints under its page. A tinted page with Planet or Clear on is see-through where its ground was, so
+// nothing; any other tinted page the look's ground, which is also what shows while the page is held back until its
+// tint is on (tab-preload.js); an untinted page white, as sites expect.
 function viewGround(t, look) {
   if (!t || t.view.webContents.isDestroyed()) return;
-  t.view.setBackgroundColor(look === 'tint' && seeThrough() ? '#00000000' : '#ffffff');
+  t.view.setBackgroundColor(look !== 'tint' ? '#ffffff' : seeThrough() ? '#00000000' : shownTones().a);
 }
 function lookOn(wc) {
   const look = lookOf(wc.getURL());

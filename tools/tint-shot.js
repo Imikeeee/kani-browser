@@ -2,13 +2,13 @@
 // its see-through parts kept, and each picture is laid over a stand-in desktop by tools/tint-shot.py.
 //
 //   npx electron tools/tint-shot.js --url=https://x.com/elonmusk --out=<dir> --tones=aefb00,0e140f;5b2bd9,f2eefc
-//     [--see=clear|planet|none] [--theme=dark|follow] [--wait=9000] [--size=1280,860] [--probe=<file.js>]
+//     [--see=clear|planet|none] [--theme=dark|follow] [--wait=9000] [--size=1280,860] [--probe=<file.js>] [--early=1]
 //
 // It loads the page in the first look, then switches through the others the way Kani does (themeSource, then the
 // tint), taking a picture just after each switch and once it has settled. Last, it plays a site that resets its own
 // page colour (X does this after a reload) and pictures that. --theme=follow is how Kani told sites light or dark
 // before 11-25 (from the ground of the look); dark is how it does now while Tint is on.
-const { app, BrowserWindow, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme } = require('electron');
 const fs = require('fs');
 const path = require('path');
 // --lib=<file>: another sitelook.js, to picture an older Tint beside the new one
@@ -35,7 +35,11 @@ const lightHex = (h) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 app.disableHardwareAcceleration();
-app.on('window-all-closed', () => {}); // a page opened again closes its first window; that is not the end
+app.on('window-all-closed', () => {});
+const early = arg('early') === '1';
+// what Kani's main process answers the tab preload
+ipcMain.on('page:early', (e) => (e.returnValue = !e.senderFrame.parent));
+ipcMain.on('page:hasAtrium', (e) => (e.returnValue = false)); // a page opened again closes its first window; that is not the end
 app.whenReady().then(async () => {
   // (A WebContentsView in a hidden window, as Kani has it, paints nothing to picture: hence an off-screen window.)
   let win;
@@ -44,7 +48,7 @@ app.whenReady().then(async () => {
   let navs = 0;
   const open = () => {
     if (win) win.destroy();
-    win = new BrowserWindow({ show: false, width: W, height: H, transparent: true, frame: false, webPreferences: { offscreen: true, partition: 'tintshot', sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+    win = new BrowserWindow({ show: false, width: W, height: H, transparent: true, frame: false, webPreferences: { offscreen: true, partition: 'tintshot', sandbox: true, contextIsolation: true, backgroundThrottling: false, ...(early ? { preload: path.join(__dirname, '..', 'tab-preload.js') } : {}) } });
     wc = win.webContents;
     wc.setAudioMuted(true); // never a sound: Sean may be in a game or a call
     wc.setFrameRate(30);
@@ -53,7 +57,7 @@ app.whenReady().then(async () => {
     wc.on('paint', (e, dirty, img) => (frame = img));
     // as Kani's lookOn: the view under a see-through page paints nothing
     wc.on('dom-ready', () => (win.setBackgroundColor(see === 'none' ? '#ffffff' : '#00000000'), sitelook.apply(wc, 'tint', pal(looks[0]))));
-    wc.on('did-start-navigation', (e) => e.isMainFrame && !e.isSameDocument && navs++);
+    wc.on('did-start-navigation', (e) => e.isMainFrame && !e.isSameDocument && (navs++, win.setBackgroundColor(see === 'none' ? '#ffffff' : '#00000000')));
     wc.loadURL(url).catch((e) => console.log('load:', e.message));
   };
   const shot = async (name) => {
@@ -67,6 +71,8 @@ app.whenReady().then(async () => {
   };
   tell(looks[0]);
   open();
+  // --early=1: Kani's tab preload too, which holds a tinted page back until its tint is on; the load is pictured as it goes
+  if (early) for (const ms of [150, 300, 500, 800, 1200, 1800]) (await sleep(ms - (ms > 150 ? [150, 300, 500, 800, 1200, 1800][[150, 300, 500, 800, 1200, 1800].indexOf(ms) - 1] : 0)), await shot('00-load-' + String(ms).padStart(4, '0')));
   await sleep(wait);
   // A page that reloads itself (YouTube, to take the theme it is told) comes back on an opaque ground in an off-screen
   // window, which Kani's views do not: it is opened again in a new window, its cookies now saying the theme.

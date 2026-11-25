@@ -365,6 +365,8 @@ function tint(pal) {
     }
     render();
     watch();
+    // the page may show now (tab-preload.js held it back until it was tinted); taking the tint off leaves this on
+    if (!document.documentElement.hasAttribute('data-kin')) document.documentElement.setAttribute('data-kin', '');
     return true;
   };
   return K.set(pal);
