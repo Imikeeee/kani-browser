@@ -2640,6 +2640,21 @@ async function retint() {
 function viewGround(t, look) {
   if (!t || t.view.webContents.isDestroyed()) return;
   t.view.setBackgroundColor(look !== 'tint' ? '#ffffff' : seeThrough() ? '#00000000' : shownTones().a);
+  tellDark(t, look === 'tint');
+}
+// A tinted page is always told the system is dark, whatever the look: told by the look's ground, X swapped its own
+// theme with every look switch and rebuilt half its page under the tint. Only the page is told (through its dev
+// tools), so Kani's window can still follow the look. Other pages are told what the window is.
+function tellDark(t, on) {
+  const d = t.view.webContents.debugger;
+  if (!!t.toldDark === on && (!on || d.isAttached())) return;
+  try {
+    if (!d.isAttached()) d.attach('1.3');
+  } catch {
+    return;
+  }
+  t.toldDark = on;
+  d.sendCommand('Emulation.setEmulatedMedia', { features: on ? [{ name: 'prefers-color-scheme', value: 'dark' }] : [] }).catch(() => {});
 }
 function lookOn(wc) {
   const look = lookOf(wc.getURL());
@@ -2756,11 +2771,9 @@ function pageMenu(id, p) {
 function applyLook() {
   const { a } = shownTones();
   const c = sitelook.palette({ a, b: a }, false).a;
-  // While sites can be tinted they are always told dark. Told by the look's ground instead, X swapped its own theme
-  // with every look switch and rebuilt half its page under the tint (a white page with black cards, a black page with
-  // white ones). Tint maps a dark site onto a light look as well as a dark one.
-  const tinting = allLook() === 'tint' || Object.values(settings.looks || {}).includes('tint');
-  nativeTheme.themeSource = tinting || 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 128 ? 'dark' : 'light';
+  // Kani's window is light or dark by the look's ground: Windows' glass in Clear takes it (always dark from 11-25 to
+  // 11-26, a light look's dark words sat on dark glass, unreadable). Tinted pages are told dark on their own (tellDark).
+  nativeTheme.themeSource = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] < 128 ? 'dark' : 'light';
   // Clear: Windows blurs whatever is behind the window and that is the ground; the window paints nothing of its own.
   const clear = settings.material === 'clear' && process.platform === 'win32' && (!SHOT || ONSCREEN);
   each(() => {
@@ -3806,10 +3819,12 @@ function shotRun() {
     // --do=lookpair --pair=N: that look applied and the Look sheet open.
     else if (act === 'lookpair') {
       settings.pair = +arg('pair') || 0;
-      if (arg('glass')) settings.material = ['planet', 'wild'].includes(arg('glass')) ? arg('glass') : 'glass';
+      if (arg('glass')) settings.material = ['planet', 'wild', 'clear'].includes(arg('glass')) ? arg('glass') : 'glass';
+      // --dock=right: Look opens in the side panel instead, scrolled by --scroll
+      if (arg('dock')) setTimeout(() => win.webContents.executeJavaScript(`openDock('look', '${arg('dock')}').then(() => setTimeout(() => { const s = document.querySelector('.dock:not([hidden]) .scroll'); s.scrollTop = ${+arg('scroll') || 400}; s.dispatchEvent(new Event('scroll')); }, 800))`), 5000);
       // --tint=1: websites tinted, to see the page follow the look
       if (arg('tint')) settings.siteLook = 'tint';
-      setTimeout(() => cmd('look'), 4500);
+      if (!arg('dock')) setTimeout(() => cmd('look'), 4500);
       if (arg('scroll')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelector('#sheet .scroll').scrollTop = ${+arg('scroll')}`), 6000);
       // --tone=0..4: that colour of Yours opened for changing
       if (arg('tone')) setTimeout(() => win.webContents.executeJavaScript(`document.querySelectorAll('.tone')[${+arg('tone') || 0}].click()`), 6000);

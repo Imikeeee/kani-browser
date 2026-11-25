@@ -973,7 +973,10 @@ body.clear .tab:not(.on) { background: transparent; }
 /* The pinned colour controls: clear until the looks scroll under them, then a ground dense enough that nothing reads
    through (no blur here, see above). */
 body.clear .look .pin { background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s; }
-body.clear .look .pin.stuck { background: var(--a); border-bottom-color: color-mix(in oklch, var(--b) 14%, transparent); }
+/* the colours stuck at the top of Look are a band of the panel's own glass, edge to edge (they were a solid block of
+   the ground, white on the glass for a light look, its words touching its edges) */
+body.clear .look .pin.stuck { background: color-mix(in oklch, var(--a) 70%, transparent); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); border-bottom-color: color-mix(in oklch, var(--b) 14%, transparent); }
+.dock .look .pin { margin-inline: -18px; padding-inline: 18px; }
 
 /* the gap between tiles: drag to resize, double-click to even out */
 .tgut { position: absolute; z-index: 3; cursor: ew-resize; }
