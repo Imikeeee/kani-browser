@@ -6,8 +6,11 @@ Sean's own desktop browser. Electron 45 shell (Chromium inside), all UI ours. "K
 Run it: `npm start` in this folder.
 Screenshot check (temp profile, 4 public sites, exits by itself):
 `npm exec -- electron . --shot=<out.png> [--do=bar|overview|tile|gutdrag|look|marks|pass|signin] [--wait=ms] [--profile=name] --enable-logging`
-The shot window opens off-screen, never takes focus and stays out of the taskbar. Off-screen, our UI and the
-Pass popup are pictured but web pages are not painted (the pane shows the letter placeholder).
+Add `--hidden=1` (11-25): no window is ever shown; the UI and pages are drawn off screen, `<out>.png` is the UI and
+each page shown is saved beside it, `python tools/split-shot.py <out.png>` lays them together. Use this one: Sean games
+on this PC. Limits: the phone of --do=split comes out desktop-sized, Clear's glass can not be drawn.
+Without it the shot window opens off-screen with showInactive (out of the taskbar), and web pages are not painted
+(the pane shows the letter placeholder).
 `--screen=x,y` puts the shot window on the real screen at that spot and also saves `<out>-screen.png` copied off the screen
 (the only picture that shows the Clear material: Windows draws the blur, not us). `--top=1` keeps it above other windows
 so its pages paint; `--material=clear|glass|planet|wild` sets the material for the run.

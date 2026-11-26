@@ -33,6 +33,8 @@ const SHOT = arg('shot');
 // --screen=x,y with --shot: the shot window sits on the real screen at that spot, on top (still never focused), and the picture is taken off
 // the screen itself, for what only Windows draws (Clear's blur of the desktop behind).
 const ONSCREEN = SHOT && arg('screen') ? String(arg('screen')) : '';
+// --hidden=1 with --shot: no window is ever shown (Sean may be gaming); the UI and pages are drawn off screen instead
+const HIDDEN = !!(SHOT && arg('hidden'));
 // --profile=name keeps two screenshot runs at once from fighting over one temp profile.
 if (SHOT) app.setPath('userData', path.join(os.tmpdir(), 'kani-shot-profile' + (arg('profile') ? '-' + arg('profile').replace(/[^a-z0-9]/gi, '') : '')));
 if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
@@ -1458,7 +1460,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   const view = new WebContentsView({
     // adopt: the page Chromium already made for a tab a site opened; it loads itself.
     ...(adopt ? { webContents: adopt } : {}),
-    webPreferences: { ...(here.private ? { session: here.ses } : {}), preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
+    webPreferences: { ...(here.private ? { session: here.ses } : {}), ...(HIDDEN ? { offscreen: true } : {}), preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   view.setBackgroundColor('#ffffff');
   if (SHOT) view.webContents.setAudioMuted(true); // a test run is never heard
@@ -2250,11 +2252,11 @@ function splitView(id) {
   if (t.app || !t.url) return;
   if (t.phone) phoneView(id, ''); // the left side is the desktop one
   const dev = phoneOf(settings.phone) && phoneOf(settings.phone).os !== 'ipad' ? phoneOf(settings.phone) : PHONES[0];
-  const frame = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }); // its one script is the Sync button
+  const frame = new WebContentsView({ webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false } }); // its one script is the Sync button
   frame.setBackgroundColor('#00000000');
   frame.webContents.loadURL(twinFrame(dev)).catch(() => {});
   const view = new WebContentsView({
-    webPreferences: { ...(t.w.private ? { session: t.w.ses } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+    webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), ...(t.w.private ? { session: t.w.ses } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
   });
   view.setBackgroundColor('#ffffff');
   for (const v of [frame, view]) {
@@ -2915,7 +2917,7 @@ function createWindow(init = {}) {
     ...(SHOT ? { x: ONSCREEN ? +ONSCREEN.split(',')[0] || 40 : -8000, y: ONSCREEN ? +ONSCREEN.split(',')[1] || 40 : -8000, skipTaskbar: true, focusable: false } : {}),
     title: 'Kani',
     icon: path.join(__dirname, 'build', 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
+    webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   // The window says it is Kani itself. Without this it carried no app ID of its own, and a taskbar that matches
   // windows to pins (Paddock) gave it to an app shortcut that also starts Kani.exe (The Grid), so Kani never showed.
@@ -4023,7 +4025,29 @@ function shotRun() {
         // --ui: picture only our own UI layer. Needed while another Kani window with the same title is open.
         // Matched by this window's own source id, never by title: the title matched Sean's open Kani and pictured it.
         const src = process.argv.includes('--ui') ? null : sources.find((s) => s.id === win.getMediaSourceId());
-        fs.writeFileSync(SHOT, (src ? src.thumbnail : await win.webContents.capturePage()).toPNG());
+        // --hidden=1: the window is never shown, its UI and pages draw because each counts as being captured (set
+        // where they are made); each page shown is saved with where it sits (tools/split-shot.py lays them over the UI)
+        const devShot = async (wc) => {
+          const img = await inTime(wc.capturePage(), 8000);
+          if (!img) throw new Error('no picture in 8 s');
+          return img.toPNG();
+        };
+        fs.writeFileSync(SHOT, src ? src.thumbnail.toPNG() : arg('hidden') ? await devShot(win.webContents) : (await win.webContents.capturePage()).toPNG());
+        if (arg('hidden') && act !== 'split') {
+          const parts = [];
+          for (const id of shownIds()) {
+            const t = tabs.get(id);
+            if (!t || !t.view.getVisible() || t.view.webContents.isDestroyed()) continue;
+            const file = SHOT.replace(/\.png$/, `-page${parts.length}.png`);
+            try {
+              fs.writeFileSync(file, await devShot(t.view.webContents));
+              parts.push({ file, ...t.view.getBounds() });
+            } catch (err) {
+              console.log('page picture failed', t.url, String(err));
+            }
+          }
+          fs.writeFileSync(SHOT.replace(/\.png$/, '-split.json'), JSON.stringify(parts));
+        }
         const pop = pass.popupWc();
         if (pop) {
           fs.writeFileSync(SHOT.replace(/\.png$/, '-pass.png'), (await pop.capturePage()).toPNG());
@@ -4042,8 +4066,8 @@ function shotRun() {
             try {
               // the phone and its frame never paint off-screen; DevTools draws them anyway
               const dbg = v.webContents.debugger;
-              if (name !== 'left' && !dbg.isAttached()) dbg.attach('1.3');
-              if (name === 'left') fs.writeFileSync(file, (await v.webContents.capturePage()).toPNG());
+              if (name !== 'left' && !HIDDEN && !dbg.isAttached()) dbg.attach('1.3');
+              if (name === 'left' || HIDDEN) fs.writeFileSync(file, (await v.webContents.capturePage()).toPNG());
               else fs.writeFileSync(file, Buffer.from((await dbg.sendCommand('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
             } catch (err) {
               console.log('split part', name, String(err), v.getVisible && v.getVisible(), JSON.stringify(v.getBounds()));
