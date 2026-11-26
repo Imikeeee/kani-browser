@@ -2963,6 +2963,13 @@ function createWindow(init = {}) {
       if (ONSCREEN && arg('top')) W.setAlwaysOnTop(true, 'screen-saver');
       return;
     }
+    // --quiet: opened by a rebuild while Sean may be in a full-screen game; shown without taking the keyboard, so the
+    // game is not tabbed out. A window that was maximized fills its screen the first time he comes to it.
+    if (process.argv.includes('--quiet')) {
+      W.showInactive();
+      if (init.max) W.once('focus', () => W.maximize());
+      return;
+    }
     if (init.max) W.maximize();
     W.show();
   });
