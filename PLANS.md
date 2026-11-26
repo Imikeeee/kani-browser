@@ -247,6 +247,13 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       payments, crypto, password and records sites are off limits (main.js OFF_LIMITS) until Sean presses Allow on
       the panel line. The Allow bar lists what a form sends. After 40 steps or 10 minutes since Sean last wrote or
       said yes, Claude waits for his Keep going. Asks bring Claude's tab up inside Kani; a minimised Kani blinks.
+- [x] Page chats kept (Sean, 11-26: a page chat was lost when Kani closed): "This page" is the T3 project Kani chats
+      (E:/vibecoding/kani-chats, locked by its .claude/settings.json: no commands, no files, no new chats), so each
+      page chat is a T3 chat in T3, the chat graph and search. The panel reopens the chat it was in after a restart
+      (settings.claudeWhere). The 11 older page chats stay as Claude Code transcripts under each account's
+      projects/C--Users-B4TTL-AppData-Roaming-Kani-claude-panel.
+- [ ] Give Claude a task (Sean, 11-26): Ctrl+Shift+E, "Give Claude a task" in > commands and the tab strip's menu
+      open a box; Claude works in its own tab, Kani shows it, and a small card shows its steps with Stop.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,

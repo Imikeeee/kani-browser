@@ -3407,6 +3407,12 @@ api.on('chat', (ev) => {
 });
 
 const where = { project: '', thread: '', ptitle: '', title: '' };
+// "This page" talks in the Kani chats project (E:/vibecoding/kani-chats, locked to the browser and web search), so a
+// page chat is a T3 chat: in T3, the chat graph and search, and still there after Kani restarts (Sean, 11-26). Without
+// that project it falls back to the panel's own Claude, which forgets when Kani closes.
+const isPageProj = (p) => !!p && /[\\/]kani-chats[\\/]?$/i.test(p.root || '');
+const pageProj = () => t3Projects.find(isPageProj);
+let whereBack = false; // the chat he was in has been brought back after a restart
 let t3Poll = 0;
 let t3Projects = []; // T3's projects, kept so the list shows at once the next time
 const t3Chats = new Map(); // project id -> its chats, kept the same way
@@ -3560,15 +3566,17 @@ function buildClaude(root) {
     const p = t3Projects.find((x) => x.id === where.project);
     if (p) where.ptitle = p.title;
     placeBtn.replaceChildren(
-      ...(where.project ? [monogram(where.ptitle, true), h('span', null, where.ptitle), h('i', null, where.thread ? where.title || 'Chat' : 'New chat')] : [ico('page'), h('span', null, 'This page')]),
+      ...(where.project && !isPageProj(p) ? [monogram(where.ptitle, true), h('span', null, where.ptitle), h('i', null, where.thread ? where.title || 'Chat' : 'New chat')] : [ico('page'), h('span', null, 'This page'), where.project ? h('i', null, where.thread ? where.title || 'Chat' : 'New chat') : '']),
       ico('chev'),
     );
   };
   const drawPlaces = () => {
-    const rows = [h('button', { class: 'prow' + (where.project ? '' : ' on'), onclick: () => (popShut(), choose('', '')) }, ico('page'), h('span', null, 'This page'))];
-    for (const p of t3Projects) {
+    const pp = pageProj();
+    const rows = pp ? [] : [h('button', { class: 'prow' + (where.project ? '' : ' on'), onclick: () => (popShut(), choose('', '')) }, ico('page'), h('span', null, 'This page'))];
+    for (const p of pp ? [pp, ...t3Projects.filter((x) => x !== pp)] : t3Projects) {
       const open = openProj === p.id;
-      rows.push(h('button', { class: 'prow' + (open ? ' open' : ''), onclick: () => showChats(open ? '' : p.id) }, monogram(p.title, true), h('span', null, p.title), p.count ? h('i', null, String(p.count)) : '', ico('chev')));
+      const page = p === pp;
+      rows.push(h('button', { class: 'prow' + (open ? ' open' : ''), title: page ? 'Chats about your pages, kept in T3 under Kani chats' : null, onclick: () => showChats(open ? '' : p.id) }, page ? ico('page') : monogram(p.title, true), h('span', null, page ? 'This page' : p.title), p.count ? h('i', null, String(p.count)) : '', ico('chev')));
       if (!open) continue;
       const list = t3Chats.get(p.id);
       rows.push(h('button', { class: 'crow' + (where.project === p.id && !where.thread ? ' on' : ''), onclick: () => (popShut(), choose(p.id, '')) }, ico('plus'), h('span', null, 'New chat')));
@@ -3593,6 +3601,12 @@ function buildClaude(root) {
   const loadProjects = () =>
     api.invoke('t3', { do: 'projects' }).then((list) => {
       t3Projects = list || [];
+      if (!whereBack) {
+        whereBack = true;
+        const w = S.settings.claudeWhere;
+        if (w && w.project && t3Projects.some((p) => p.id === w.project)) return choose(w.project, w.thread || '');
+        if (!where.project && !talk.length && pageProj()) return choose(pageProj().id, '');
+      }
       drawPlace();
       if (!placeList.hidden) drawPlaces();
     });
@@ -3646,6 +3660,7 @@ function buildClaude(root) {
     talking = false;
     openT3.hidden = true;
     if (!project) talk.push(...quick);
+    api.send('settings:set', { claudeWhere: { project: where.project, thread: where.thread } });
     drawPlace();
     talkDraw();
     if (where.thread) await showT3();
@@ -3710,6 +3725,7 @@ function buildClaude(root) {
       r = await api.invoke('t3', { do: 'start', project: where.project, text, provider: c.acct, model: c.model });
       if (r && r.id) {
         where.thread = r.id;
+        api.send('settings:set', { claudeWhere: { project: where.project, thread: r.id } });
         where.title = ((await loadChats(where.project)).find((t) => t.id === r.id) || {}).title || '';
         drawPlace();
       }
@@ -3785,7 +3801,7 @@ function buildClaude(root) {
     if (!log.isConnected && ui !== 'claude' && !isDocked('claude')) return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
-      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it, rings the thing to press, and can open pages, click and type in tabs of its own while you watch. Pause stops it from anywhere.')]),
+      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project && !isPageProj(t3Projects.find((p) => p.id === where.project)) ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it, rings the thing to press, and can open pages, click and type in tabs of its own while you watch. Pause stops it from anywhere.' + (pageProj() ? ' Every page chat is kept in T3 under Kani chats.' : ''))]),
       ...talk.map((m, i) =>
         m.who === 'work' ? laneWork(m, i === talk.length - 1) : m.who === 'helper' ? laneHelper(m) : m.who === 'event' ? h('p', { class: 'note lane-event' }, m.text) :
         h(
@@ -3805,7 +3821,7 @@ function buildClaude(root) {
     );
     if (end) log.scrollTop = log.scrollHeight;
     fresh.hidden = !talk.length;
-    box.placeholder = !where.project ? 'Ask about this page' : where.thread ? 'Write in this chat (T3 has it too)' : 'Start a chat in ' + (where.ptitle || 'this project');
+    box.placeholder = !where.project || (pageProj() && pageProj().id === where.project && !where.thread) ? 'Ask about this page' : where.thread ? 'Write in this chat (T3 has it too)' : 'Start a chat in ' + (where.ptitle || 'this project');
     // an existing T3 chat keeps its own account and model
     // In a T3 chat the controls stay under the field too, showing what that chat runs on.
     pickBtn.hidden = !now;

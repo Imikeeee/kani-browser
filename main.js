@@ -43,7 +43,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -4810,8 +4810,8 @@ app.on('will-quit', () => chat.stop());
 // --do=chat: made-up T3 projects and chats too
 function shotT3(op) {
   const back = (min) => new Date(Date.now() - min * 60000).toISOString();
-  if (op.do === 'projects') return [{ id: 'p1', title: 'Prettier Web', count: 3 }, { id: 'p2', title: 'Daygo City', count: 12 }, { id: 'p3', title: 'kani-browser', count: 1 }, { id: 'p4', title: 'making money', count: 2 }, { id: 'p5', title: 'paddock', count: 0 }];
-  if (op.do === 'threads') return [{ id: 't3', title: 'Booking form for the izakaya', status: 'running', at: back(1) }, { id: 't1', title: 'Client site for Sakura', status: 'completed', at: back(55) }, { id: 't2', title: 'Pricing page', status: 'completed', at: back(60 * 26) }];
+  if (op.do === 'projects') return [{ id: 'p0', title: 'Kani chats', root: 'E:/vibecoding/kani-chats', count: 4 }, { id: 'p1', title: 'Prettier Web', count: 3 }, { id: 'p2', title: 'Daygo City', count: 12 }, { id: 'p3', title: 'kani-browser', count: 1 }, { id: 'p4', title: 'making money', count: 2 }, { id: 'p5', title: 'paddock', count: 0 }];
+  if (op.do === 'threads') return [{ id: 't3', title: 'Booking form for the izakaya', status: 'running', at: Date.parse(back(1)) }, { id: 't1', title: 'Client site for Sakura', status: 'completed', at: Date.parse(back(55)) }, { id: 't2', title: 'Pricing page', status: 'completed', at: Date.parse(back(60 * 26)) }];
   if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Can we fix this? It happens for the text and the backgrounds. ![image.png](t3-context://v1/image/x)', by: { acct: 'claudeAccount2', model: 'claude-opus-5-5', effort: 'medium' } }, { who: 'claude', notes: [], text: 'I fixed it. The blue boxes were the default selection highlight.\n\n- **Text:** selecting text now gives a soft pink highlight.\n- **Backgrounds:** the planet and the sky can no longer be selected.\n\nReload [index.html](E:/x/index.html) to see it. The changes are in `index.html` and `atrium/app.css`. More at [the docs](https://example.com).' }, { who: 'me', text: 'Is the menu page done?', by: { acct: 'claudeAccount2', model: 'claude-fable-5-2', effort: 'medium' } }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
   return { ok: true };
 }
