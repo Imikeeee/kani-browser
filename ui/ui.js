@@ -3573,7 +3573,7 @@ function buildClaude(root) {
       const list = t3Chats.get(p.id);
       rows.push(h('button', { class: 'crow' + (where.project === p.id && !where.thread ? ' on' : ''), onclick: () => (popShut(), choose(p.id, '')) }, ico('plus'), h('span', null, 'New chat')));
       for (const t of list || [])
-        rows.push(h('button', { class: 'crow' + (where.thread === t.id ? ' on' : ''), onclick: () => (popShut(), choose(p.id, t.id)) }, h('span', null, t.title || 'Untitled'), t.status === 'running' ? h('i', { class: 'busy' }, 'Working') : h('i', null, ago(t.at))));
+        rows.push(h('button', { class: 'crow' + (where.thread === t.id ? ' on' : ''), onclick: () => (popShut(), choose(p.id, t.id)) }, h('span', null, t.title || 'Untitled'), t.status === 'running' ? h('i', { class: 'busy' }, 'Working') : h('i', null, t.at > 0 ? ago(t.at) : '')));
       if (!list) rows.push(h('p', { class: 'note' }, 'Getting its chats from T3…'));
     }
     if (!t3Projects.length) rows.push(h('p', { class: 'note' }, 'No T3 projects found. Add one in T3 and it shows here.'));
@@ -3785,7 +3785,7 @@ function buildClaude(root) {
     if (!log.isConnected && ui !== 'claude' && !isDocked('claude')) return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
-      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it. It can ring the thing to press, open pages, switch tabs and scroll.')]),
+      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it, rings the thing to press, and can open pages, click and type in tabs of its own while you watch. Pause stops it from anywhere.')]),
       ...talk.map((m, i) =>
         m.who === 'work' ? laneWork(m, i === talk.length - 1) : m.who === 'helper' ? laneHelper(m) : m.who === 'event' ? h('p', { class: 'note lane-event' }, m.text) :
         h(
@@ -3964,7 +3964,7 @@ function buildClaude(root) {
         { class: 'head' },
         h('span', null, 'Your browser'),
         h('span', { class: 'state' }, !on ? 'Claude only reads and points' : live ? 'Claude is using it' : hands.length ? 'Last used ' + ago(hands[0].at) : 'Claude can open, click and type'),
-        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop Claude opening, clicking and typing in tabs' : 'Let Claude open, click and type in tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
+        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop Claude opening, clicking and typing in tabs (Pause does this from any app)' : 'Let Claude open, click and type in tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
       ),
       ...hands.map((x) =>
         h(
@@ -3972,7 +3972,9 @@ function buildClaude(root) {
           { class: 'did' + (x.live ? ' now' : '') + (x.error ? ' bad' : ''), title: x.error || x.url || '', onclick: () => x.id && api.send('tab:activate', x.id) },
           h('span', { class: 'verb' }, x.verb),
           h('span', { class: 'what' }, place(x) || ''),
-          h('span', { class: 'how' }, x.live ? 'now' : x.error ? 'could not' : x.how || ago(x.at)),
+          h('span', { class: 'how' }, x.live ? 'now' : x.error ? (x.off ? 'off limits' : 'could not') : x.how || ago(x.at)),
+          // a money or password site Claude was kept from: Sean can let it in, for good (Look > nothing else changes)
+          x.off && !(S.settings.claudeAllow || []).includes(x.off) ? h('span', { class: 'opt', role: 'button', title: 'Let Claude see and use ' + x.off + ' from now on', onclick: (e) => (e.stopPropagation(), api.send('settings:set', { claudeAllow: [...(S.settings.claudeAllow || []), x.off] }), handsDraw()) }, 'Allow') : null,
         ),
       ),
     );

@@ -131,7 +131,22 @@ function locate(n) {
     risky,
     enterSends: field && !!form && !searchy(form) && tag !== 'TEXTAREA',
     covered: mine(hit) ? '' : tidy(hit.getAttribute('aria-label') || hit.innerText || hit.tagName).slice(0, 60),
+    // what the form would send, so Sean says yes to the words and not only to a button (never a password)
+    sends: form && !searchy(form) ? sent(form) : [],
   };
+  function sent(f) {
+    const out = [];
+    for (const x of f.querySelectorAll('input:not([type=hidden]):not([type=password]):not([type=submit]):not([type=button]),textarea,select,[contenteditable=true],[role=textbox]')) {
+      const k = (x.getAttribute('type') || '').toLowerCase();
+      if ((k === 'checkbox' || k === 'radio') && !x.checked) continue;
+      const v = k === 'checkbox' || k === 'radio' ? 'yes' : k === 'file' ? (x.files && x.files[0] ? x.files[0].name : '') : x.tagName === 'SELECT' ? (x.selectedOptions[0] ? x.selectedOptions[0].text : '') : x.isContentEditable ? x.innerText : x.value;
+      if (!tidy(v) || (x.tagName === 'SELECT' && x.selectedIndex === 0 && /choose|select|^-+$/i.test(v))) continue;
+      const name = tidy(x.getAttribute('aria-label') || (x.labels && x.labels[0] && x.labels[0].innerText) || x.placeholder || x.name || '').slice(0, 40);
+      out.push([name || 'Field', tidy(v).slice(0, 120)]);
+      if (out.length >= 10) break;
+    }
+    return out;
+  }
 }
 
 // The cursor Sean watches: an arrow in the look's colour with "Claude" beside it, gliding to where Claude will
@@ -150,29 +165,42 @@ function cursor(x, y, from, press, look) {
 .tag{position:absolute;left:18px;top:20px;background:${col};color:${ink};font:600 11px/1 system-ui,sans-serif;padding:4px 7px;border-radius:5px;white-space:nowrap}
 .p{position:fixed;width:28px;height:28px;margin:-14px 0 0 -14px;border:2px solid ${col};border-radius:50%;animation:p .5s ease-out forwards}
 @keyframes p{from{transform:scale(.4);opacity:1}to{transform:scale(1.6);opacity:0}}
-</style><div class="c"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 1.5 2 19.5 7 15 10.5 22.5 14 21 10.6 13.6 17.5 13.2Z" fill="${col}" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag">Claude</span></div>`;
+.s{position:fixed;right:16px;bottom:16px;pointer-events:auto;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-radius:9px;background:${col};color:${ink};font:600 12px/1 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3);transition:opacity .4s}
+.s button{all:unset;cursor:pointer;padding:6px 10px;border-radius:6px;background:${ink};color:${col};font:650 12px/1 system-ui,sans-serif}
+.s.fade{opacity:0;pointer-events:none}
+</style><div class="c"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 1.5 2 19.5 7 15 10.5 22.5 14 21 10.6 13.6 17.5 13.2Z" fill="${col}" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag">Claude</span></div>
+<div class="s"><span>Claude is working here</span><button title="Stops Claude everywhere in Kani. So does Pause, from any app.">Stop</button></div>`;
     const el = root.querySelector('.c');
     el.style.transition = 'none';
     el.style.transform = `translate(${from ? from.x : innerWidth / 2}px, ${from ? from.y : innerHeight / 2}px)`;
+    // Stop: Claude's hands off everywhere (main reads 'halt' on its next step); Esc: Claude stops and asks
+    const pill = root.querySelector('.s');
+    pill.querySelector('button').addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      window.__kaniStop = 'halt';
+      host.remove();
+      window.__kaniCur = null;
+    });
     const key = (e) => {
       if (e.key !== 'Escape' || !e.isTrusted) return;
-      window.__kaniStop = true;
+      window.__kaniStop = window.__kaniStop || 'esc';
       el.querySelector('.tag').textContent = 'Stopped';
     };
     addEventListener('keydown', key, true);
     document.documentElement.append(host);
     el.getBoundingClientRect();
     el.style.transition = '';
-    c = window.__kaniCur = { host, root, el, x: from ? from.x : innerWidth / 2, y: from ? from.y : innerHeight / 2, fade: 0 };
+    c = window.__kaniCur = { host, root, el, pill, x: from ? from.x : innerWidth / 2, y: from ? from.y : innerHeight / 2, fade: 0 };
   }
   c.el.classList.remove('fade');
+  c.pill.classList.remove('fade');
   c.el.querySelector('.tag').textContent = 'Claude';
   const far = Math.hypot(x - c.x, y - c.y);
   c.el.style.transform = `translate(${x}px, ${y}px)`;
   c.x = x;
   c.y = y;
   clearTimeout(c.fade);
-  c.fade = setTimeout(() => c.el.classList.add('fade'), 8000);
+  c.fade = setTimeout(() => (c.el.classList.add('fade'), c.pill.classList.add('fade')), 8000);
   return new Promise((ok) =>
     setTimeout(() => {
       if (press) {
@@ -190,8 +218,9 @@ function cursor(x, y, from, press, look) {
 
 // Sean's yes or no, in a bar at the top of the page: "Claude wants to press Submit application" Allow / Stop.
 // Only his own clicks count (a page's script cannot press Allow). Gives 'yes', 'no', or 'none' after 3 minutes.
-// With only an OK button it is a notice and goes away on its own after a minute.
-function bar(text, buttons, look) {
+// With only an OK button it is a notice and goes away on its own after a minute. lines: what a form would send,
+// shown under the question as "Full name: Sean K".
+function bar(text, buttons, look, lines) {
   const old = window.__kaniBar;
   if (old) old('none');
   const host = document.createElement('kani-ask');
@@ -207,10 +236,20 @@ function bar(text, buttons, look) {
 button{all:unset;cursor:pointer;padding:6px 12px;border-radius:7px;font:600 12.5px/1 system-ui,sans-serif;border:1.5px solid ${col};color:${ink}}
 button.y{background:${col};color:${ground}}
 @keyframes in{from{transform:translateY(-14px);opacity:0}}
+.l{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,${ink} 18%,transparent);font-size:12.5px}
+.l span:nth-child(odd){opacity:.65}
+.l span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style><div class="b"><span class="t"></span></div>`;
   const b = root.querySelector('.b');
   const t = root.querySelector('.t');
   t.append('Claude ', ...String(text).split('**').map((s, i) => (i % 2 ? Object.assign(document.createElement('b'), { textContent: s }) : s)));
+  if (Array.isArray(lines) && lines.length) {
+    b.style.alignItems = 'flex-start';
+    const l = document.createElement('div');
+    l.className = 'l';
+    for (const [k, v] of lines) l.append(Object.assign(document.createElement('span'), { textContent: k }), Object.assign(document.createElement('span'), { textContent: v }));
+    t.append(l);
+  }
   return new Promise((ok) => {
     const end = (v) => {
       clearTimeout(cap);
@@ -226,7 +265,7 @@ button.y{background:${col};color:${ground}}
       btn.addEventListener('click', (e) => e.isTrusted && end(k));
       b.append(btn);
     }
-    const key = (e) => e.isTrusted && e.key === 'Escape' && ((window.__kaniStop = true), end('no'));
+    const key = (e) => e.isTrusted && e.key === 'Escape' && end('no');
     addEventListener('keydown', key, true);
     const cap = setTimeout(() => end('none'), buttons.length > 1 ? 180000 : 60000);
     window.__kaniBar = end;
@@ -300,7 +339,7 @@ function status() {
     const r = e.getBoundingClientRect();
     return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(e).visibility !== 'hidden';
   });
-  const stop = !!window.__kaniStop;
+  const stop = window.__kaniStop || ''; // 'halt' (the Stop button) or 'esc'
   window.__kaniStop = false;
   return { signIn: pw, stop };
 }

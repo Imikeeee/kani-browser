@@ -87,7 +87,7 @@ async function threads(project) {
   return list
     .filter((t) => !t.parentThreadId)
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-    .map((t) => ({ id: t.threadId, title: t.title, status: t.status, model: t.model, at: t.updatedAt }));
+    .map((t) => ({ id: t.threadId, title: t.title, status: t.status, model: t.model, at: Date.parse(t.updatedAt) || 0 })); // T3 gives the time as text (it showed NaN h ago)
 }
 
 async function show(thread) {

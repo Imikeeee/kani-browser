@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage } = require('electron');
+const { app, BrowserWindow, WebContentsView, globalShortcut, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -43,7 +43,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -3501,7 +3501,7 @@ function setupIpc() {
     if (op.do === 'projects') return t3.projects();
     if (op.do === 'threads') return t3.threads(s(op.project));
     if (op.do === 'show') return t3.show(s(op.thread));
-    if (op.do === 'send') return t3.send(s(op.thread), s(op.text, 20000));
+    if (op.do === 'send') return claude.checked(), t3.send(s(op.thread), s(op.text, 20000));
     if (op.do === 'start') return t3.start(s(op.project), s(op.text, 20000), s(op.provider), s(op.model));
     return null;
   });
@@ -3553,6 +3553,7 @@ function setupIpc() {
     const text = typeof m === 'string' ? m : m && typeof m.text === 'string' ? m.text : '';
     if (!text.trim()) return;
     chatWin = here;
+    claude.checked(); // Sean wrote to Claude: the check-in count starts again
     if (SHOT) return shotChat(text);
     const pics = [];
     const kinds = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
@@ -3906,7 +3907,13 @@ function shotRun() {
           say('tick', await C({ do: 'click', tab: id, n: num(/remote/i) }));
           say('password', await C({ do: 'type', tab: id, n: num(/password/i), text: 'x' }));
           say('search', await C({ do: 'type', tab: id, n: num(/search jobs/i), text: 'designer', enter: true }));
+          say('paypal (off limits)', await C({ do: 'open', url: 'paypal.com', newTab: true }));
           await pic('hands-cursor');
+          // the page's Stop button (as if Sean pressed it): Claude's hands come off, then go back on for the rest
+          await tabs.get(id).view.webContents.executeJavaScriptInIsolatedWorld(1999, [{ code: "window.__kaniStop = 'halt'" }]);
+          say('after Stop', await C({ do: 'click', tab: id, n: num(/more about/i) }));
+          console.log('HANDS hands on after Stop:', settings.claudeHands, '| next ask:', (await C({ do: 'back', tab: id })).error);
+          settings.claudeHands = true;
           C({ do: 'click', tab: id, n: num(/submit application/i) }).then((x) => say('submit', x));
           await new Promise((ok) => setTimeout(ok, 1500));
           await pic('hands-bar');
@@ -4669,8 +4676,31 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', () => app.quit());
 
 // Claude's door (claude.js): which tabs it may see, and the line on a tab while it looks.
+// Sites where money, passwords or his government records live: Claude may not see, open or touch them until Sean
+// allows one himself (the Allow button the Claude panel shows when Claude is turned away; settings.claudeAllow).
+const OFF_LIMITS = [
+  'chase.com', 'bankofamerica.com', 'wellsfargo.com', 'citi.com', 'citibank.com', 'capitalone.com', 'usbank.com', 'pnc.com', 'td.com', 'tdbank.com',
+  'ally.com', 'discover.com', 'americanexpress.com', 'navyfederal.org', 'usaa.com', 'sofi.com', 'chime.com', 'marcus.com', 'synchrony.com',
+  'schwab.com', 'fidelity.com', 'vanguard.com', 'etrade.com', 'robinhood.com', 'webull.com', 'interactivebrokers.com', 'merrilledge.com', 'public.com',
+  'paypal.com', 'venmo.com', 'cash.app', 'zellepay.com', 'wise.com', 'revolut.com', 'stripe.com', 'square.com', 'affirm.com', 'klarna.com',
+  'coinbase.com', 'binance.com', 'binance.us', 'kraken.com', 'gemini.com', 'crypto.com', 'metamask.io', 'blockchain.com', 'ledger.com', 'phantom.app',
+  'irs.gov', 'ssa.gov', 'login.gov', 'id.me', 'turbotax.intuit.com', 'creditkarma.com', 'experian.com', 'equifax.com', 'transunion.com',
+  'pass.proton.me', 'account.proton.me', '1password.com', 'bitwarden.com', 'lastpass.com', 'myaccount.google.com', 'passwords.google.com', 'account.live.com',
+];
+function offLimits(url) {
+  let host = '';
+  try {
+    host = new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+  if (!host || (settings.claudeAllow || []).some((h) => host === h || host.endsWith('.' + h))) return '';
+  const hit = OFF_LIMITS.find((h) => host === h || host.endsWith('.' + h)) || (/(^|[.-])(bank|banking|creditunion)([.-]|$)/.test(host) ? host : '');
+  return hit || '';
+}
+
 function claudeHooks() {
-  const allowed = (t) => t && !t.app && !t.w.private && /^https?:|^file:/.test(t.url) && !t.view.webContents.isDestroyed();
+  const allowed = (t) => t && !t.app && !t.w.private && /^https?:|^file:/.test(t.url) && !t.view.webContents.isDestroyed() && !offLimits(t.url);
   const activeOf = (w) => (w === here ? activeId : w.activeId);
   const focused = () => [...wins].find((w) => !w.win.isDestroyed() && w.win.isFocused()) || here;
   return {
@@ -4682,6 +4712,26 @@ function claudeHooks() {
       const t = tabs.get(n);
       return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized(), front: t.w.win.isFocused(), claude: !!t.claude } : null;
     },
+    // the off-limits site a tab is on (or an address leads to), for telling Claude and offering Sean an Allow
+    offTab: (id) => {
+      const w = focused();
+      const t = tabs.get(id ? Number(id) : w && activeOf(w));
+      return t ? offLimits(t.url) : '';
+    },
+    offUrl: (text) => offLimits(resolveInput(String(text || '')) || ''),
+    // Sean has to answer: his window shows Claude's tab (inside Kani only; a minimised Kani stays down and
+    // blinks in the taskbar, so a game in front is never covered)
+    bringUp: (id) => {
+      const t = tabs.get(Number(id));
+      if (!allowed(t)) return false;
+      enter(t.w);
+      activate_(Number(id));
+      if (!t.w.win.isFocused()) t.w.win.flashFrame(true);
+      return t.view.getVisible();
+    },
+    // Pause (or the Stop on a page Claude works in): hands off at once, every ask on a page answered no, the cursor
+    // gone, and the panel's Claude stopped. Back on with the panel's On switch.
+    halt: () => claudeHalt(),
     // one of Sean's tabs he let Claude click and type in joins Claude's tabs
     adopt: (id) => {
       const t = tabs.get(Number(id));
@@ -4727,9 +4777,25 @@ function claudeHooks() {
     },
   };
 }
+// The kill switch (Sean, 11-26): Pause (or Scroll Lock) anywhere in Windows, even in another app, stops Claude in
+// Kani at once. Both keys are Kani's only while it runs; nothing else of his uses them.
+function claudeHalt() {
+  settings.claudeHands = false;
+  push();
+  for (const t of tabs.values())
+    if (!t.app && !t.view.webContents.isDestroyed())
+      t.view.webContents.executeJavaScriptInIsolatedWorld(1999, [{ code: "window.__kaniBar && window.__kaniBar('no'); window.__kaniCur && window.__kaniCur.host.remove(); window.__kaniCur = null" }]).catch(() => {});
+  try {
+    chat.stop();
+  } catch {}
+  each((w) => w.win.webContents.send('chat', { t: 'hands', n: -Date.now(), verb: 'Stopped', live: false, title: 'Claude, by Pause', how: 'off until you turn it on' }));
+}
 if (!SHOT) {
-  app.whenReady().then(() => claude.open(file('claude-door.json'), claudeHooks()));
-  app.on('will-quit', () => claude.close(file('claude-door.json')));
+  app.whenReady().then(() => {
+    claude.open(file('claude-door.json'), claudeHooks());
+    for (const k of ['Pause', 'Scrolllock']) globalShortcut.register(k, claudeHalt);
+  });
+  app.on('will-quit', () => (globalShortcut.unregisterAll(), claude.close(file('claude-door.json'))));
 }
 let chatWin = null;
 const chatTell = (ev) => chatWin && !chatWin.win.isDestroyed() && chatWin.win.webContents.send('chat', ev);

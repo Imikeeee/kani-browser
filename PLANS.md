@@ -241,6 +241,12 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       on the page (Allow / Stop, only his own clicks count) before send/post/buy/delete words or a form's submit, Enter
       that sends a form, and the first use of one of his tabs. Never a password or file field; a sign-in page puts up
       "sign in here yourself". Esc on the page stops it. Check: `--do=hands --hidden=1`.
+- [x] Safety (Sean, 11-26, said yes to all five): Pause or Scroll Lock from any app, or Stop on the page Claude
+      works in, takes its hands off at once (asks answered no, cursor gone, panel Claude stopped; On in the panel
+      puts them back). Page text reaches Claude fenced as the website's words, never orders. Banks, brokerages,
+      payments, crypto, password and records sites are off limits (main.js OFF_LIMITS) until Sean presses Allow on
+      the panel line. The Allow bar lists what a form sends. After 40 steps or 10 minutes since Sean last wrote or
+      said yes, Claude waits for his Keep going. Asks bring Claude's tab up inside Kani; a minimised Kani blinks.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,

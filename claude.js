@@ -64,9 +64,11 @@ const inPage = (wc, fn, ...args) =>
 // After an action: where the tab is now and what it says. hands: also what can be pressed on screen now, and
 // whether the page wants Sean to sign in (then a bar on the page tells him Claude is waiting for him).
 async function after(id, extra, mode, hands) {
-  const t = hooks.tab(id);
-  if (!t) return { error: 'The tab went somewhere Claude may not see.' };
+  let t = hooks.tab(id);
+  if (!t) return gone(id);
   await settle(t.wc);
+  t = hooks.tab(id); // it may have landed somewhere off limits while it loaded
+  if (!t) return gone(id);
   const r = await pageText(t.wc, mode || 'main');
   const s = String(r.text || '');
   const max = hands ? 3000 : ACT_TEXT;
@@ -83,6 +85,24 @@ async function after(id, extra, mode, hands) {
   return out;
 }
 
+// A tab Claude may not see: on a site Sean keeps off limits (money, passwords, his records), or private or Mail.
+function gone(id) {
+  const off = hooks.offTab(id);
+  return off ? { error: `Tab ${id || ''} is on ${off}, which Sean keeps off limits to Claude. Ask him to do this part himself (he can allow the site in the Claude panel).`, off } : { error: 'No such tab, or it is one Claude may not see (private, Mail).' };
+}
+
+// The check-in (Sean, 11-26): after 40 steps or 10 minutes of work since he last wrote to Claude or said yes on a
+// page, Claude's next step waits for his Keep going. Five quiet minutes start a new count.
+const CHECK_STEPS = 40;
+const CHECK_MS = 10 * 60000;
+let work = { n: 0, since: 0, last: 0 };
+function checked() {
+  work = { n: 0, since: 0, last: 0 };
+}
+
+// What Claude typed into each tab, for the Allow bar when a page sends without a form of its own.
+const typed = new Map();
+
 // Where the cursor last was in each tab, so on a new page it starts from there, not the middle.
 const cursors = new Map();
 
@@ -92,6 +112,34 @@ const HANDS = ['open', 'switch', 'scroll', 'click', 'type', 'back'];
 async function answer(ask) {
   if (!VERB[ask.do]) return answer_(ask);
   if (HANDS.includes(ask.do) && !hooks.handsOn()) return { error: 'Sean has turned off Claude using his browser (Claude panel, Your browser). Ask him, or read and point instead.' };
+  if (ask.do === 'open') {
+    const off = hooks.offUrl(ask.url);
+    if (off) {
+      hooks.did({ n: ++asks, verb: 'Kept away from', live: false, title: off, off, error: 'off limits' });
+      return { error: `${off} is off limits to Claude (money, passwords or records). Ask Sean to do this part himself; he can allow the site in the Claude panel.`, off };
+    }
+  }
+  if (!hooks.tab(ask.do === 'open' ? null : ask.tab) && ask.do !== 'open' && ask.do !== 'tabs') {
+    const r = gone(ask.tab);
+    if (r.off) hooks.did({ n: ++asks, verb: 'Kept away from', live: false, title: r.off, off: r.off, error: 'off limits' });
+    return r;
+  }
+  if (HANDS.includes(ask.do)) {
+    const now = Date.now();
+    if (now - work.last > 5 * 60000) work = { n: 0, since: now, last: now };
+    work.n++;
+    work.last = now;
+    if (work.n > CHECK_STEPS || now - work.since > CHECK_MS) {
+      const t = hooks.tab(ask.do === 'open' ? null : ask.tab);
+      const r = t ? await ask_(t, `has done ${work.n - 1} things in ${Math.max(1, Math.round((now - work.since) / 60000))} min since you last checked. **Keep going?**`, null, ['Keep going', 'Stop']) : 'none';
+      if (r !== 'yes') {
+        if (r === 'no') hooks.halt();
+        return { error: r === 'no' ? 'Sean stopped you at the check-in. Stop and tell him where you got to.' : 'Check-in: Sean has not said to keep going. Stop and tell him where you got to; carry on when he says.' };
+      }
+      checked();
+      work = { n: 1, since: Date.now(), last: Date.now() };
+    }
+  }
   const t0 = hooks.tab(ask.do === 'open' ? null : ask.tab);
   const n = ++asks;
   hooks.did({ n, verb: VERB[ask.do], live: true, id: t0 && t0.id, title: ask.do === 'open' ? String(ask.url || '') : t0 ? t0.title : '' });
@@ -111,12 +159,12 @@ async function answer_(ask) {
     return after(id, {}, 'main', !!ask.newTab);
   }
   if (ask.do === 'switch') {
-    if (!hooks.switchTo(ask.tab)) return { error: 'No such tab, or it is one Claude may not see (private, Mail).' };
+    if (!hooks.switchTo(ask.tab)) return gone(ask.tab);
     hooks.seen(Number(ask.tab));
     return after(Number(ask.tab));
   }
   const t = hooks.tab(ask.tab);
-  if (!t) return { error: 'No such tab, or it is one Claude may not see (private, Mail).' };
+  if (!t) return gone(ask.tab);
   const wc = t.wc;
   hooks.seen(t.id);
   if (ask.do === 'look') {
@@ -185,11 +233,22 @@ async function answer_(ask) {
 // is on screen, the press and the typing are real input to that tab (menus that only listen to real input work)
 // after the cursor has glided there; when it is not, they happen inside the page.
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// Asks Sean in a bar on the tab, brought to the front inside Kani (a minimised Kani blinks in the taskbar instead
+// of covering what he is doing). Gives 'yes', 'no' or 'none' (no answer in 3 minutes, or the page went away).
+async function ask_(t, text, lines, words) {
+  hooks.bringUp(t.id);
+  const [y, n] = words || ['Allow', 'Stop'];
+  const r = await inPage(t.wc, 'bar', text, [['yes', y], ['no', n]], hooks.look(), lines || null);
+  return r === 'yes' || r === 'no' ? (r === 'yes' && checked(), r) : 'none';
+}
+
 async function hand(t, ask) {
   const wc = t.wc;
   const n = Math.round(Number(ask.n));
   if (!(n > 0)) return { error: 'Say which thing by its number (n) from controls.' };
   const st = (await inPage(wc, 'status')) || {};
+  if (st.stop === 'halt') return hooks.halt(), { error: 'Sean pressed Stop: Claude may not use his browser until he turns it on again. Stop and tell him where you got to.' };
   if (st.stop) return { error: 'Sean pressed Esc on the page to stop you. Stop and ask him what he wants.' };
   const L = await inPage(wc, 'locate', n);
   if (!L || L.error) return { error: L && L.error !== 'gone' ? L.error : `Number ${n} is not on the page any more (it changed). Call controls again for fresh numbers.` };
@@ -198,16 +257,10 @@ async function hand(t, ask) {
   if (L.file) return { error: 'That is a file field (an upload). Claude cannot pick files yet: ask Sean to choose the file himself.' };
   if (typing && !L.field && !L.choice) return { error: `Number ${n} ("${L.label}") is not a field to type in. Click it instead.` };
   if (L.covered && !L.choice) return { error: `Something covers number ${n} ("${L.label}"): "${L.covered}". Close or answer that first (look shows it).` };
-  const say = async (text) => {
-    if (!t.visible) return 'hidden';
-    hooks.switchTo(t.id);
-    const r = await inPage(wc, 'bar', text, [['yes', 'Allow'], ['no', 'Stop']], hooks.look());
-    return typeof r === 'string' ? r : 'none'; // the page went away while asking: no answer, not a no
-  };
-  const no = (r, what) =>
-    r === 'hidden'
-      ? { error: `That needs Sean's yes (${what}), and tab ${t.id} is not on screen where he can say it. Switch to it, or ask him in your reply.` }
-      : { error: r === 'none' ? `Sean did not answer whether you may ${what}. Ask him in your reply.` : `Sean said no to: ${what}. Stop and ask him what he wants instead.` };
+  const say = (text, lines) => ask_(t, text, lines);
+  const no = (r, what) => ({ error: r === 'none' ? `Sean did not answer whether you may ${what}. Ask him in your reply.` : `Sean said no to: ${what}. Stop and ask him what he wants instead.` });
+  // what would be sent: the form's fields, or (a page without a form) what Claude typed in this tab
+  const sends = L.sends && L.sends.length ? L.sends : typed.get(t.id) || [];
   // one of Sean's own tabs: he says yes once, and it joins Claude's tabs
   if (!t.claude) {
     const r = await say("wants to **click and type in this tab**. It joins Claude's tabs.");
@@ -216,14 +269,19 @@ async function hand(t, ask) {
   }
   const what = typing ? `type into "${L.label}"` : `press "${L.label}"`;
   if (!typing && L.risky) {
-    const r = await say(`wants to press **${L.label || 'this'}**.`);
+    const r = await say(`wants to press **${L.label || 'this'}**${sends.length ? ', sending:' : '.'}`, sends);
     if (r !== 'yes') return no(r, what);
   }
   if (typing && ask.enter && L.enterSends) {
-    const r = await say(`wants to type in **${L.label || 'this field'}** and press **Enter**, which sends the form.`);
+    const text = String(ask.text == null ? '' : ask.text);
+    const r = await say(`wants to type in **${L.label || 'this field'}** and press **Enter**, which sends the form:`, [...sends.filter(([k]) => k !== L.label), [L.label || 'Field', text.slice(0, 120)]]);
     if (r !== 'yes') return no(r, what + ' and press Enter');
   }
-  const real = t.visible;
+  if (!typing && L.risky) typed.delete(t.id);
+  const now = hooks.tab(t.id); // an ask may have brought it to the front
+  if (!now) return gone(t.id);
+  const real = now.visible;
+  t = now;
   const z = wc.getZoomFactor() || 1;
   const glide = async () => {
     await inPage(wc, 'cursor', L.x, L.y, cursors.get(t.id), true, hooks.look());
@@ -243,10 +301,12 @@ async function hand(t, ask) {
     return after(t.id, { did: L.label ? `"${L.label.slice(0, 40)}"` : '' }, 'screen', true);
   }
   const text = String(ask.text == null ? '' : ask.text).slice(0, 20000);
+  const note = (v) => typed.set(t.id, [...(typed.get(t.id) || []).filter(([k]) => k !== (L.label || 'Field')), [L.label || 'Field', v.slice(0, 120)]].slice(-10));
   if (L.choice) {
     if (real) await glide();
     const r = await inPage(wc, 'poke', n, 'choose', text);
     if (!r || r.error) return { error: `"${text}" is not one of the choices in "${L.label}". controls lists them.` };
+    note(r.chose);
     return after(t.id, { did: `"${r.chose.slice(0, 40)}"` }, 'screen', true);
   }
   if (real) {
@@ -270,6 +330,7 @@ async function hand(t, ask) {
     if (ask.enter) await inPage(wc, 'poke', n, 'enter');
   }
   await wait(ask.enter ? 400 : 150);
+  note(text);
   return after(t.id, { did: `"${text.slice(0, 30)}${text.length > 30 ? '…' : ''}"` }, 'screen', true);
 }
 
@@ -392,4 +453,4 @@ function test(h, ask) {
   return answer(ask);
 }
 
-module.exports = { open, close, test };
+module.exports = { open, close, test, checked };
