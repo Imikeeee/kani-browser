@@ -14,13 +14,13 @@
     "@ghostery/adblocker-electron": "^2.20.3",
     "electron-chrome-extensions": "^4.10.0",
     "imapflow": "^1.7.8",
-    "mailparser": "^3.14.3",
+    "mailparser": "^3.15.0",
     "motion": "14.12.0",
-    "nodemailer": "^6.10.1"
+    "nodemailer": "^10.6.1"
   },
   "devDependencies": {
     "@electron/fuses": "^1.8.0",
     "@electron/packager": "^18.3.6",
-    "electron": "45.3.0"
+    "electron": "45.5.0"
   }
 }

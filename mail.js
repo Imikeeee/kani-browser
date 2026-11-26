@@ -694,7 +694,8 @@ async function send(op) {
       if (p) carried = filesOf(p).filter((_, i) => !keep || keep.includes(i)).map((x) => ({ filename: text(x.filename, 200) || 'file', content: x.content, contentType: text(x.contentType, 100) }));
     }
     const nodemailer = require('nodemailer');
-    const t = nodemailer.createTransport({ host: a.smtp, port: a.port, secure: a.port === 465, auth: { user: a.email, pass: secret(a) } });
+    // attachments are always bytes handed over here: the sender may never read a file path or fetch a link itself
+    const t = nodemailer.createTransport({ host: a.smtp, port: a.port, secure: a.port === 465, auth: { user: a.email, pass: secret(a) }, disableFileAccess: true, disableUrlAccess: true });
     await within(
       t.sendMail({
         // an address of your own domain that this account is allowed to send as (set up once at the provider)

@@ -1032,7 +1032,7 @@ function askBox(o) {
     const onSize = (e, _w, h) => {
       if (e.sender !== w.webContents || w.isDestroyed()) return;
       w.setContentSize(W, Math.max(80, Math.min(640, Math.ceil(+h || 0))));
-      if (SHOT) w.showInactive();
+      if (SHOT) !arg('hidden') && w.showInactive();
       else w.show();
     };
     const onDone = (e, v) => e.sender === w.webContents && fin(v);
@@ -1161,7 +1161,12 @@ ipcMain.on('page:prompt', (e, msg, value) => {
   const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
   if (!t) return void (e.returnValue = null);
   enter(t.w);
-  askBox({ who: hostOf(e.sender.getURL()) || 'This page', msg: String(msg).slice(0, 2000), fields: [{ value: String(value).slice(0, 2000) }] })
+  // named by the frame that asks: an ad or other embedded site asking under the page's name could pass for the page
+  // (a "bank.com says: enter your password" box raised by someone else's frame)
+  const top = hostOf(e.sender.getURL());
+  const from = (e.senderFrame && hostOf(e.senderFrame.url)) || top;
+  const who = from === top ? top || 'This page' : `${from || 'A frame'}, inside ${top || 'this page'}`;
+  askBox({ who, msg: String(msg).slice(0, 2000), fields: [{ value: String(value).slice(0, 2000) }] })
     .then((v) => (e.returnValue = v === null ? null : String(v)));
 });
 // Ctrl and the mouse wheel over a page: that page gets bigger or smaller, a small step per click of the wheel.
@@ -1456,6 +1461,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     webPreferences: { ...(here.private ? { session: here.ses } : {}), preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
   view.setBackgroundColor('#ffffff');
+  if (SHOT) view.webContents.setAudioMuted(true); // a test run is never heard
   const app = isApp(url);
   const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, usedAt: Date.now(), snap: '', app, painted: false, w: here };
   tabs.set(id, t);
@@ -2947,7 +2953,8 @@ function createWindow(init = {}) {
   });
   W.once('ready-to-show', () => {
     if (SHOT) {
-      W.showInactive();
+      // --hidden=1: never shown at all (Sean may be gaming); logs only, pages and the UI still load
+      if (!arg('hidden')) W.showInactive();
       // --top=1: on top from the start. Chromium does not paint pages in a window that is fully behind others
       if (ONSCREEN && arg('top')) W.setAlwaysOnTop(true, 'screen-saver');
       return;

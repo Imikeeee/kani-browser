@@ -4,6 +4,7 @@
 //   node tools/build-app.js             build + shortcut
 //   node tools/build-app.js --no-link   build only
 //   node tools/build-app.js --unlink    remove the Start Menu shortcut (the only thing this touches in Windows)
+//   node tools/build-app.js --out=<dir> build into another folder, no shortcut (Kani can stay open meanwhile)
 //
 // It does not change the default browser, file associations, the registry or any Windows setting.
 const path = require('path');
@@ -14,7 +15,8 @@ const root = path.join(__dirname, '..');
 const pkg = require(path.join(root, 'package.json'));
 const NAME = pkg.productName || 'Kani';
 const APP_ID = 'com.seankani.browser'; // must match app.setAppUserModelId in main.js
-const out = path.join(root, 'dist');
+const outArg = (process.argv.find((x) => x.startsWith('--out=')) || '').slice(6);
+const out = outArg ? path.resolve(outArg) : path.join(root, 'dist');
 const exe = path.join(out, `${NAME}-win32-x64`, `${NAME}.exe`);
 
 // Runs tools/shortcut.js inside Electron, because only Electron can stamp the app ID on a shortcut.
@@ -30,8 +32,9 @@ async function main() {
   const { packager } = require('@electron/packager');
   const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 
-  // Only the app itself goes in: no notes, tools, build output or git data. Dev dependencies are pruned.
-  const keepOut = [/^\/dist($|\/)/, /^\/tools($|\/)/, /^\/docs($|\/)/, /^\/\.git($|\/)/, /^\/\.gitignore$/, /^\/[^/]+\.md$/, /^\/build\/icon\.ico$/];
+  // Only the app itself goes in: no notes, tools, build output, git data, test pictures (shots/ held 32 MB of them,
+  // some of Sean's real screen, until 11-25), Claude's project folder or backups. Dev dependencies are pruned.
+  const keepOut = [/^\/dist($|\/)/, /^\/tools($|\/)/, /^\/docs($|\/)/, /^\/shots($|\/)/, /^\/\.claude($|\/)/, /^\/\.git($|\/)/, /^\/\.gitignore$/, /^\/[^/]+\.md$/, /^\/build\/(icon\.ico|art)($|\/)/, /\.bak[^/]*$/, /^\/[^/]*[{(][^/]*$/];
 
   let dirs;
   try {
@@ -69,7 +72,7 @@ async function main() {
   });
 
   console.log('built', exe, '(' + dirs.join(', ') + ')');
-  if (!process.argv.includes('--no-link')) shortcut('make');
+  if (!outArg && !process.argv.includes('--no-link')) shortcut('make');
 }
 
 main().catch((err) => {
