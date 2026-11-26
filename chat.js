@@ -1,6 +1,6 @@
 // The Claude panel's engine (PLANS.md, "Claude in Kani", step 3). It runs Claude Code, signed in as Sean, so it is
 // the same Claude as his chats and costs his plan, not an API key. Claude gets only the Kani tools (tabs, read,
-// look, point) and web search: no files, no commands. One conversation at a time; New starts a fresh one.
+// look, point, and open, switch, scroll while Your browser is on) and web search: no files, no commands. One conversation at a time; New starts a fresh one.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -10,7 +10,7 @@ const SAY = [
   "You live in a panel beside the page in Sean's Kani browser.",
   '"This page", "here" and the like mean the tab he is on: use the kani tools to see it (read first, look when the layout matters).',
   'When he asks where something is or how to do something on the page, ring it with point, then say it in one line.',
-  'You cannot click or type on pages. Replies are short and plain: a few lines, no headings.',
+  'You can open a page, switch tabs and scroll (open, switch, scroll) when that helps; you cannot click or type on pages. Replies are short and plain: a few lines, no headings.',
 ].join(' ');
 
 let proc = null;
@@ -34,7 +34,7 @@ function start() {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--tools', 'WebSearch', '--strict-mcp-config', '--mcp-config', JSON.stringify(mcp),
-    '--allowedTools', 'mcp__kani__tabs,mcp__kani__read,mcp__kani__look,mcp__kani__point,WebSearch',
+    '--allowedTools', 'mcp__kani__tabs,mcp__kani__read,mcp__kani__look,mcp__kani__point,mcp__kani__open,mcp__kani__switch,mcp__kani__scroll,WebSearch',
     '--append-system-prompt', SAY,
   ];
   if (pick.model) args.push('--model', pick.model);
@@ -69,7 +69,7 @@ function start() {
   });
 }
 
-const TOOL_SAY = { mcp__kani__read: 'Reading the page', mcp__kani__look: 'Looking at the page', mcp__kani__point: 'Pointing', mcp__kani__tabs: 'Checking your tabs', WebSearch: 'Searching the web' };
+const TOOL_SAY = { mcp__kani__read: 'Reading the page', mcp__kani__look: 'Looking at the page', mcp__kani__point: 'Pointing', mcp__kani__tabs: 'Checking your tabs', mcp__kani__open: 'Opening a page', mcp__kani__switch: 'Switching tabs', mcp__kani__scroll: 'Scrolling', WebSearch: 'Searching the web' };
 
 function read(j) {
   if (j.session_id) session = j.session_id;
