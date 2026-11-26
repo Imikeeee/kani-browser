@@ -1398,7 +1398,9 @@ function layoutViews() {
   for (const id of order) {
     const t = tabs.get(id);
     const r = rects[id] || (shown.size === 1 ? fullRect : null);
-    const wanted = shown.has(id) && !!r && !!t.url && !t.app;
+    // Full screen (F11 or a page's own) is the one page you are on: the others beside it in a tiled set step away,
+    // they stayed on screen under it and showed through a see-through (Clear) page.
+    const wanted = shown.has(id) && !!r && !!t.url && !t.app && (!htmlFullscreen || id === activeId);
     // Tabs from last time load the first time you look at them (so 30 tabs do not all load at start-up).
     if (wanted && t.lazy) {
       t.lazy = false;

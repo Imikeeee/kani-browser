@@ -76,6 +76,11 @@ function tint(pal) {
   const INLINE = new Set(['A', 'SPAN', 'B', 'I', 'EM', 'STRONG', 'SMALL', 'SUP', 'SUB', 'CODE', 'ABBR', 'CITE', 'LABEL', 'TIME', 'S', 'U', 'MARK', 'Q', 'KBD', 'VAR', 'BDI', 'BDO', 'FONT']);
   // What one element is, read from the site's own colours. Reads only: nothing is written while a batch is read.
   const read = (el) => {
+    // Nothing inside a text editor (ProseMirror, Lexical, Slate, a plain contenteditable): the editor owns those parts
+    // and redraws any it did not change itself, so each mark was wiped by a fresh copy that got marked again, forever.
+    // The Grid's journal rebuilt about 1,000 lines a second, and a new task lost its caret to the line under it
+    // (Nov 25). The editor's own box is still sorted; what is inside it keeps the site's colours.
+    if (el.parentElement && el.parentElement.closest('[contenteditable]:not([contenteditable="false"])')) return null;
     // A small drawn logo (an SVG file) is ink meant for the site's own ground; on a ground the other way round it
     // vanished (Wikipedia's name). The sheet turns it over when the look's ground is. Photos are never touched.
     if (el.tagName === 'IMG') return /\.svg(\?|#|$)/i.test(el.currentSrc || el.src) && el.getBoundingClientRect().height <= 120 ? { svg: true } : null;
@@ -102,6 +107,11 @@ function tint(pal) {
       // it, and its square ground showed as corners around the round search field.
       pinned: up.pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140 && !up.stuck) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
       stuck: up.stuck || cs.position === 'sticky' || cs.position === 'fixed',
+      // A box laid over other parts (absolute, not the whole page): a phone's screen over a picture on a
+      // landing page. Its ground is what keeps the picture behind from showing through, so it never opens up, even
+      // when it is the page's own colour (reception.sh's phone showed the $100 bill through its screen, 11-25).
+      // Not inside a part that sticks or is fixed: that is a side column or a bar (YouTube's side menu went solid).
+      front: cs.position === 'absolute' && !up.stuck && el.offsetWidth < innerWidth * 0.8,
       // menus and dialogs that open over the page
       over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || ''),
       // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
@@ -140,7 +150,7 @@ function tint(pal) {
     o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
     return true;
   };
-  // The kinds. Ground: m mask icon, o menu or dialog, l line, p pinned bar, c anything else; then how far it stands
+  // The kinds. Ground: m mask icon, o menu or dialog, l line, p pinned bar, f a box laid over other parts, c anything else; then how far it stands
   // from the page's ground (0 is the ground itself, 10 its ink) and how solid it is (of 20). Text: t and how strong
   // (0 like the ground, 10 the ink) or L for coloured words and links set apart; then how solid.
   const ATTRS = ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv'];
@@ -153,7 +163,7 @@ function tint(pal) {
     if (o.svg) return put(el, 'data-ksv', '');
     let kg = null;
     const ki = o.ki || null;
-    if (o.bg && o.bg[3] > 0.05) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? 'o' : o.line ? 'l' : o.pinned ? 'p' : 'c') + q(away(o.bg), 10) + '-' + q(o.bg[3], 20);
+    if (o.bg && o.bg[3] > 0.05) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? 'o' : o.line ? 'l' : o.pinned ? 'p' : o.front ? 'f' : 'c') + q(away(o.bg), 10) + '-' + q(o.bg[3], 20);
     put(el, 'data-kg', kg);
     put(el, 'data-ki', ki);
     put(el, 'data-kb', o.bd && o.bw > 0 && o.bd[3] > 0.05 ? '' : null);
@@ -220,7 +230,7 @@ function tint(pal) {
       const ground = P.d && dd >= 0.06 ? mix(P.d, P.b, Math.min(0.2, dd * 0.25)) : mix(P.a, P.b, Math.min(0.32, dd * 0.4));
       // Planet and Clear: whatever was the page's own ground opens up, so the world or the desktop shows through.
       const open = P.see && dd < 0.06;
-      if (type === 'o') c = css(ground, al); // menus and dialogs never open up, so words never cross words
+      if (type === 'o' || type === 'f') c = css(ground, al); // menus, dialogs and boxes over other parts never open up
       else if (clear && type === 'l') c = css(mix(P.a, P.b, 0.5), 0.16 * al); // a hairline or thin track is a line
       // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the colour the glass has
       // on screen where Kani has read it (P.glass; bar() paints the glass's colours right where the bar sits on top),
