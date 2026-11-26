@@ -258,6 +258,11 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
 - [x] Give Claude a task (Sean, 11-26): Ctrl+Shift+E, "Give Claude a task" in > commands and the tab strip's menu
       open the bar as "What should Claude do?"; Enter starts a Kani chats chat; Claude's own tabs come to the front as it
       opens them; a pill by the Claude button shows what it is doing now with Stop, then "Done:" and its answer.
+- [x] Tasks view (Sean, 11-26: "no way for me to take a look at what you're doing"): giving a task docks the Claude panel
+      beside the page on Tasks: a live picture of Claude's tab (once a second, only while shown and working; click goes
+      there), its steps as they happen, Stop (= Pause), Open its tab, Whole chat, and a field that writes into the same
+      T3 chat; earlier tasks under it with how each ended (settings.claudeTasks, last 12). Ctrl+E opens This page with
+      Tasks beside it. Check: `--do=task --hidden=1 [--done=1] [--material=clear]`.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,

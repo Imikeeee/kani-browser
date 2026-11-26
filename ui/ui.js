@@ -3407,6 +3407,7 @@ api.on('chat', (ev) => {
     if (i >= 0) hands[i] = { ...hands[i], ...ev, at: Date.now() };
     else hands.unshift({ ...ev, at: Date.now() });
     hands.length = Math.min(hands.length, 5);
+    taskStep(ev);
     taskDraw();
     return handsDraw();
   }
@@ -3435,56 +3436,111 @@ const pageProj = () => t3Projects.find(isPageProj);
 let whereBack = false; // the chat he was in has been brought back after a restart
 
 // Give Claude a task (Ctrl+Shift+E, Sean 11-26): the task starts a chat in Kani chats; Claude works in tabs of its own
-// (they come to the front as it opens them) and the pill by the Claude button says what it is doing now, with Stop.
-// Click the pill: Claude's tab while it works, the chat once it is done.
-let task = null; // { thread, text, busy, said, at }
+// (they come to the front as it opens them). The Claude panel docks beside the page on its Tasks view, where Sean
+// watches it (Sean 11-26: "no way for me to take a look at what you're doing"): a live picture of Claude's tab, its
+// steps as they happen, Stop, Open its tab and a field that writes into the same chat; earlier tasks under it.
+// The pill by the Claude button says what it is doing now; click it for the Tasks view.
+let task = null; // the task the pill shows (the newest), until the pill is closed
+let taskShown = null; // the task the Tasks view shows
+let taskList = null; // every task, newest first: { thread, project, text, at, busy, said, end, steps, tab }, kept in settings
 let taskPoll = 0;
+let tasksDraw = () => {};
+let claudeShow = () => {}; // the Claude panel shows 'page' chats or 'tasks'
+let claudeView = 'page';
+const tasksAll = () => taskList || (taskList = (S.settings.claudeTasks || []).map((t) => ({ ...t, busy: false, end: t.end || 'left', steps: t.steps || [] })));
+const working = (t) => !!t && t.busy && !t.end;
+let taskSaveT = 0;
+const taskSave = () => {
+  clearTimeout(taskSaveT);
+  taskSaveT = setTimeout(() => {
+    const keep = tasksAll().slice(0, 12).map((t) => ({ thread: t.thread, project: t.project, text: t.text, at: t.at, said: String(t.said || '').slice(0, 600), end: t.end || 'left', steps: t.steps.slice(-40).map(({ verb, what, how, error, at }) => ({ verb, what, how, error, at })) }));
+    api.send('settings:set', { claudeTasks: keep });
+  }, 1500);
+};
+// One of Claude's steps in a few words: Opened indeed.com, Typed "product designer", Clicked "Remote".
+const hostIn = (u) => {
+  try {
+    return new URL(u).host.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
+const stepWhat = (x) => (x.verb === 'Opened' ? hostIn(x.url) || hostIn(x.title) || x.title : x.verb === 'Clicked' || x.verb === 'Typed' ? x.how || x.title : x.verb === 'Scrolled' ? x.how : x.title || hostIn(x.url)) || '';
+function taskStep(ev) {
+  const t = task;
+  if (!working(t)) return;
+  if (ev.n < 0) return ev.verb === 'Stopped' && ((t.end = 'stopped'), taskSave());
+  const i = t.steps.findIndex((s) => s.n === ev.n);
+  const raw = { ...(i >= 0 ? t.steps[i].raw : {}), ...ev };
+  const s = { at: i >= 0 ? t.steps[i].at : Date.now(), n: ev.n, verb: ev.verb, id: raw.id, live: !!ev.live, error: ev.error || '', raw };
+  s.what = stepWhat(raw);
+  s.how = ['Clicked', 'Typed', 'Scrolled'].includes(ev.verb) ? '' : raw.how || '';
+  if (i >= 0) t.steps[i] = s;
+  else t.steps.push(s);
+  if (raw.id) t.tab = raw.id;
+  taskSave();
+}
 async function claudeTask(text) {
   if (!t3Projects.length) t3Projects = (await api.invoke('t3', { do: 'projects' })) || [];
   const p = pageProj();
   if (!p) return (await openSheet('claude'), say('Kani chats is not a T3 project here, so the task went to the panel instead.'), claudeAsk(text));
   const c = S.settings.claude || {};
   const note = "\n\n(Given from Kani's Give Claude a task: Sean is watching you work. Do it in tabs of your own (open with newTab: true), using controls, click and type. When it is done, or you need him, say so in a few lines.)";
-  task = { thread: '', text, busy: true, said: '', at: Date.now() };
+  task = taskShown = { thread: '', project: p.id, text, busy: true, said: '', end: '', at: Date.now(), steps: [], tab: 0 };
+  tasksAll().unshift(task);
   taskDraw();
+  taskPanel();
   const r = await api.invoke('t3', { do: 'start', project: p.id, text: text + note, provider: c.acct, model: c.model });
-  if (!r || !r.id) return (task = { ...task, busy: false, said: (r && r.error) || 'T3 is not open, so Claude could not start.', bad: true }), taskDraw();
+  if (!r || !r.id) return Object.assign(task, { busy: false, end: 'failed', said: (r && r.error) || 'T3 is not open, so Claude could not start.' }), taskSave(), taskDraw();
   task.thread = r.id;
-  task.project = p.id;
+  taskSave();
   clearTimeout(taskPoll);
-  taskPoll = setTimeout(taskCheck, 5000);
+  taskPoll = setTimeout(() => taskCheck(task), 5000);
 }
-async function taskCheck() {
-  if (!task || !task.thread) return;
-  const r = await api.invoke('t3', { do: 'show', thread: task.thread });
+// The Claude panel docked beside the page (on the side it was put, or the right) on the Tasks view.
+async function taskPanel() {
+  claudeView = 'tasks';
+  if (ui === 'claude' || isDocked('claude')) return claudeShow('tasks');
+  const side = ['left', 'right'].includes(placeOf('claude')) ? placeOf('claude') : 'right';
+  await openDock('claude', side);
+}
+// Ctrl+E and the Claude button: page chats. On the Tasks view they switch to This page instead of closing.
+function claudeOpen() {
+  if (claudeView === 'tasks' && (ui === 'claude' || isDocked('claude'))) return claudeShow('page');
+  claudeView = 'page';
+  openSheet('claude');
+}
+async function taskCheck(t) {
+  if (!t || !t.thread) return;
+  const r = await api.invoke('t3', { do: 'show', thread: t.thread });
   if (r && !r.error) {
     const last = [...(r.messages || [])].reverse().find((m) => m.who === 'claude');
-    task.busy = !!r.busy;
-    task.said = last ? String(last.text || '').replace(/\s+/g, ' ').trim() : '';
+    t.busy = !!r.busy;
+    t.said = last ? String(last.text || '').trim() : '';
+    if (!t.busy && !t.end) t.end = 'done';
+    if (!t.busy) for (const s of t.steps) s.live = false;
+    taskSave();
   }
   taskDraw();
-  if (task.busy) taskPoll = setTimeout(taskCheck, 4000);
+  if (!t.busy) return;
+  if (t === task) clearTimeout(taskPoll), (taskPoll = setTimeout(() => taskCheck(t), 4000));
+  else setTimeout(() => taskCheck(t), 4000);
 }
 function taskDraw() {
+  tasksDraw();
   const el = $('#task');
   if (!el) return;
   if (!task) return (el.hidden = true);
   el.hidden = false;
-  const now = hands.find((x) => x.live) || hands[0];
-  const doing = task.busy ? (now && now.at > task.at ? now.verb + ' ' + (now.how || now.title || '') : 'Starting: ' + task.text) : task.bad ? task.said : 'Done: ' + (task.said || task.text);
-  el.className = task.busy ? 'busy' : task.bad ? 'bad' : 'done';
-  el.title = task.busy ? 'Claude is doing: ' + task.text + '\nClick to watch it in its tab' : 'Click for the chat';
-  el.onclick = async () => {
-    const tab = hands.find((x) => x.id && x.at > task.at);
-    if (task.busy && tab) return api.send('tab:activate', tab.id);
-    if (!task.thread) return;
-    await openSheet('claude');
-    setTimeout(() => claudePick({ project: task.project, thread: task.thread }), 60);
-  };
-  const end = h('button', { class: 'end', title: task.busy ? 'Stop Claude (Pause does this from any app)' : 'Close' }, task.busy ? 'Stop' : '×');
+  const now = task.steps[task.steps.length - 1];
+  const doing = working(task) ? (now ? now.verb + ' ' + now.what : 'Starting: ' + task.text) : task.end === 'failed' ? task.said : task.end === 'stopped' ? 'Stopped: ' + task.text : 'Done: ' + (task.said.replace(/\s+/g, ' ') || task.text);
+  el.className = working(task) ? 'busy' : task.end === 'failed' ? 'bad' : 'done';
+  el.title = working(task) ? 'Claude is doing: ' + task.text + '\nClick to watch it' : 'Click to see the task';
+  el.onclick = () => ((taskShown = task), taskPanel());
+  const end = h('button', { class: 'end', title: working(task) ? 'Stop Claude (Pause does this from any app)' : 'Close' }, working(task) ? 'Stop' : '×');
   end.onclick = (e) => {
     e.stopPropagation();
-    if (task.busy) api.send('claude:halt');
+    if (working(task)) api.send('claude:halt');
     else (task = null), clearTimeout(taskPoll), taskDraw();
   };
   el.replaceChildren(h('span', { class: 'dot' }), h('span', { class: 'who' }, 'Claude'), h('span', { class: 'doing' }, doing), end);
@@ -4071,12 +4127,136 @@ function buildClaude(root) {
       ),
     );
   };
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), fresh), h('div', { class: 'where' }, placeBtn, openT3, placeList), log, handsBox, h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill)));
+  // Tasks: what Claude does after Ctrl+Shift+E. The task shown has a live picture of Claude's tab (once a second, only
+  // while this view is on screen and Claude works), its steps as they happen, Stop, Open its tab and a field that
+  // writes into the same T3 chat. Earlier tasks sit under it with how each ended.
+  const tasksBox = h('div', { class: 'tasks', hidden: '' });
+  const peekImg = h('img', { alt: '' });
+  const peekBtn = h('button', { class: 'peek', title: 'Go to Claude’s tab' });
+  const tell = h('input', { placeholder: 'Tell Claude something', spellcheck: 'false' });
+  let stepsAll = false;
+  const END = { done: 'Done', stopped: 'Stopped', failed: 'Could not start', left: 'Kani closed while it worked' };
+  const since = (t) => {
+    const m = Math.round((Date.now() - t) / 60000);
+    return m < 1 ? 'under a minute' : m < 60 ? m + ' min' : Math.round(m / 60) + ' h';
+  };
+  const tabOf = (t) => t && t.tab && S.tabs.find((x) => x.id === t.tab);
+  let peekOn = false;
+  const peekWanted = () => tasksBox.isConnected && claudeView === 'tasks' && working(taskShown) && taskShown.tab && !document.hidden;
+  const peekOnce = async (t) => {
+    const src = await api.invoke('tab:peek', t.tab);
+    if (!src || t !== taskShown) return;
+    const im = new Image();
+    im.src = src;
+    await im.decode().catch(() => {});
+    t.pic = src;
+    peekImg.src = src;
+    if (!peekImg.isConnected) tasksDraw();
+  };
+  const peekLoop = async () => {
+    if (peekOn) return;
+    peekOn = true;
+    while (peekWanted()) {
+      const went = Date.now();
+      if (tasksBox.offsetParent) await peekOnce(taskShown);
+      await new Promise((r) => setTimeout(r, Math.max(250, 1000 - (Date.now() - went))));
+    }
+    peekOn = false;
+  };
+  const sendTell = async () => {
+    const t = taskShown;
+    const text = tell.value.trim();
+    if (!text || !t || !t.thread) return;
+    tell.value = '';
+    t.steps.push({ verb: 'You said', what: text, at: Date.now(), n: 0 });
+    Object.assign(t, { busy: true, end: '' });
+    if (!task) task = t;
+    tasksDraw();
+    const r = await api.invoke('t3', { do: 'send', thread: t.thread, text });
+    if (!r || r.error) return Object.assign(t, { busy: false, end: t.end || 'stopped' }), t.steps.push({ verb: 'Not sent', what: (r && r.error) || 'T3 is not open.', at: Date.now(), error: 1 }), taskDraw();
+    setTimeout(() => taskCheck(t), 2500);
+  };
+  tell.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), sendTell()));
+  const stepRow = (s) =>
+    h('li', { class: (s.live ? 'now' : '') + (s.error ? ' bad' : '') + (s.verb === 'You said' ? ' me' : ''), title: s.error && s.error !== 1 ? s.error : '' }, h('b', null, s.verb), h('span', null, s.what || ''), h('i', null, s.live ? 'now' : s.error ? 'could not' : s.how || ''));
+  tasksDraw = () => {
+    if (!tasksBox.isConnected || tasksBox.hidden) return;
+    const all = tasksAll();
+    if (!taskShown || !all.includes(taskShown)) taskShown = all[0] || null;
+    const t = taskShown;
+    viewTasks.classList.toggle('live', all.some(working));
+    if (!t) return tasksBox.replaceChildren(h('p', { class: 'hint' }, 'Give Claude a task with Ctrl+Shift+E and watch it work here.'));
+    const live = working(t);
+    const tab = tabOf(t);
+    const state = live ? 'Working' : END[t.end] || 'Done';
+    if (t.pic) peekImg.src = t.pic;
+    peekBtn.classList.toggle('live', live);
+    peekBtn.disabled = !tab;
+    peekBtn.onclick = () => tab && api.send('tab:activate', tab.id);
+    peekBtn.replaceChildren(...(t.pic ? [peekImg] : [h('span', { class: 'empty' }, live ? 'Claude has not opened a tab yet' : 'No picture of this one')]), tab ? h('span', { class: 'cap' }, hostIn(tab.url) || tab.title) : '');
+    const steps = t.steps;
+    const cut = stepsAll ? 0 : Math.max(0, steps.length - 8);
+    const acts = [
+      live ? h('button', { class: 'opt stop', title: 'Take Claude’s hands off at once (Pause does this from any app)', onclick: () => api.send('claude:halt') }, 'Stop') : '',
+      tab ? h('button', { class: 'opt', onclick: () => api.send('tab:activate', tab.id) }, 'Open its tab') : '',
+      t.thread ? h('button', { class: 'opt', title: 'The whole chat, with its thinking, in This page', onclick: () => (claudeShow('page'), claudePick({ project: t.project, thread: t.thread })) }, 'Whole chat') : '',
+      S.settings.claudeHands === false ? h('button', { class: 'opt', title: 'Stop and Pause turned this off', onclick: () => api.send('settings:set', { claudeHands: true }) }, 'Let it use tabs again') : '',
+    ];
+    tell.placeholder = live ? 'Tell Claude something while it works' : 'Tell Claude something (it carries on in the same chat)';
+    const earlier = all.filter((x) => x !== t);
+    const typing = document.activeElement === tell;
+    tasksBox.replaceChildren(
+      h(
+        'section',
+        { class: 'tk' + (live ? ' live' : '') },
+        h('div', { class: 'tk-top' }, h('span', { class: 'dot ' + (live ? 'live' : t.end || 'done') }), h('b', null, state), h('span', null, live ? since(t.at) : ago(t.at))),
+        h('p', { class: 'tk-what' }, t.text),
+        t.tab || live ? peekBtn : '',
+        h('div', { class: 'tk-acts' }, ...acts),
+        steps.length
+          ? h('ol', { class: 'steps' }, cut ? h('li', { class: 'more' }, h('button', { onclick: () => ((stepsAll = true), tasksDraw()) }, cut + ' earlier steps')) : '', ...steps.slice(cut).map(stepRow))
+          : h('p', { class: 'note' }, live ? 'Its steps show here as it takes them.' : 'No steps were kept for this one.'),
+        t.said ? h('div', { class: 'tk-said md' }, ...mdNodes(t.said)) : '',
+        t.thread ? h('div', { class: 'tell' }, tell) : '',
+      ),
+      earlier.length ? h('h2', { class: 'tk-head' }, 'Earlier') : '',
+      ...earlier.map((x) =>
+        h(
+          'button',
+          { class: 'trow', title: x.text, onclick: () => ((taskShown = x), (stepsAll = false), tasksDraw(), tasksBox.scrollTo({ top: 0 })) },
+          h('span', { class: 'dot ' + (working(x) ? 'live' : x.end || 'done') }),
+          h('span', null, x.text),
+          h('i', null, (working(x) ? 'Working' : END[x.end] || 'Done') + ' · ' + ago(x.at)),
+        ),
+      ),
+    );
+    if (typing) tell.focus();
+    if (live) peekLoop();
+    else if (t.tab && !t.pic && tab) peekOnce(t);
+  };
+  const viewPage = h('button', { onclick: () => claudeShow('page') }, 'This page');
+  const viewTasks = h('button', { onclick: () => claudeShow('tasks') }, h('span', { class: 'dot' }), 'Tasks');
+  const pageParts = [];
+  claudeShow = (v) => {
+    claudeView = v;
+    viewPage.classList.toggle('on', v === 'page');
+    viewTasks.classList.toggle('on', v === 'tasks');
+    for (const el of pageParts) el.hidden = v === 'tasks';
+    tasksBox.hidden = v !== 'tasks';
+    fresh.style.visibility = v === 'tasks' ? 'hidden' : '';
+    if (v === 'tasks') tasksDraw();
+    else (talkDraw(), handsDraw(), setTimeout(() => box.focus(), 30));
+  };
+  const whereEl = h('div', { class: 'where' }, placeBtn, openT3, placeList);
+  const askEl = h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill));
+  pageParts.push(whereEl, log, handsBox, askEl);
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), h('div', { class: 'views' }, viewPage, viewTasks), fresh), whereEl, log, handsBox, tasksBox, askEl);
   talkDraw();
   handsDraw();
   if (where.thread) showT3();
   log.scrollTop = log.scrollHeight;
-  setTimeout(() => box.focus(), 60);
+  claudeShow(claudeView);
+  viewTasks.classList.toggle('live', tasksAll().some(working));
   claudeAsk = ask;
 }
 let claudeAsk = () => {};
@@ -4811,7 +4991,7 @@ $('#reload').onclick = () => api.send('nav:reload');
 $('#plus').onclick = () => (blankActive() ? api.send('tab:close', S.activeId) : api.send('tab:new'));
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
-$('#b-claude').onclick = () => openSheet('claude');
+$('#b-claude').onclick = () => claudeOpen();
 $('#b-look').onclick = () => openSheet('look');
 // The emoji button keeps the cursor where it was (no focus taken), so a pick lands in the field you were in.
 $('#b-emoji').onpointerdown = (e) => e.preventDefault();
@@ -4882,7 +5062,7 @@ api.on('cmd', (name, a) => {
     bar: () => openBar(a || 'edit'),
     overview: () => openOver(),
     marks: () => openSheet('marks'),
-    claude: () => openSheet('claude'),
+    claude: () => claudeOpen(),
     emoji: () => openEmoji(a),
     chatask: () => claudeAsk(a || ''),
     chatpick: () => claudePick(a || {}),

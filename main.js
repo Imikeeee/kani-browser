@@ -43,7 +43,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -3436,6 +3436,19 @@ function setupIpc() {
   const thumbOf = (t) => (t ? t.snap || (isWeb(t.url) ? readShot(hostOf(t.url)) : '') || null : null);
   handle('thumbs', () => Object.fromEntries(order.map((id) => [id, thumbOf(tabs.get(id))])));
   handle('thumb', (id) => thumbOf(tabs.get(id)));
+  // The Claude panel's Tasks view: a small live picture of the tab Claude works in, asked about once a second while
+  // the panel shows it. stayHidden: a tab behind another one is drawn without being brought up.
+  handle('tab:peek', async (id) => {
+    const t = tabs.get(Number(id));
+    if (!t || t.app || t.lazy || t.view.webContents.isDestroyed()) return null;
+    try {
+      const img = await Promise.race([t.view.webContents.capturePage(undefined, { stayHidden: true }), new Promise((r) => setTimeout(() => r(null), 800))]);
+      if (!img || img.isEmpty()) return t.snap || null;
+      return 'data:image/jpeg;base64,' + img.resize({ width: Math.min(640, img.getSize().width), quality: 'good' }).toJPEG(72).toString('base64');
+    } catch {
+      return t.snap || null;
+    }
+  });
   // Dragging a tab along the strip.
   on('tab:move', ({ id, to } = {}) => {
     const from = order.indexOf(id);
@@ -3773,6 +3786,28 @@ function shotRun() {
       }
       // --also=look:left: a second panel put somewhere while Claude is open, to see two at once
       if (arg('also')) setTimeout(() => win.webContents.executeJavaScript(`movePanel(${JSON.stringify(arg('also').split(':')[0])}, ${JSON.stringify(arg('also').split(':')[1] || 'left')})`), 5200);
+    }
+    // --do=task: a made-up task given to Claude (Ctrl+Shift+E), with made-up steps in the first tab and three earlier
+    // tasks, to picture the Claude panel's Tasks view. --done=1: the task has finished.
+    if (act === 'task') {
+      const ago = (m) => Date.now() - m * 60000;
+      settings.claudeTasks = [
+        { thread: 'x1', project: 'p0', text: 'Unsubscribe me from the Figma newsletters', at: ago(80), end: 'done', said: 'Done: you are off both Figma lists.', steps: [] },
+        { thread: 'x2', project: 'p0', text: 'Book a table for two at Kaiseki Yoshiyuki on Friday', at: ago(60 * 26), end: 'stopped', said: '', steps: [] },
+        { thread: 'x3', project: 'p0', text: 'Compare the three standing desks in my tabs', at: ago(60 * 50), end: 'done', said: 'The Uplift V2 is the one: same frame, $120 less.', steps: [] },
+      ];
+      setTimeout(() => win.webContents.executeJavaScript('claudeTask("Find remote product designer jobs on Indeed")'), 3200);
+      const u = 'https://www.indeed.com/jobs?q=product+designer&l=Remote';
+      const evs = [
+        { n: 11, verb: 'Opened', id: order[0], title: 'Indeed', url: 'https://www.indeed.com/', how: '' },
+        { n: 12, verb: 'Read the buttons on', id: order[0], title: 'Job Search | Indeed', url: 'https://www.indeed.com/', how: '' },
+        { n: 13, verb: 'Typed', id: order[0], title: 'Job Search | Indeed', url: 'https://www.indeed.com/', how: '"product designer"' },
+        { n: 14, verb: 'Typed', id: order[0], title: 'Job Search | Indeed', url: 'https://www.indeed.com/', how: '"Remote"' },
+        { n: 15, verb: 'Clicked', id: order[0], title: 'Product Designer Jobs, Remote', url: u, how: '"Find jobs"' },
+        { n: 16, verb: 'Scrolled', id: order[0], title: 'Product Designer Jobs, Remote', url: u, how: '42% down' },
+        { n: 17, verb: 'Clicked', id: order[0], title: 'Product Designer Jobs, Remote', url: u, how: '"Date posted: Last 7 days"', live: !arg('done') },
+      ];
+      evs.forEach((e, i) => setTimeout(() => win.webContents.send('chat', { t: 'hands', live: false, ...e, id: order[0] }), 3900 + i * 60));
     }
     // --do=emoji: the emoji picker over the page (opened by the line that runs any --do); --q= types a search into it
     if (act === 'emoji') {
@@ -4865,6 +4900,8 @@ function shotT3(op) {
   const back = (min) => new Date(Date.now() - min * 60000).toISOString();
   if (op.do === 'projects') return [{ id: 'p0', title: 'Kani chats', root: 'E:/vibecoding/kani-chats', count: 4 }, { id: 'p1', title: 'Prettier Web', count: 3 }, { id: 'p2', title: 'Daygo City', count: 12 }, { id: 'p3', title: 'kani-browser', count: 1 }, { id: 'p4', title: 'making money', count: 2 }, { id: 'p5', title: 'paddock', count: 0 }];
   if (op.do === 'threads') return [{ id: 't3', title: 'Booking form for the izakaya', status: 'running', at: Date.parse(back(1)) }, { id: 't1', title: 'Client site for Sakura', status: 'completed', at: Date.parse(back(55)) }, { id: 't2', title: 'Pricing page', status: 'completed', at: Date.parse(back(60 * 26)) }];
+  if (op.do === 'start' && arg('do') === 'task') return { id: 'tk1' };
+  if (op.do === 'show' && op.thread === 'tk1') return { title: 'Remote product designer jobs', busy: !arg('done'), messages: [{ who: 'me', text: 'Find remote product designer jobs on Indeed' }, ...(arg('done') ? [{ who: 'claude', text: 'Found 4 remote product designer roles posted this week. The best fit is Linear (senior, remote US). I left the list open in its tab.' }] : [])] };
   if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Can we fix this? It happens for the text and the backgrounds. ![image.png](t3-context://v1/image/x)', by: { acct: 'claudeAccount2', model: 'claude-opus-5-5', effort: 'medium' } }, { who: 'claude', notes: [], text: 'I fixed it. The blue boxes were the default selection highlight.\n\n- **Text:** selecting text now gives a soft pink highlight.\n- **Backgrounds:** the planet and the sky can no longer be selected.\n\nReload [index.html](E:/x/index.html) to see it. The changes are in `index.html` and `atrium/app.css`. More at [the docs](https://example.com).' }, { who: 'me', text: 'Is the menu page done?', by: { acct: 'claudeAccount2', model: 'claude-fable-5-2', effort: 'medium' } }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
   return { ok: true };
 }

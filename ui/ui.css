@@ -1110,3 +1110,55 @@ body.clear .tab.tt.on { background-color: color-mix(in oklch, var(--tt) 34%, tra
 .pair { min-height: 0; height: 30px; padding: 0 11px; display: flex; align-items: center; border-radius: 7px; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 14%, transparent); }
 .pair span { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pair.sel { outline-width: 2px; outline-offset: 2px; }
+/* Claude panel: This page | Tasks, and the Tasks view (Give Claude a task, Ctrl+Shift+E) */
+.claude header .views { align-self: center; display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--a2); }
+.claude header .views button { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 5px; font-size: 12px; color: var(--b2); white-space: nowrap; }
+.claude header .views button:hover { color: var(--b); }
+.claude header .views button.on { background: var(--a); color: var(--b); font-weight: 600; }
+.claude header .views .dot { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--c); animation: taskdot 1.1s ease-in-out infinite; }
+.claude header .views button.live .dot { display: block; }
+.claude .tasks { flex: 1; overflow: hidden auto; padding: 0 var(--side) 16px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.claude .tasks .hint { margin-top: 4px; }
+.claude .tk { display: flex; flex-direction: column; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--a3); }
+.claude .tk-top { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--b2); font-variant-numeric: tabular-nums; }
+.claude .tk-top b { color: var(--b); font-weight: 650; }
+.claude .tk.live .tk-top b { color: var(--c); }
+.claude .tasks .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--b2); }
+.claude .tasks .dot.live { background: var(--c); animation: taskdot 1.1s ease-in-out infinite; }
+.claude .tasks .dot.done { background: var(--c); opacity: .55; }
+.claude .tasks .dot.stopped, .claude .tasks .dot.left { background: none; box-shadow: inset 0 0 0 1.5px var(--b2); }
+.claude .tk-what { margin-top: -4px; font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--b); overflow-wrap: anywhere; }
+.claude .peek { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border-radius: 8px; overflow: hidden; background: var(--a2); box-shadow: inset 0 0 0 1px var(--a3); }
+.claude .peek.live { box-shadow: 0 0 0 1.5px var(--c); }
+.claude .peek:disabled { cursor: default; }
+.claude .peek img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.claude .peek:not(.live) img { opacity: .7; }
+.claude .peek:not(:disabled):hover img { opacity: 1; }
+.claude .peek .empty { display: grid; place-items: center; height: 100%; color: var(--b2); font-size: 12px; }
+.claude .peek .cap { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 7px; border-radius: 5px; background: color-mix(in oklch, var(--a) 94%, transparent); color: var(--b); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .tk-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.claude .tk-acts:empty { display: none; }
+.claude .tk-acts .opt { height: 26px; padding: 0 10px; font-size: 12px; }
+.claude .tk-acts .opt.stop { background: var(--c); color: var(--a); font-weight: 650; }
+.claude .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.claude .steps li { display: flex; gap: 7px; padding: 3px 0 3px 10px; border-left: 2px solid var(--a3); color: var(--b2); font-size: 12.5px; line-height: 1.35; }
+.claude .steps li b { flex: none; color: var(--b); font-weight: 500; }
+.claude .steps li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .steps li i { flex: none; font-style: normal; font-variant-numeric: tabular-nums; }
+.claude .steps li.now { border-left-color: var(--c); color: var(--b); }
+.claude .steps li.now i { color: var(--c); }
+.claude .steps li.me b { color: var(--c); }
+.claude .steps li.me span { white-space: normal; color: var(--b); }
+.claude .steps li.bad i { color: var(--b); }
+.claude .steps li.more { padding-block: 0 4px; }
+.claude .steps li.more button { font-size: 12px; color: var(--b2); }
+.claude .steps li.more button:hover { color: var(--b); }
+.claude .tk-said { padding: 8px 10px; border-radius: 8px; background: var(--a2); line-height: 1.45; }
+.claude .tell input { width: 100%; height: 32px; padding: 0 10px; border-radius: 7px; background: var(--a2); color: var(--b); box-shadow: inset 0 0 0 1px transparent; font-size: 13px; }
+.claude .tell input::placeholder { color: var(--b2); }
+.claude .tell input:focus { box-shadow: inset 0 0 0 1px var(--c); }
+.claude .tk-head { margin: 10px 0 2px; font-size: 12px; font-weight: 600; color: var(--b2); }
+.claude .trow { flex: none; display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); height: 30px; margin-inline: -8px; padding: 0 8px; border-radius: 6px; font-size: 13px; text-align: left; }
+.claude .trow:hover, .claude .trow:focus-visible { background: var(--a2); }
+.claude .trow span:not(.dot) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .trow i { flex: none; font-style: normal; font-size: 12px; color: var(--b2); }
