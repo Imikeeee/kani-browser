@@ -2653,7 +2653,30 @@ async function readGlassOnce() {
       if (!best || e[0] > best[0]) best = e;
     }
   }
-  if (!best || best[0] < all * 0.12) return; // nothing is common enough to be the glass
+  // A page that is all pictures (YouTube's grid) leaves too little glass to read: then the glass is read from Kani's
+  // own bar above the pages, which is the same glass, and the whole map takes that one colour. Until 11-26 the read
+  // gave up, and YouTube's bars fell back to a dark slab right after a restart.
+  let flatGlass = false;
+  if (!best || best[0] < all * 0.12) {
+    const sy0 = Math.max(0, Math.ceil(oy + 4 * fy));
+    const sy1 = Math.min(bh, Math.floor(oy + (top - 4) * fy));
+    seen.clear();
+    best = null;
+    all = 0;
+    for (let y = sy0; y < sy1; y++) {
+      for (let x = x0; x < x1; x++) {
+        all++;
+        const i = (y * bw + x) * 4;
+        const key = (px[i] >> 4 << 8) | (px[i + 1] >> 4 << 4) | (px[i + 2] >> 4);
+        let e = seen.get(key);
+        if (!e) seen.set(key, (e = [0, 0, 0, 0]));
+        e[0]++; e[1] += px[i]; e[2] += px[i + 1]; e[3] += px[i + 2];
+        if (!best || e[0] > best[0]) best = e;
+      }
+    }
+    if (!best || best[0] < all * 0.2) return; // nothing is common enough to be the glass
+    flatGlass = true;
+  }
   const c = [1, 2, 3].map((j) => Math.round(best[j] / best[0]));
   // one cell: the average of its pixels within reach of ref, if enough of the cell is such pixels
   const cw = (x1 - x0) / GW;
@@ -2672,7 +2695,7 @@ async function readGlassOnce() {
     return n >= Math.max(3, tot * 0.3) ? [r / n, g / n, b / n] : null;
   };
   const grid = new Array(GW * GH).fill(null);
-  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) grid[gy * GW + gx] = cell(gx, gy, c);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) grid[gy * GW + gx] = flatGlass ? c : cell(gx, gy, c);
   const around = (g, gx, gy) => {
     let n = 0;
     const s = [0, 0, 0];
