@@ -1096,3 +1096,6 @@ body.wild .shelves .more { align-self: flex-start; margin: -6px 0 12px; }
 #task.bad .doing { color: var(--c); opacity: 1; }
 #tools #task button.end { flex: none; width: auto; height: 20px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 650; background: var(--c); color: var(--a); }
 #tools #task.done button.end { background: transparent; color: var(--b); font-size: 14px; padding: 0 6px; }
+/* ...but only over home: over a page (Give Claude a task, or the bar before anything is typed) the page's words read
+   through the veil and through the question (Sean, 11-26), so there the empty bar has the ground too */
+body.clear #bar.empty:not(.new) { background: color-mix(in oklch, var(--a) 94%, transparent); }
