@@ -116,6 +116,10 @@ function tint(pal) {
       over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || ''),
       // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
       grad: /gradient\(/.test(cs.backgroundImage),
+      // A banner drawn as a picture behind words (Fidelity's signed-in page, white fading to green, 11-26): the picture
+      // keeps its colours, so the words on it keep the site's too; tinted to the look's light ink they vanished into
+      // the white. A picture behind the whole page (taller than the window) is a backdrop, not a banner.
+      pic: up.pic || (!root && el !== document.body && /url\(/.test(cs.backgroundImage) && el.offsetHeight < innerHeight * 0.9 && el.offsetWidth * el.offsetHeight > 60000),
       // the same fades drawn by ::before or ::after: a class turns them off
       // (not looked for on words and drawings: half the time of a first pass went on asking them)
       fade: !(el instanceof SVGElement) && !(INLINE.has(el.tagName) && cs.display === 'inline') && ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)),
@@ -161,6 +165,7 @@ function tint(pal) {
   };
   const mark = (el, o) => {
     if (o.svg) return put(el, 'data-ksv', '');
+    if (o.pic) return ATTRS.forEach((a) => put(el, a, null)); // on a picture: as the site drew it
     let kg = null;
     const ki = o.ki || null;
     if (o.bg && o.bg[3] > 0.05) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? 'o' : o.line ? 'l' : o.pinned ? 'p' : o.front ? 'f' : 'c') + q(away(o.bg), 10) + '-' + q(o.bg[3], 20);
