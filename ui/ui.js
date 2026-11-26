@@ -762,6 +762,9 @@ function renderTabs(anim) {
     el.classList.toggle('grp', !!t.group);
     // Claude's own tabs sit together with its mark (PLANS.md, Claude in Kani, step 4)
     el.classList.toggle('cl', !!t.claude);
+    // its colour: a soft wash (right-click > Colour; the site's own by default)
+    el.classList.toggle('tt', !!t.color);
+    if (t.color) el.style.setProperty('--tt', t.color);
     el.classList.toggle('cll', !!t.claude && !(S.tabs[ix - 1] && S.tabs[ix - 1].claude));
     el.classList.toggle('gl', same(S.tabs[ix - 1]));
     el.classList.toggle('gr', same(S.tabs[ix + 1]));

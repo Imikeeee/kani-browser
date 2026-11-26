@@ -1099,3 +1099,9 @@ body.wild .shelves .more { align-self: flex-start; margin: -6px 0 12px; }
 /* ...but only over home: over a page (Give Claude a task, or the bar before anything is typed) the page's words read
    through the veil and through the question (Sean, 11-26), so there the empty bar has the ground too */
 body.clear #bar.empty:not(.new) { background: color-mix(in oklch, var(--a) 94%, transparent); }
+/* ---------- tab colours: a soft wash of the tab's colour, a little stronger on the tab you are on ---------- */
+.tab.tt { background-color: color-mix(in oklch, var(--tt) 17%, transparent); }
+.tab.tt:hover { background-color: color-mix(in oklch, var(--tt) 26%, transparent); }
+.tab.tt.on { background-color: color-mix(in oklch, var(--tt) 30%, var(--c)); }
+body.clear .tab.tt { background-color: color-mix(in oklch, var(--tt) 20%, transparent); }
+body.clear .tab.tt.on { background-color: color-mix(in oklch, var(--tt) 34%, transparent); }

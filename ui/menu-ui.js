@@ -21,6 +21,19 @@ function draw() {
         out.push(el('div', 'sep'));
         continue;
       }
+      if (r.swatches) {
+        const sw = el('div', 'sw');
+        for (const s of r.swatches) {
+          const dot = el('button', s.on ? 'on' : '');
+          dot.style.setProperty('--sw', s.color);
+          dot.title = s.label;
+          dot.addEventListener('mouseenter', () => (mark(-1), window.menu.hover((told = s.key))));
+          dot.addEventListener('click', () => window.menu.pick(s.key));
+          sw.append(dot);
+        }
+        out.push(sw);
+        continue;
+      }
       const row = el('div', 'r' + (r.off ? ' off' : '') + (r.head ? ' head' : '') + (deep ? ' in' : '') + (open.has(r.key) ? ' open' : ''));
       row.append(el('span', '', r.label));
       if (r.hint) row.append(el('i', '', r.hint));

@@ -182,7 +182,7 @@ const winState = () => ({
   bounds: win.isMaximized() || win.isMinimized() ? win.getNormalBounds() : win.getBounds(),
   max: win.isMaximized(),
   active: order.indexOf(activeId),
-  tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group })),
+  tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group, color: t.color || undefined })),
   trees: [...trees].map(([, t]) => {
     const kept = order.filter((id) => tabs.get(id).url);
     const map = (n) => (n.id != null ? { id: kept.indexOf(n.id) } : { dir: n.dir, kids: n.kids.map(map), ...(sizesOk(n) ? { sizes: n.sizes } : {}) });
@@ -1356,6 +1356,8 @@ function snapshot() {
         title: t.title || hostOf(t.url) || (t.url.startsWith('view-source:') ? 'Source of ' + hostOf(t.url.slice(12)) : 'New tab'),
         favicon: t.favicon || icons[hostOf(t.url)] || '',
         tint: (hasHue(t.theme) && t.theme) || t.iconTint || '',
+        // the tab's own colour in the strip (Sean 11-26): the one he picked, else the site's, none when he said none
+        color: t.colorTry !== undefined ? t.colorTry : t.color === 'none' ? '' : t.color || (hasHue(t.theme) && t.theme) || t.iconTint || '',
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
         asleep: !!t.asleep,
@@ -2061,6 +2063,26 @@ function onKey(e, input, tab) {
   if (hit) e.preventDefault();
 }
 
+// Tab colours (Sean 11-26): a soft wash of a colour on the tab. Resting on a swatch shows it on the tab at once.
+const TAB_COLOURS = [
+  ['Red', '#e5484d'], ['Tomato', '#f0643c'], ['Orange', '#f5a524'], ['Amber', '#ffc53d'], ['Yellow', '#eedc4f'], ['Lime', '#9ad84a'], ['Green', '#46a758'], ['Emerald', '#2fbf8f'],
+  ['Teal', '#12a594'], ['Cyan', '#3fb8d6'], ['Sky', '#4fa8ff'], ['Blue', '#3e63dd'], ['Indigo', '#5b5bd6'], ['Violet', '#8e4ec6'], ['Purple', '#ab4aba'], ['Plum', '#d56bc4'],
+  ['Pink', '#e93d82'], ['Rose', '#f27a9b'], ['Coral', '#ff8a6b'], ['Sand', '#c8a87a'], ['Brown', '#a07553'], ['Olive', '#8a9a5b'], ['Slate', '#7b8ba0'], ['Grey', '#9b9b9b'],
+];
+function colourItems(t) {
+  const set = (c) => () => ((t.color = c), delete t.colorTry, push());
+  const site = (hasHue(t.theme) && t.theme) || t.iconTint || '';
+  const row = (list) => ({ swatches: list.map(([name, c]) => ({ label: name, color: c, on: t.color === c, click: set(c), hover: () => ((t.colorTry = c), push()) })) });
+  return [
+    { label: 'Colour', head: true },
+    row(TAB_COLOURS.slice(0, 8)),
+    row(TAB_COLOURS.slice(8, 16)),
+    row(TAB_COLOURS.slice(16)),
+    { label: site ? "The site's own colour" : 'The site has no colour of its own', enabled: !!site, hint: !t.color && site ? 'on' : '', click: set(''), hover: () => ((t.colorTry = site), push()) },
+    { label: 'No colour', hint: t.color === 'none' ? 'on' : '', click: set('none'), hover: () => ((t.colorTry = ''), push()) },
+  ];
+}
+
 function tabMenu(id) {
   const t = tabs.get(id);
   if (!t) return;
@@ -2073,6 +2095,9 @@ function tabMenu(id) {
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
     { label: 'Give Claude a task…', hint: 'Ctrl+Shift+E', click: () => cmd('bar', 'claude') },
+    { type: 'separator' },
+    ...colourItems(t),
+    { type: 'separator' },
     { label: 'Move to a new window', enabled: order.length > 1, click: () => tabOut(id, null) },
     ...(t.url && !t.app ? [{ label: 'View as a phone', submenu: phoneItems(id) }] : []),
     { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
@@ -2102,7 +2127,7 @@ function tabMenu(id) {
     { label: 'Close tabs to the right', enabled: right.length > 0, click: () => right.forEach(closeTab) },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && reopenLast() },
   );
-  menu.popup(win, items);
+  menu.popup(win, items, { onClose: () => t.colorTry !== undefined && (delete t.colorTry, push()) });
 }
 // Ctrl+Shift+M: how the page looks on a phone, and back. name picks a device (and is remembered as yours);
 // '' goes back to full width; nothing given flips between full width and your device.
@@ -3155,7 +3180,8 @@ function setupIpc() {
       list.forEach((s, i) => {
         const group = s.group ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
 
-        createTab(s.url, { activate: false, lazy: !SHOT && i !== (init.active || 0), title: s.title || '', group });
+        const made = createTab(s.url, { activate: false, lazy: !SHOT && i !== (init.active || 0), title: s.title || '', group });
+        if (s.color) tabs.get(made).color = String(s.color);
       });
       tidyGroups();
       // Arrangements from last time, if they still fit the tabs.

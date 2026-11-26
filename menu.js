@@ -105,6 +105,17 @@ async function popup(parent, template, opts = {}) {
         picks.set(key, () => opts.target && !opts.target.isDestroyed() && opts.target[it.role]());
         return { key, label: ROLES[it.role] };
       }
+      // a row of colour swatches: each one picks (and, rested on, previews) like a row of its own
+      if (Array.isArray(it.swatches))
+        return {
+          key,
+          swatches: it.swatches.map((s, j) => {
+            const k = key + ':' + j;
+            if (s.click) picks.set(k, s.click);
+            if (s.hover) hovers.set(k, s.hover);
+            return { key: k, label: String(s.label || '').slice(0, 30), color: /^#[0-9a-f]{3,8}$/i.test(s.color) ? s.color : '#888', on: !!s.on };
+          }),
+        };
       const row = { key, label: String(it.label || '').slice(0, 90), off: it.enabled === false, hint: it.hint ? String(it.hint).slice(0, 24) : '', head: !!it.head };
       if (Array.isArray(it.submenu)) row.sub = conv(it.submenu, key + '.');
       else if (it.click) picks.set(key, it.click);
