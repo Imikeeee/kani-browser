@@ -116,7 +116,8 @@ asks for something new. Order inside a section = build order.
 - [x] Sleep tabs not used for a while (keep their picture), wake on click. Setting for how long (Look > Tabs sleep after, 30 min default). Back and Forward kept; pages with unsaved typing, sound or loading never sleep.
 - [x] Tab colours (Sean 11-26): each tab a soft wash of its site's colour; right-click > Colour: 24 swatches (resting on one shows it), the site's own, or none. Kept across restarts.
 - [ ] Tab groups with a name and colour (reuses the account colour picker).
-- [ ] Look panel redone (Sean 11-26: the colour menu "makes me want to cry", cards too big): two tones as a clean pair, three or more as an arc gradient; stunning in Clear.
+- [x] Looks as strips (Sean 11-26 picked strips from orbs / squares / strips): each look a thin strip, its ground under the name flowing through its colours to the ink.
+- [ ] Look panel redone, the rest (Sean 11-26: the colour menu "makes me want to cry", cards too big): two tones as a clean pair, three or more as an arc gradient; stunning in Clear.
 - [ ] Vertical tab list as a panel (placeable like the others).
 - [ ] Minimise a busy set of tabs into one block, restore with a click.
 

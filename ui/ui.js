@@ -250,6 +250,14 @@ document.addEventListener('scroll', (e) => {
   if (pin) pin.classList.toggle('stuck', e.target.scrollTop > 4);
 }, true);
 
+// A look as a strip (Sean 11-26, "stripes is so clean"): its ground under the name, flowing through its other
+// colours to the ink at the far end. Two tones hold the ground a little longer, then turn to the ink.
+function stripOf(p) {
+  const rest = [p.c, p.d, p.e].filter(Boolean);
+  if (!rest.length) return `linear-gradient(90deg in oklch, ${p.a} 0 42%, ${p.b})`;
+  const stops = [p.a + ' 0 22%', ...rest.map((c, i) => `${c} ${Math.round(22 + ((i + 1) * 58) / (rest.length + 1))}%`), p.b];
+  return `linear-gradient(90deg in oklch, ${stops.join(', ')})`;
+}
 // A swatch's name is set in its own ink when that reads (4.5:1); otherwise in near-black or near-white.
 function nameInk(p) {
   const rgb = (h) => { const v = String(h).replace('#', ''); const x = v.length === 3 ? v.replace(/./g, 'function coverOff(why) {function coverOff(why) {') : v.slice(0, 6); return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16) / 255); };
@@ -4120,8 +4128,8 @@ function buildLook() {
     mineSig = sig;
     const isKept = cur && kept.some((p) => p.id === cur.id);
     const group = (title, items, act) => (items.length ? [h('h3', { class: 'mine' }, title, act), h('div', { class: 'pairs' }, items.map((p) =>
-      h('button', { class: 'pair' + (cur && cur.id === p.id ? ' sel' : ''), title: p.name + ', ' + p.how, style: `background:${p.a};color:${nameInk(p)}`, onclick: () => (Sound.play('look', p.name.length), set({ custom: p, hue: 0, swap: false })) },
-        h('i', null, ...[p.c, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name))))] : []);
+      h('button', { class: 'pair' + (cur && cur.id === p.id ? ' sel' : ''), title: p.name + ', ' + p.how, style: `background:${stripOf(p)};color:${nameInk(p)}`, onclick: () => (Sound.play('look', p.name.length), set({ custom: p, hue: 0, swap: false })) },
+        h('span', null, p.name))))] : []);
     mine.replaceChildren(
       ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep')),
       ...group('Kept', kept, isKept && h('button', { class: 'opt', title: 'Puts it back among the rolled', onclick: () => set({ kept: kept.filter((p) => p.id !== cur.id), rolls: [cur, ...(S.settings.rolls || []).filter((p) => p.id !== cur.id)].slice(0, 8) }) }, 'Remove')),
@@ -4136,7 +4144,7 @@ function buildLook() {
       box = h('div', { class: 'pairs' });
       presets.append(h('h3', null, group), box);
     }
-    const btn = h('button', { class: 'pair' + (!s.custom && i === s.pair ? ' sel' : ''), title: p.name, style: `background:${p.a};color:${nameInk(p)}` }, h('i', null, ...[p.c || p.b, p.d, p.e].filter(Boolean).map((c) => h('u', { style: `background:${c}` }))), h('span', null, p.name));
+    const btn = h('button', { class: 'pair' + (!s.custom && i === s.pair ? ' sel' : ''), title: p.name, style: `background:${stripOf(p)};color:${nameInk(p)}` }, h('span', null, p.name));
     btn.addEventListener('click', () => {
       presets.querySelectorAll('.pair').forEach((b) => b.classList.toggle('sel', b === btn));
       hue.value = 0;
