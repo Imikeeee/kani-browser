@@ -196,6 +196,7 @@ asks for something new. Order inside a section = build order.
 
 - [x] Resting on Off / Tint / Reader in the menu shows it on the page; it stays only if you click. No reloads.
 - [ ] The same preview when resting on a swatch in Look (whole browser), back to yours when you leave.
+- [ ] Clear on Google (Sean 11-26): the search box's suggestion list is see-through, the AI Overview shows through it, and a row turns solid only when hovered. Likely the overlay-ground rule (2c164d5) skips boxes inside a sticky header.
 - [x] Planet tints every website by default so the world shows behind all of them; Look > Websites switches it (Follow material, As made, Tint). Sean, Nov 13.
 - [x] Tint quality: fades no longer show as white bars, icons take the text colour, invisible borders stay invisible (seen on Wikipedia).
 
@@ -234,7 +235,14 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       bottom) in kani-mcp.js; each answers with the new address and the page's text (after a scroll, what is on screen).
 - [x] Your browser strip in the Claude panel (11-16): what Claude did in the tabs lately (Opened, Scrolled 59% down,
       Read…), the line it is doing now in the accent, click one to go to that tab; On/Off stops open, switch and scroll.
-- [ ] Step 4b, `click`, `type`, `back`; anything that posts, likes, follows, sends or buys asks yes/no in the panel first.
+- [x] Step 4b (11-26, Sean liked Ivan Leo's "Gemini drives my logged-in Chrome" post): `controls` numbers what can be pressed or
+      filled, `click`, `type` (a choice picks by words), `back` (hands.js). A cursor with "Claude" glides there first;
+      Claude's tabs (open newTab) sit together with a dotted accent line; a tab they open is Claude's too. Asks in a bar
+      on the page (Allow / Stop, only his own clicks count) before send/post/buy/delete words or a form's submit, Enter
+      that sends a form, and the first use of one of his tabs. Never a password or file field; a sign-in page puts up
+      "sign in here yourself". Esc on the page stops it. Check: `--do=hands --hidden=1`.
+- [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
+      drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,
       and pictures (yours, ones Claude looked at, ones in answers); work between messages folds to its last 3 steps (t3.js lane).
 - [ ] Step 4, Claude does it. `click`, `type`, `scroll` inside a Kani tab only (never Windows input). Each step

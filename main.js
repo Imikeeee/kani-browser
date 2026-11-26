@@ -448,6 +448,7 @@ function popupHandler(at, opts = {}) {
         outlivesOpener: true,
         createWindow: (o) => {
           const id = createTab(target, { at: where, adopt: o.webContents, activate: disposition !== 'background-tab' });
+          if (opts.from && opts.from.claude) tabs.get(id).claude = true; // a tab Claude's tab opens is Claude's too
           return tabs.get(id).view.webContents;
         },
       };
@@ -1362,6 +1363,7 @@ function snapshot() {
         lang: t.lang && t.lang !== 'en' ? Tr.nameOf(t.lang) || t.lang : '',
         translated: t.tr ? t.tr.state : '',
         group: t.group,
+        claude: !!t.claude,
         phone: t.phone ? `${t.phone}, ${phoneOf(t.phone).w} × ${phoneOf(t.phone).h}` : '',
         // Ctrl+Shift+M: how wide the phone's side is, so the UI gives it its own ground instead of the page's picture
         twin: t.twin ? t.twin.side || 0 : 0,
@@ -1600,7 +1602,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   on('will-navigate', guard);
   on('will-redirect', guard);
   on('will-frame-navigate', (e) => mayNavigate(e.url) || local(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
-  const web = popupHandler(() => order.indexOf(id) + 1);
+  const web = popupHandler(() => order.indexOf(id) + 1, { from: t });
   wc.setWindowOpenHandler((d) => {
     enter(t.w);
     if (local(d.url)) {
@@ -3886,6 +3888,35 @@ function shotRun() {
       setTimeout(() => translateTab(order[0]), 6000);
       setTimeout(() => { const t = tabs.get(order[0]); console.log('TR after', t.tr && t.tr.state, 'lang', t.lang); }, 11000);
     }
+    // --do=hands: Claude's hands on tools/hands-test.html (a job form) in a tab of its own: fills the name, picks a
+    // country, ticks a checkbox drawn by the site, searches, is refused a password, then presses Submit, which
+    // must wait for Sean's Allow. Prints each answer and what the page heard; pictures the tab with the bar up.
+    else if (act === 'hands') {
+      const C = (ask) => claude.test(claudeHooks(), ask);
+      const pic = async (name) => tabs.has(order[order.length - 1]) && fs.writeFileSync(SHOT.replace(/\.png$/, `-${name}.png`), (await tabs.get(order[order.length - 1]).view.webContents.capturePage()).toPNG());
+      setTimeout(async () => {
+        try {
+          const r = await C({ do: 'open', url: pathToFileURL(path.join(__dirname, 'tools', 'hands-test.html')).href, newTab: true });
+          const id = r.id;
+          console.log('HANDS open:', r.error || r.title, 'mine:', r.mine, 'controls:', JSON.stringify(r.controls && r.controls.items));
+          const num = (re) => (r.controls.items.find((x) => re.test(x.name)) || {}).n;
+          const say = (what, x) => console.log('HANDS', what + ':', x.error || x.did || 'ok');
+          say('type name', await C({ do: 'type', tab: id, n: num(/full name/i), text: 'Sean K' }));
+          say('choose', await C({ do: 'type', tab: id, n: num(/country/i), text: 'canada' }));
+          say('tick', await C({ do: 'click', tab: id, n: num(/remote/i) }));
+          say('password', await C({ do: 'type', tab: id, n: num(/password/i), text: 'x' }));
+          say('search', await C({ do: 'type', tab: id, n: num(/search jobs/i), text: 'designer', enter: true }));
+          await pic('hands-cursor');
+          C({ do: 'click', tab: id, n: num(/submit application/i) }).then((x) => say('submit', x));
+          await new Promise((ok) => setTimeout(ok, 1500));
+          await pic('hands-bar');
+          console.log('HANDS page heard:', JSON.stringify(await tabs.get(id).view.webContents.executeJavaScript('out.textContent')));
+          console.log('HANDS strip mark:', tabs.get(id).claude, 'tabs:', order.length);
+        } catch (e) {
+          console.log('HANDS failed', e);
+        }
+      }, 3000);
+    }
     // --do=applink: the page sends itself to an app's link, as claude.ai does to finish the Claude app's sign-in; Kani must ask
     else if (act === 'applink') {
       setTimeout(() => activeWc().executeJavaScript(`location.href = '${arg('link') || 'kanitestapp://signed-in?x=1'}'`, true), 5000);
@@ -4644,12 +4675,17 @@ function claudeHooks() {
   const focused = () => [...wins].find((w) => !w.win.isDestroyed() && w.win.isFocused()) || here;
   return {
     tabs: () =>
-      [...tabs].filter(([, t]) => allowed(t)).map(([id, t]) => ({ id, title: t.title, url: t.url, active: activeOf(t.w) === id, front: t.w === focused(), onScreen: t.view.getVisible() })),
+      [...tabs].filter(([, t]) => allowed(t)).map(([id, t]) => ({ id, title: t.title, url: t.url, active: activeOf(t.w) === id, front: t.w === focused(), onScreen: t.view.getVisible(), claude: !!t.claude })),
     tab: (id) => {
       const w = focused();
       const n = id ? Number(id) : w && activeOf(w);
       const t = tabs.get(n);
-      return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized() } : null;
+      return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized(), front: t.w.win.isFocused(), claude: !!t.claude } : null;
+    },
+    // one of Sean's tabs he let Claude click and type in joins Claude's tabs
+    adopt: (id) => {
+      const t = tabs.get(Number(id));
+      if (t) (t.claude = true), push();
     },
     look: () => uiLook,
     // open: an address or words to search, in the tab he is on (or a new tab); gives the tab id it landed in
@@ -4660,7 +4696,14 @@ function claudeHooks() {
       const url = resolveInput(text);
       if (!url || !/^https?:|^file:/.test(url)) return null;
       const cur = tabs.get(activeId);
-      if (inNew || !cur || cur.app) return createTab(url, { at: cur ? order.indexOf(activeId) + 1 : order.length });
+      // Claude's own tabs sit together, after the last of them (or at the end), and carry its mark in the strip
+      if (inNew || !cur || cur.app) {
+        const last = order.reduce((at, x, i) => (tabs.get(x).claude && tabs.get(x).w === w ? i : at), -1);
+        const id = createTab(url, { at: last >= 0 ? last + 1 : order.length });
+        tabs.get(id).claude = true;
+        push();
+        return id;
+      }
       go({ text: url });
       return activeId;
     },

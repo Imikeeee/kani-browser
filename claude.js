@@ -1,11 +1,13 @@
 // The door Claude uses to see Kani's tabs (PLANS.md, "Claude in Kani"). Local only: it listens on 127.0.0.1, and
 // every ask must carry the key written to claude-door.json in the profile, which only Sean's own user can read.
 // What it can do: list the tabs, take a picture of one, read one's address and text, ring things on the page
-// for Sean to press, open a page, switch tabs and scroll. All inside Kani's own pages, never Windows input.
+// for Sean to press, open a page, switch tabs and scroll, and (hands.js) list what can be pressed, click, type and go
+// back, with a cursor he can watch. All inside Kani's own pages, never Windows input.
 // Private windows, the Mail tab and mail messages are never shown to it.
 const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
+const H = require('./hands');
 
 let hooks = null;
 let server = null;
@@ -53,27 +55,48 @@ async function pageText(wc, mode) {
   return (await wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]).catch(() => null)) || { text: '', part: 'all' };
 }
 
-// After an action: where the tab is now and what it says.
-async function after(id, extra, mode) {
+// Runs one of hands.js's functions in the page's Kani world with these arguments.
+const inPage = (wc, fn, ...args) =>
+  wc
+    .executeJavaScriptInIsolatedWorld(1999, [{ code: `(${H[fn].toString()})(${args.map((a) => JSON.stringify(a === undefined ? null : a)).join(',')})` }])
+    .catch((e) => ({ error: String((e && e.message) || e) }));
+
+// After an action: where the tab is now and what it says. hands: also what can be pressed on screen now, and
+// whether the page wants Sean to sign in (then a bar on the page tells him Claude is waiting for him).
+async function after(id, extra, mode, hands) {
   const t = hooks.tab(id);
   if (!t) return { error: 'The tab went somewhere Claude may not see.' };
   await settle(t.wc);
   const r = await pageText(t.wc, mode || 'main');
   const s = String(r.text || '');
-  return { ...extra, id: t.id, title: t.wc.getTitle() || t.title, url: t.wc.getURL() || t.url, text: s.slice(0, ACT_TEXT), cut: s.length > ACT_TEXT, part: r.part };
+  const max = hands ? 3000 : ACT_TEXT;
+  const out = { ...extra, id: t.id, title: t.wc.getTitle() || t.title, url: t.wc.getURL() || t.url, text: s.slice(0, max), cut: s.length > max, part: r.part, mine: t.claude };
+  if (hands) {
+    const c = await inPage(t.wc, 'controls');
+    if (c && c.items) out.controls = { ...c, items: c.items.filter((x) => !x.where), all: c.items.length };
+    const st = (await inPage(t.wc, 'status')) || {};
+    if (st.signIn) {
+      out.signIn = true;
+      inPage(t.wc, 'bar', 'is waiting: **sign in here yourself**, then tell Claude to carry on.', [['ok', 'OK']], hooks.look());
+    }
+  }
+  return out;
 }
 
+// Where the cursor last was in each tab, so on a new page it starts from there, not the middle.
+const cursors = new Map();
+
 // Every ask but the tab list shows in the Claude panel's "Your browser" strip: while it runs, then what came of it.
-const VERB = { look: 'Looked at', read: 'Read', point: 'Pointed on', open: 'Opened', switch: 'Switched to', scroll: 'Scrolled' };
+const VERB = { look: 'Looked at', read: 'Read', point: 'Pointed on', open: 'Opened', switch: 'Switched to', scroll: 'Scrolled', controls: 'Read the buttons on', click: 'Clicked', type: 'Typed', back: 'Went back on' };
+const HANDS = ['open', 'switch', 'scroll', 'click', 'type', 'back'];
 async function answer(ask) {
   if (!VERB[ask.do]) return answer_(ask);
-  const acts = ['open', 'switch', 'scroll'].includes(ask.do);
-  if (acts && !hooks.handsOn()) return { error: 'Sean has turned off Claude using his browser (Claude panel, Your browser). Ask him, or read and point instead.' };
+  if (HANDS.includes(ask.do) && !hooks.handsOn()) return { error: 'Sean has turned off Claude using his browser (Claude panel, Your browser). Ask him, or read and point instead.' };
   const t0 = hooks.tab(ask.do === 'open' ? null : ask.tab);
   const n = ++asks;
   hooks.did({ n, verb: VERB[ask.do], live: true, id: t0 && t0.id, title: ask.do === 'open' ? String(ask.url || '') : t0 ? t0.title : '' });
   const r = await answer_(ask);
-  const how = ask.do === 'scroll' && !r.error ? (r.scrolled >= 100 ? 'to the bottom' : r.scrolled <= 0 ? 'to the top' : r.scrolled + '% down') : '';
+  const how = r.error ? '' : ask.do === 'scroll' ? (r.scrolled >= 100 ? 'to the bottom' : r.scrolled <= 0 ? 'to the top' : r.scrolled + '% down') : r.did || '';
   hooks.did({ n, verb: VERB[ask.do], live: false, id: r.id || (t0 && t0.id), title: r.title || (t0 && t0.title) || '', url: r.url || '', how, error: r.error || '' });
   return r;
 }
@@ -85,7 +108,7 @@ async function answer_(ask) {
     const id = hooks.open(ask.url, !!ask.newTab);
     if (!id) return { error: 'Could not open that (only web pages and files).' };
     hooks.seen(id);
-    return after(id);
+    return after(id, {}, 'main', !!ask.newTab);
   }
   if (ask.do === 'switch') {
     if (!hooks.switchTo(ask.tab)) return { error: 'No such tab, or it is one Claude may not see (private, Mail).' };
@@ -132,6 +155,19 @@ async function answer_(ask) {
     await new Promise((ok) => setTimeout(ok, 300)); // pages that load more as you scroll
     return after(t.id, { scrolled: r.at }, 'screen');
   }
+  if (ask.do === 'controls') {
+    const c = await inPage(wc, 'controls');
+    if (!c || !c.items) return { error: 'Could not read what is on the page.' };
+    return { id: t.id, title: t.title, url: t.url, controls: { ...c, all: c.items.length }, mine: t.claude };
+  }
+  if (ask.do === 'back') {
+    const nav = wc.navigationHistory;
+    if (!nav.canGoBack()) return { error: 'This tab has nothing to go back to.' };
+    nav.goBack();
+    await new Promise((ok) => setTimeout(ok, 300));
+    return after(t.id, {}, 'screen', true);
+  }
+  if (ask.do === 'click' || ask.do === 'type') return hand(t, ask);
   if (ask.do === 'point') {
     if (!t.visible) return { error: 'That tab is not on screen. Ask Sean to show it first.' };
     const steps = (Array.isArray(ask.steps) ? ask.steps : []).slice(0, 8).map((s) => ({ text: String((s && s.text) || '').slice(0, 200), note: String((s && s.note) || '').slice(0, 80) }));
@@ -141,6 +177,100 @@ async function answer_(ask) {
     return r;
   }
   return { error: 'Unknown ask.' };
+}
+
+// click and type: number n from controls. Sean said (PLANS.md, step 4b): Claude works freely in its own tabs and asks
+// him first, in a bar on the page, before it presses anything that sends, posts, buys or deletes, before Enter in a
+// form that sends, and before it first uses one of his own tabs. It never types into a password field. When the tab
+// is on screen, the press and the typing are real input to that tab (menus that only listen to real input work)
+// after the cursor has glided there; when it is not, they happen inside the page.
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+async function hand(t, ask) {
+  const wc = t.wc;
+  const n = Math.round(Number(ask.n));
+  if (!(n > 0)) return { error: 'Say which thing by its number (n) from controls.' };
+  const st = (await inPage(wc, 'status')) || {};
+  if (st.stop) return { error: 'Sean pressed Esc on the page to stop you. Stop and ask him what he wants.' };
+  const L = await inPage(wc, 'locate', n);
+  if (!L || L.error) return { error: L && L.error !== 'gone' ? L.error : `Number ${n} is not on the page any more (it changed). Call controls again for fresh numbers.` };
+  const typing = ask.do === 'type';
+  if (L.password) return { error: 'That is a password field. Claude never types passwords: ask Sean to sign in himself.' };
+  if (L.file) return { error: 'That is a file field (an upload). Claude cannot pick files yet: ask Sean to choose the file himself.' };
+  if (typing && !L.field && !L.choice) return { error: `Number ${n} ("${L.label}") is not a field to type in. Click it instead.` };
+  if (L.covered && !L.choice) return { error: `Something covers number ${n} ("${L.label}"): "${L.covered}". Close or answer that first (look shows it).` };
+  const say = async (text) => {
+    if (!t.visible) return 'hidden';
+    hooks.switchTo(t.id);
+    const r = await inPage(wc, 'bar', text, [['yes', 'Allow'], ['no', 'Stop']], hooks.look());
+    return typeof r === 'string' ? r : 'none'; // the page went away while asking: no answer, not a no
+  };
+  const no = (r, what) =>
+    r === 'hidden'
+      ? { error: `That needs Sean's yes (${what}), and tab ${t.id} is not on screen where he can say it. Switch to it, or ask him in your reply.` }
+      : { error: r === 'none' ? `Sean did not answer whether you may ${what}. Ask him in your reply.` : `Sean said no to: ${what}. Stop and ask him what he wants instead.` };
+  // one of Sean's own tabs: he says yes once, and it joins Claude's tabs
+  if (!t.claude) {
+    const r = await say("wants to **click and type in this tab**. It joins Claude's tabs.");
+    if (r !== 'yes') return no(r, 'use one of his own tabs; open the page in a new tab of your own instead');
+    hooks.adopt(t.id);
+  }
+  const what = typing ? `type into "${L.label}"` : `press "${L.label}"`;
+  if (!typing && L.risky) {
+    const r = await say(`wants to press **${L.label || 'this'}**.`);
+    if (r !== 'yes') return no(r, what);
+  }
+  if (typing && ask.enter && L.enterSends) {
+    const r = await say(`wants to type in **${L.label || 'this field'}** and press **Enter**, which sends the form.`);
+    if (r !== 'yes') return no(r, what + ' and press Enter');
+  }
+  const real = t.visible;
+  const z = wc.getZoomFactor() || 1;
+  const glide = async () => {
+    await inPage(wc, 'cursor', L.x, L.y, cursors.get(t.id), true, hooks.look());
+    cursors.set(t.id, { x: L.x, y: L.y });
+  };
+  const press = async () => {
+    if (!real) return inPage(wc, 'poke', n, 'click');
+    await glide();
+    const p = { x: Math.round(L.x * z), y: Math.round(L.y * z) };
+    wc.sendInputEvent({ type: 'mouseMove', ...p });
+    wc.sendInputEvent({ type: 'mouseDown', ...p, button: 'left', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', ...p, button: 'left', clickCount: 1 });
+  };
+  if (!typing) {
+    await press();
+    await wait(350);
+    return after(t.id, { did: L.label ? `"${L.label.slice(0, 40)}"` : '' }, 'screen', true);
+  }
+  const text = String(ask.text == null ? '' : ask.text).slice(0, 20000);
+  if (L.choice) {
+    if (real) await glide();
+    const r = await inPage(wc, 'poke', n, 'choose', text);
+    if (!r || r.error) return { error: `"${text}" is not one of the choices in "${L.label}". controls lists them.` };
+    return after(t.id, { did: `"${r.chose.slice(0, 40)}"` }, 'screen', true);
+  }
+  if (real) {
+    await press();
+    await wait(120);
+    // typed as real keys only when Kani's window is the one in front, so it never takes the keyboard from elsewhere
+    if (t.front) wc.focus();
+    await inPage(wc, 'poke', n, 'focus', '', ask.clear);
+    if (text && t.front) wc.insertText(text);
+    await wait(80);
+    // some fields ignore text that does not come from keys: then it is set the way the page notices
+    const v = (await inPage(wc, 'poke', n, 'value')) || {};
+    if (text && !String(v.value || '').includes(text.slice(0, 30))) await inPage(wc, 'poke', n, 'fill', text, ask.clear);
+    if (ask.enter) {
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
+      wc.sendInputEvent({ type: 'char', keyCode: '\r' });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+    }
+  } else {
+    await inPage(wc, 'poke', n, 'fill', text, ask.clear);
+    if (ask.enter) await inPage(wc, 'poke', n, 'enter');
+  }
+  await wait(ask.enter ? 400 : 150);
+  return after(t.id, { did: `"${text.slice(0, 30)}${text.length > 30 ? '…' : ''}"` }, 'screen', true);
 }
 
 // Runs inside the page (in a world of its own): finds each thing by the words on it and draws a numbered ring
@@ -256,4 +386,10 @@ function close(file) {
   } catch {}
 }
 
-module.exports = { open, close };
+// Shot runs (--do=hands) ask the way a Claude chat does, without the door.
+function test(h, ask) {
+  hooks = h;
+  return answer(ask);
+}
+
+module.exports = { open, close, test };

@@ -1080,3 +1080,7 @@ body.wild .shelves .nm.sel { font-size: 17px; font-weight: 700; }
 body.wild .shelves .shelf { flex: none; overflow: visible; margin: 2px 0 12px; padding-bottom: 0; -webkit-mask: none; }
 body.wild .shelves { -webkit-mask: linear-gradient(#000 calc(100% - 60px), transparent); padding-bottom: 50px; }
 body.wild .shelves .more { align-self: flex-start; margin: -6px 0 12px; }
+/* ---------- Claude's own tabs: they sit together with a dotted line of the accent under them ---------- */
+.tab.cl { background-image: radial-gradient(circle, var(--c) 1.1px, transparent 1.4px); background-size: 6px 4px; background-repeat: repeat-x; background-position: 0 calc(100% - 1px); }
+.tab.cll { margin-left: 6px; }
+.tab.cl.on { background-image: radial-gradient(circle, currentColor 1.1px, transparent 1.4px); }

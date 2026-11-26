@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Hands test: a job form</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+  label { display: block; margin: 14px 0 4px; }
+  input[type=text], select, textarea { width: 100%; padding: 8px; font: inherit; box-sizing: border-box; }
+  .fancy input { opacity: 0; position: absolute; }
+  .fancy span { display: inline-block; padding: 6px 10px; border: 1px solid #888; border-radius: 6px; cursor: pointer; }
+  .fancy input:checked + span { background: #222; color: #fff; }
+  #out { margin-top: 20px; padding: 10px; background: #eee; white-space: pre-wrap; }
+</style>
+<form role="search" onsubmit="event.preventDefault(); log('searched: ' + this.q.value)">
+  <input type="search" name="q" aria-label="Search jobs" />
+</form>
+<h1>Apply: Product Designer</h1>
+<form id="apply" onsubmit="event.preventDefault(); log('SENT application')">
+  <label for="name">Full name</label>
+  <input type="text" id="name" required />
+  <label for="country">Country</label>
+  <select id="country"><option>Choose one</option><option>United States</option><option>Canada</option></select>
+  <label class="fancy"><input type="checkbox" id="remote" /><span>Open to remote</span></label>
+  <label for="why">Why us?</label>
+  <textarea id="why"></textarea>
+  <label for="pw">Password</label>
+  <input type="password" id="pw" />
+  <p><a href="#more" onclick="log('link pressed')">More about the role</a></p>
+  <button type="submit">Submit application</button>
+</form>
+<div id="out"></div>
+<script>
+  const log = (s) => (out.textContent += s + '\n');
+  document.querySelector('#name').addEventListener('input', (e) => log('name input, trusted=' + e.isTrusted + ': ' + e.target.value));
+  document.querySelector('#remote').addEventListener('change', (e) => log('remote ' + e.target.checked + ', trusted=' + e.isTrusted));
+  document.querySelector('#country').addEventListener('change', (e) => log('country ' + e.target.value));
+</script>

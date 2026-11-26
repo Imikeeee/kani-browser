@@ -1,0 +1,308 @@
+// Claude's hands on a page (PLANS.md, "Claude in Kani", step 4). Each function here is sent into the page as text
+// and runs in Kani's own world there (1999), apart from the page's scripts: they share the page's elements but not
+// its variables, so the page cannot see or change the list Claude works from.
+
+// The things on the page Claude can press or fill, numbered in page order. The list stays in the page until it
+// changes, so click and type can find number 7 again. Gives each one's kind, words, and value (never a password).
+function controls() {
+  const ACT =
+    'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],[role=tab],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=textbox],[role=searchbox],[contenteditable=""],[contenteditable=true],[onclick]';
+  const tidy = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const shown = (e) => {
+    const r = e.getBoundingClientRect();
+    const st = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity > 0.05;
+  };
+  // a checkbox drawn by the site is often a see-through input under its label: press the label instead
+  const target = (e) => {
+    if (shown(e)) return e;
+    if (e.labels && e.labels[0] && shown(e.labels[0])) return e.labels[0];
+    const p = e.parentElement;
+    return p && /^(INPUT)$/.test(e.tagName) && shown(p) && p.getBoundingClientRect().width < 400 ? p : null;
+  };
+  const name = (e) => {
+    let s = e.getAttribute('aria-label') || '';
+    const by = e.getAttribute('aria-labelledby');
+    if (!s && by) s = by.split(/\s+/).map((id) => (document.getElementById(id) || {}).innerText || '').join(' ');
+    if (!s && e.labels && e.labels.length) s = [...e.labels].map((l) => l.innerText).join(' ');
+    if (!s && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) s = e.placeholder || e.title || e.name || '';
+    if (!s) s = e.innerText || (e.tagName === 'INPUT' ? e.value : '') || e.title || e.alt || '';
+    if (!s) {
+      const img = e.querySelector('img[alt],svg title,[title]');
+      s = img ? img.alt || img.textContent || img.title : '';
+    }
+    return tidy(s).slice(0, 90);
+  };
+  const kind = (e) => {
+    const role = e.getAttribute('role');
+    const tag = e.tagName;
+    const type = (e.getAttribute('type') || '').toLowerCase();
+    if (tag === 'INPUT') {
+      if (['checkbox', 'radio', 'file', 'password'].includes(type)) return type === 'file' ? 'file field' : type === 'password' ? 'password field' : type;
+      if (['submit', 'button', 'reset', 'image'].includes(type)) return 'button';
+      return 'text field';
+    }
+    if (tag === 'TEXTAREA' || e.isContentEditable) return 'big text field';
+    if (tag === 'SELECT') return 'choice';
+    if (role === 'combobox') return 'choice field';
+    if (role === 'textbox' || role === 'searchbox') return 'text field';
+    if (role && role !== 'button' && role !== 'link') return role.replace('menuitem', 'menu item').replace('menu itemcheckbox', 'menu item');
+    if (tag === 'A' || role === 'link') return 'link';
+    return 'button';
+  };
+  const all = [...document.querySelectorAll(ACT)].filter((e) => !e.disabled && e.getAttribute('aria-disabled') !== 'true' && target(e));
+  // a span inside a button is the same press as the button: keep the outer one (fields always stay)
+  const set = new Set(all);
+  const list = all.filter((e) => {
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) return true;
+    for (let p = e.parentElement; p; p = p.parentElement) if (set.has(p) && !/^(INPUT|TEXTAREA|SELECT)$/.test(p.tagName)) return false;
+    return true;
+  }).slice(0, 300);
+  window.__kaniEls = list;
+  const items = list.map((e, i) => {
+    const r = target(e).getBoundingClientRect();
+    const k = kind(e);
+    const it = { n: i + 1, kind: k, name: name(e), where: r.bottom < 0 ? 'above' : r.top > innerHeight ? 'below' : '' };
+    if (k === 'checkbox' || k === 'radio') it.checked = !!e.checked;
+    else if (e.getAttribute('aria-checked')) it.checked = e.getAttribute('aria-checked') === 'true';
+    if (k === 'text field' || k === 'big text field') it.value = tidy(e.isContentEditable ? e.innerText : e.value).slice(0, 80);
+    if (k === 'choice') {
+      it.value = tidy(e.selectedOptions[0] ? e.selectedOptions[0].text : '');
+      it.options = [...e.options].slice(0, 15).map((o) => tidy(o.text)).filter(Boolean);
+      if (e.options.length > 15) it.options.push('and ' + (e.options.length - 15) + ' more');
+    }
+    if (k === 'file field') it.value = e.files && e.files[0] ? e.files[0].name : '';
+    if (e.getAttribute('aria-expanded')) it.open = e.getAttribute('aria-expanded') === 'true';
+    if (e.required || e.getAttribute('aria-required') === 'true') it.required = true;
+    return it;
+  });
+  // forms from another site sit in frames Kani cannot reach into: name them so Claude can open them on their own
+  const frames = [...document.querySelectorAll('iframe[src]')]
+    .filter((f) => shown(f) && f.getBoundingClientRect().width > 250 && f.getBoundingClientRect().height > 150)
+    .map((f) => f.src)
+    .filter((s) => /^https?:/.test(s))
+    .slice(0, 4);
+  return { items, frames, more: all.length > 300 };
+}
+
+// Finds number n again, scrolls it on screen, and says where its middle is, what it is, whether something covers it,
+// and whether pressing it could send, post, buy or delete something (then Sean says yes first).
+function locate(n) {
+  const e = (window.__kaniEls || [])[n - 1];
+  if (!e || !e.isConnected) return { error: 'gone' };
+  const tidy = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const shown = (x) => {
+    const r = x.getBoundingClientRect();
+    const st = getComputedStyle(x);
+    return r.width > 1 && r.height > 1 && st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity > 0.05;
+  };
+  const at = shown(e) ? e : (e.labels && e.labels[0]) || e.parentElement;
+  let r = at.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) {
+    at.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    r = at.getBoundingClientRect();
+  }
+  // long things (a whole row that is a link) are pressed near their words, not in the empty middle
+  const x = r.left + Math.min(r.width / 2, 60);
+  const y = r.top + r.height / 2;
+  const hit = document.elementFromPoint(x, y);
+  const mine = (h) => !h || at.contains(h) || h.contains(at) || e.contains(h) || (h.tagName === 'LABEL' && h.control === e) || (h.closest && h.closest('label') && h.closest('label').control === e);
+  const label = tidy(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText || e.value || e.placeholder || e.title || '').slice(0, 80);
+  const tag = e.tagName;
+  const type = (e.getAttribute('type') || '').toLowerCase();
+  const field = (tag === 'INPUT' && !['checkbox', 'radio', 'submit', 'button', 'reset', 'image', 'file'].includes(type)) || tag === 'TEXTAREA' || e.isContentEditable || /^(textbox|searchbox|combobox)$/.test(e.getAttribute('role') || '');
+  // a search box sends nothing anyone else sees: its form is never asked about
+  const form = e.form || e.closest('form');
+  const searchy = (f) => !!f && (f.getAttribute('role') === 'search' || !!f.querySelector('input[type=search],[role=searchbox]') || /search/i.test((f.action || '') + ' ' + (f.id || '') + ' ' + (f.className || '')) || [...f.querySelectorAll('input:not([type=hidden])')].length === 1);
+  const WORDS = /\b(send|submit|post|publish|tweet|reply|comment|buy|order|pay|checkout|check out|purchase|apply|follow|subscribe|unsubscribe|like|delete|remove|confirm|sign up|register|book|reserve|donate|transfer|share|place|unfollow|block|report)\b/i;
+  const submits = tag === 'BUTTON' ? (type || 'submit') === 'submit' && !!form : tag === 'INPUT' && (type === 'submit' || type === 'image');
+  const risky = !field && (WORDS.test(label) || (submits && !searchy(form)));
+  return {
+    x,
+    y,
+    w: innerWidth,
+    h: innerHeight,
+    label,
+    tag,
+    field,
+    choice: tag === 'SELECT',
+    password: type === 'password',
+    file: type === 'file',
+    risky,
+    enterSends: field && !!form && !searchy(form) && tag !== 'TEXTAREA',
+    covered: mine(hit) ? '' : tidy(hit.getAttribute('aria-label') || hit.innerText || hit.tagName).slice(0, 60),
+  };
+}
+
+// The cursor Sean watches: an arrow in the look's colour with "Claude" beside it, gliding to where Claude will
+// press. It fades when Claude has been still a while. Esc on the page stops Claude (window.__kaniStop).
+function cursor(x, y, from, press, look) {
+  let c = window.__kaniCur;
+  if (!c || !c.host.isConnected) {
+    const host = document.createElement('kani-cursor');
+    host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+    const root = host.attachShadow({ mode: 'closed' });
+    const col = (look && look.c && look.c.trim()) || '#e8590c';
+    const ink = (look && look.a && look.a.trim()) || '#fff';
+    root.innerHTML = `<style>
+.c{position:fixed;left:0;top:0;transition:transform .5s cubic-bezier(.3,.7,.2,1),opacity .4s;will-change:transform;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.c.fade{opacity:0}
+.tag{position:absolute;left:18px;top:20px;background:${col};color:${ink};font:600 11px/1 system-ui,sans-serif;padding:4px 7px;border-radius:5px;white-space:nowrap}
+.p{position:fixed;width:28px;height:28px;margin:-14px 0 0 -14px;border:2px solid ${col};border-radius:50%;animation:p .5s ease-out forwards}
+@keyframes p{from{transform:scale(.4);opacity:1}to{transform:scale(1.6);opacity:0}}
+</style><div class="c"><svg width="22" height="24" viewBox="0 0 22 24"><path d="M2 1.5 2 19.5 7 15 10.5 22.5 14 21 10.6 13.6 17.5 13.2Z" fill="${col}" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="tag">Claude</span></div>`;
+    const el = root.querySelector('.c');
+    el.style.transition = 'none';
+    el.style.transform = `translate(${from ? from.x : innerWidth / 2}px, ${from ? from.y : innerHeight / 2}px)`;
+    const key = (e) => {
+      if (e.key !== 'Escape' || !e.isTrusted) return;
+      window.__kaniStop = true;
+      el.querySelector('.tag').textContent = 'Stopped';
+    };
+    addEventListener('keydown', key, true);
+    document.documentElement.append(host);
+    el.getBoundingClientRect();
+    el.style.transition = '';
+    c = window.__kaniCur = { host, root, el, x: from ? from.x : innerWidth / 2, y: from ? from.y : innerHeight / 2, fade: 0 };
+  }
+  c.el.classList.remove('fade');
+  c.el.querySelector('.tag').textContent = 'Claude';
+  const far = Math.hypot(x - c.x, y - c.y);
+  c.el.style.transform = `translate(${x}px, ${y}px)`;
+  c.x = x;
+  c.y = y;
+  clearTimeout(c.fade);
+  c.fade = setTimeout(() => c.el.classList.add('fade'), 8000);
+  return new Promise((ok) =>
+    setTimeout(() => {
+      if (press) {
+        const p = document.createElement('div');
+        p.className = 'p';
+        p.style.left = x + 'px';
+        p.style.top = y + 'px';
+        c.root.append(p);
+        setTimeout(() => p.remove(), 600);
+      }
+      ok(true);
+    }, far < 4 ? 60 : 520),
+  );
+}
+
+// Sean's yes or no, in a bar at the top of the page: "Claude wants to press Submit application" Allow / Stop.
+// Only his own clicks count (a page's script cannot press Allow). Gives 'yes', 'no', or 'none' after 3 minutes.
+// With only an OK button it is a notice and goes away on its own after a minute.
+function bar(text, buttons, look) {
+  const old = window.__kaniBar;
+  if (old) old('none');
+  const host = document.createElement('kani-ask');
+  host.style.cssText = 'all:initial;position:fixed;left:0;right:0;top:12px;display:flex;justify-content:center;pointer-events:none;z-index:2147483647';
+  const root = host.attachShadow({ mode: 'closed' });
+  const col = (look && look.c && look.c.trim()) || '#e8590c';
+  const ground = (look && look.a && look.a.trim()) || '#fff';
+  const ink = (look && look.b && look.b.trim()) || '#1b1b1b';
+  root.innerHTML = `<style>
+.b{pointer-events:auto;display:flex;align-items:center;gap:10px;max-width:min(640px,calc(100vw - 32px));padding:8px 8px 8px 14px;border-radius:10px;background:${ground};color:${ink};border:2px solid ${col};box-shadow:0 8px 28px rgba(0,0,0,.35);font:500 13px/1.35 system-ui,sans-serif;animation:in .25s cubic-bezier(.3,.7,.2,1)}
+.t{flex:1;min-width:0}
+.t b{font-weight:650}
+button{all:unset;cursor:pointer;padding:6px 12px;border-radius:7px;font:600 12.5px/1 system-ui,sans-serif;border:1.5px solid ${col};color:${ink}}
+button.y{background:${col};color:${ground}}
+@keyframes in{from{transform:translateY(-14px);opacity:0}}
+</style><div class="b"><span class="t"></span></div>`;
+  const b = root.querySelector('.b');
+  const t = root.querySelector('.t');
+  t.append('Claude ', ...String(text).split('**').map((s, i) => (i % 2 ? Object.assign(document.createElement('b'), { textContent: s }) : s)));
+  return new Promise((ok) => {
+    const end = (v) => {
+      clearTimeout(cap);
+      removeEventListener('keydown', key, true);
+      host.remove();
+      window.__kaniBar = null;
+      ok(v);
+    };
+    for (const [k, word] of buttons) {
+      const btn = document.createElement('button');
+      btn.textContent = word;
+      if (k === 'yes' || k === 'ok') btn.className = 'y';
+      btn.addEventListener('click', (e) => e.isTrusted && end(k));
+      b.append(btn);
+    }
+    const key = (e) => e.isTrusted && e.key === 'Escape' && ((window.__kaniStop = true), end('no'));
+    addEventListener('keydown', key, true);
+    const cap = setTimeout(() => end('none'), buttons.length > 1 ? 180000 : 60000);
+    window.__kaniBar = end;
+    document.documentElement.append(host);
+  });
+}
+
+// When the tab is not on screen, presses and typing happen inside the page instead of as real input.
+function poke(n, how, text, clear) {
+  const e = (window.__kaniEls || [])[n - 1];
+  if (!e || !e.isConnected) return { error: 'gone' };
+  if (how === 'click') {
+    const at = e.labels && getComputedStyle(e).opacity < 0.05 ? e.labels[0] || e : e;
+    at.click();
+    return { ok: true };
+  }
+  if (how === 'focus') {
+    e.focus();
+    if (clear !== false) {
+      if (typeof e.select === 'function') e.select();
+      else if (e.isContentEditable) {
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+      }
+    } else if (typeof e.setSelectionRange === 'function' && /text|search|url|tel|email|^$/.test(e.type || '')) {
+      e.setSelectionRange(e.value.length, e.value.length);
+    }
+    return { ok: document.activeElement === e || e.contains(document.activeElement) };
+  }
+  if (how === 'fill') {
+    // set the way a framework (React and the like) notices: the browser's own setter, then input and change
+    if (e.isContentEditable) {
+      e.focus();
+      if (clear !== false) e.textContent = '';
+      e.textContent += text;
+    } else {
+      const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, (clear !== false ? '' : e.value) + text);
+    }
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+    return { ok: true };
+  }
+  if (how === 'value') return { value: String(e.isContentEditable ? e.innerText : e.value || '') };
+  if (how === 'choose') {
+    const want = String(text).replace(/\s+/g, ' ').trim().toLowerCase();
+    const opts = [...e.options];
+    const tidy = (o) => o.text.replace(/\s+/g, ' ').trim().toLowerCase();
+    const o = opts.find((o) => tidy(o) === want) || opts.find((o) => tidy(o).startsWith(want)) || opts.find((o) => tidy(o).includes(want)) || opts.find((o) => o.value.toLowerCase() === want);
+    if (!o) return { error: 'no such option' };
+    e.value = o.value;
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+    return { chose: o.text.trim() };
+  }
+  if (how === 'enter') {
+    const opt = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true };
+    e.dispatchEvent(new KeyboardEvent('keydown', opt));
+    e.dispatchEvent(new KeyboardEvent('keyup', opt));
+    if (e.form && typeof e.form.requestSubmit === 'function') e.form.requestSubmit();
+    return { ok: true };
+  }
+  return { error: 'unknown' };
+}
+
+// Whether the page wants Sean to sign in (a password field on screen), and whether Esc was pressed on it.
+function status() {
+  const pw = [...document.querySelectorAll('input[type=password]')].some((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(e).visibility !== 'hidden';
+  });
+  const stop = !!window.__kaniStop;
+  window.__kaniStop = false;
+  return { signIn: pw, stop };
+}
+
+module.exports = { controls, locate, cursor, bar, poke, status };

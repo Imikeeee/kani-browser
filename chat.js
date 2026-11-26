@@ -1,6 +1,6 @@
 // The Claude panel's engine (PLANS.md, "Claude in Kani", step 3). It runs Claude Code, signed in as Sean, so it is
 // the same Claude as his chats and costs his plan, not an API key. Claude gets only the Kani tools (tabs, read,
-// look, point, and open, switch, scroll while Your browser is on) and web search: no files, no commands. One conversation at a time; New starts a fresh one.
+// look, point, and open, switch, scroll, controls, click, type, back while Your browser is on) and web search: no files, no commands. One conversation at a time; New starts a fresh one.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -10,7 +10,9 @@ const SAY = [
   "You live in a panel beside the page in Sean's Kani browser.",
   '"This page", "here" and the like mean the tab he is on: use the kani tools to see it (read first, look when the layout matters).',
   'When he asks where something is or how to do something on the page, ring it with point, then say it in one line.',
-  'You can open a page, switch tabs and scroll (open, switch, scroll) when that helps; you cannot click or type on pages. Replies are short and plain: a few lines, no headings.',
+  'You can open pages, switch tabs and scroll, and click and type on pages: controls numbers what can be pressed or filled, then click and type take a number; back goes back.',
+  'Do work for him in tabs of your own (open with newTab: true); he watches a cursor do it. Before anything that sends, posts, buys or deletes, a bar on the page asks him, so just go ahead; if he says no, stop and ask.',
+  'Never type a password: when a page wants a sign-in, tell him to sign in himself and wait. Replies are short and plain: a few lines, no headings.',
 ].join(' ');
 
 let proc = null;
@@ -34,7 +36,7 @@ function start() {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--tools', 'WebSearch', '--strict-mcp-config', '--mcp-config', JSON.stringify(mcp),
-    '--allowedTools', 'mcp__kani__tabs,mcp__kani__read,mcp__kani__look,mcp__kani__point,mcp__kani__open,mcp__kani__switch,mcp__kani__scroll,WebSearch',
+    '--allowedTools', 'mcp__kani__tabs,mcp__kani__read,mcp__kani__look,mcp__kani__point,mcp__kani__open,mcp__kani__switch,mcp__kani__scroll,mcp__kani__controls,mcp__kani__click,mcp__kani__type,mcp__kani__back,WebSearch',
     '--append-system-prompt', SAY,
   ];
   if (pick.model) args.push('--model', pick.model);
@@ -69,7 +71,7 @@ function start() {
   });
 }
 
-const TOOL_SAY = { mcp__kani__read: 'Reading the page', mcp__kani__look: 'Looking at the page', mcp__kani__point: 'Pointing', mcp__kani__tabs: 'Checking your tabs', mcp__kani__open: 'Opening a page', mcp__kani__switch: 'Switching tabs', mcp__kani__scroll: 'Scrolling', WebSearch: 'Searching the web' };
+const TOOL_SAY = { mcp__kani__read: 'Reading the page', mcp__kani__look: 'Looking at the page', mcp__kani__point: 'Pointing', mcp__kani__tabs: 'Checking your tabs', mcp__kani__open: 'Opening a page', mcp__kani__switch: 'Switching tabs', mcp__kani__scroll: 'Scrolling', mcp__kani__controls: 'Reading the buttons', mcp__kani__click: 'Clicking', mcp__kani__type: 'Typing', mcp__kani__back: 'Going back', WebSearch: 'Searching the web' };
 
 function read(j) {
   if (j.session_id) session = j.session_id;

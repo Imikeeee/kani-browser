@@ -35,7 +35,8 @@ const TOOLS = [
   },
   {
     name: 'open',
-    description: "Open an address (or words to search) in Sean's Kani browser, in the tab he is on or a new tab. Gives back the address it ended on and the page's text.",
+    description:
+      "Open an address (or words to search) in Sean's Kani browser, in the tab he is on or a new tab. newTab: true opens it in a tab of your own (Claude's tabs sit together and carry your mark): use that for any work you do for him, so his own tabs stay his. Gives back the address it ended on and the page's text (and, in your own tab, what can be pressed).",
     inputSchema: { type: 'object', properties: { url: { type: 'string', description: 'Address, or words to search' }, newTab: { type: 'boolean' } }, required: ['url'] },
   },
   {
@@ -48,7 +49,50 @@ const TOOLS = [
     description: "Scroll a tab in Sean's Kani browser: down or up by screens (amount, default 1), or to the top or bottom. Gives back how far down it is and the text now on screen.",
     inputSchema: { type: 'object', properties: { tab: { type: 'number', description: 'Tab id from tabs' }, direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'] }, amount: { type: 'number' } } },
   },
+  {
+    name: 'controls',
+    description:
+      "Everything on a tab in Sean's Kani browser that can be pressed or filled, numbered: links, buttons, fields with what is in them, checkboxes, choices with their options. click and type take these numbers. Numbers last until the page changes; after click or type you get the ones on screen again.",
+    inputSchema: { type: 'object', properties: { tab: { type: 'number', description: 'Tab id from tabs' } } },
+  },
+  {
+    name: 'click',
+    description:
+      "Press thing number n (from controls) on a tab in Sean's Kani browser. A cursor he can watch glides there first. Pressing something that sends, posts, buys or deletes, or first using one of his own tabs, waits for his Allow on the page. Gives back what is on screen after and what can be pressed now.",
+    inputSchema: { type: 'object', properties: { tab: { type: 'number', description: 'Tab id from tabs' }, n: { type: 'number', description: 'Number from controls' } }, required: ['n'] },
+  },
+  {
+    name: 'type',
+    description:
+      "Type into field number n (from controls) on a tab in Sean's Kani browser; for a choice (a drop-down), text picks the option with those words. Replaces what is in the field unless clear: false. enter: true presses Enter after (asks Sean first when that sends a form). Never a password field: Sean signs in himself.",
+    inputSchema: {
+      type: 'object',
+      properties: { tab: { type: 'number', description: 'Tab id from tabs' }, n: { type: 'number', description: 'Number from controls' }, text: { type: 'string' }, enter: { type: 'boolean' }, clear: { type: 'boolean' } },
+      required: ['n', 'text'],
+    },
+  },
+  {
+    name: 'back',
+    description: "Go back one page in a tab in Sean's Kani browser. Gives back what is on screen and what can be pressed.",
+    inputSchema: { type: 'object', properties: { tab: { type: 'number', description: 'Tab id from tabs' } } },
+  },
 ];
+
+// The numbered list of what can be pressed, one line each: 12 text field "Email" = "sean@…" (required)
+function listed(c, onScreen) {
+  if (!c) return '';
+  const line = (x) =>
+    `${x.n} ${x.kind} "${x.name}"` +
+    (x.value !== undefined && x.value !== '' ? ` = "${x.value}"` : '') +
+    (x.checked !== undefined ? (x.checked ? ' [x]' : ' [ ]') : '') +
+    (x.open !== undefined ? (x.open ? ' (open)' : ' (closed)') : '') +
+    (x.required ? ' (required)' : '') +
+    (x.options ? ` options: ${x.options.join(' | ')}` : '') +
+    (x.where ? ` (${x.where} the screen)` : '');
+  const head = onScreen ? `On screen to press or fill (${c.items.length} of ${c.all} on the page; controls for all):` : `To press or fill (${c.all}${c.more ? ', first 300' : ''}):`;
+  const frames = c.frames && c.frames.length ? `\nPart of this page is another site's frame that click and type cannot reach; open it on its own to work in it: ${c.frames.join(', ')}` : '';
+  return `\n\n${head}\n${c.items.map(line).join('\n') || '(nothing)'}${frames}`;
+}
 
 function ask(body) {
   let door;
@@ -59,7 +103,8 @@ function ask(body) {
   }
   return new Promise((done) => {
     const req = http.request(
-      { host: '127.0.0.1', port: door.port, method: 'POST', headers: { 'x-kani-key': door.key, 'content-type': 'application/json' }, timeout: 40000 },
+      // long enough for Sean to answer an Allow / Stop bar (it gives up itself after 3 minutes)
+      { host: '127.0.0.1', port: door.port, method: 'POST', headers: { 'x-kani-key': door.key, 'content-type': 'application/json' }, timeout: 200000 },
       (res) => {
         let s = '';
         res.on('data', (c) => (s += c));
@@ -81,11 +126,22 @@ function ask(body) {
 async function call(name, args) {
   const r = await ask({ ...(args || {}), do: name });
   if (r.error) return { content: [{ type: 'text', text: r.error }], isError: true };
-  if (name === 'tabs') return { content: [{ type: 'text', text: r.tabs.map((t) => `${t.id}${t.active && t.front ? ' (he is here)' : t.active ? ' (front of its window)' : ''}  ${t.title}\n   ${t.url}`).join('\n') || 'No tabs.' }] };
+  if (name === 'tabs') return { content: [{ type: 'text', text: r.tabs.map((t) => `${t.id}${t.active && t.front ? ' (he is here)' : t.active ? ' (front of its window)' : ''}${t.claude ? ' (yours)' : ''}  ${t.title}\n   ${t.url}`).join('\n') || 'No tabs.' }] };
   if (name === 'point') return { content: [{ type: 'text', text: r.steps.map((s) => `${s.step}. "${s.text}": ${s.found ? 'ringed, on "' + s.on + '"' : 'not found on the page'}`).join('\n') }] };
   if (name === 'look') return { content: [{ type: 'text', text: `${r.title}\n${r.url}` }, { type: 'image', data: r.png, mimeType: 'image/png' }] };
+  if (name === 'controls') return { content: [{ type: 'text', text: `Tab ${r.id}: ${r.title}\n${r.url}${r.mine ? '' : "\n(one of Sean's own tabs: the first click or type asks him)"}${listed(r.controls)}` }] };
   if (r.part === 'screen' || ['open', 'switch'].includes(name))
-    return { content: [{ type: 'text', text: `Tab ${r.id}: ${r.title}\n${r.url}${r.scrolled !== undefined ? `\n${r.scrolled}% of the way down. On screen:` : ''}\n\n${r.text}${r.cut ? '\n\n(cut short; read for all of it)' : ''}` }] };
+    return {
+      content: [
+        {
+          type: 'text',
+          text:
+            `Tab ${r.id}: ${r.title}\n${r.url}${r.scrolled !== undefined ? `\n${r.scrolled}% of the way down. On screen:` : ''}\n\n${r.text}${r.cut ? '\n\n(cut short; read for all of it)' : ''}` +
+            listed(r.controls, true) +
+            (r.signIn ? `\n\nThis page asks Sean to sign in. Never type a password: stop and tell him to sign in himself in tab ${r.id} (a bar on the page says so), then carry on when he says.` : ''),
+        },
+      ],
+    };
   return { content: [{ type: 'text', text: `${r.title}\n${r.url}\n\n${r.text}${r.cut ? '\n\n(cut short)' : ''}${r.part === 'main' ? '\n\n(main part only; full: true for the whole page)' : ''}` }] };
 }
 

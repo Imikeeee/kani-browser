@@ -760,6 +760,9 @@ function renderTabs(anim) {
     const ix = S.tabs.indexOf(t);
     const same = (o) => !!t.group && !!o && o.group === t.group;
     el.classList.toggle('grp', !!t.group);
+    // Claude's own tabs sit together with its mark (PLANS.md, Claude in Kani, step 4)
+    el.classList.toggle('cl', !!t.claude);
+    el.classList.toggle('cll', !!t.claude && !(S.tabs[ix - 1] && S.tabs[ix - 1].claude));
     el.classList.toggle('gl', same(S.tabs[ix - 1]));
     el.classList.toggle('gr', same(S.tabs[ix + 1]));
     const snd = t.muted ? 'muted' : t.audible ? 'sound' : '';
@@ -3960,8 +3963,8 @@ function buildClaude(root) {
         'div',
         { class: 'head' },
         h('span', null, 'Your browser'),
-        h('span', { class: 'state' }, !on ? 'Claude only reads and points' : live ? 'Claude is using it' : hands.length ? 'Last used ' + ago(hands[0].at) : 'Claude can open, switch and scroll'),
-        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop Claude opening, switching and scrolling tabs' : 'Let Claude open, switch and scroll tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
+        h('span', { class: 'state' }, !on ? 'Claude only reads and points' : live ? 'Claude is using it' : hands.length ? 'Last used ' + ago(hands[0].at) : 'Claude can open, click and type'),
+        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop Claude opening, clicking and typing in tabs' : 'Let Claude open, click and type in tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
       ),
       ...hands.map((x) =>
         h(
