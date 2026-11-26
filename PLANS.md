@@ -252,8 +252,9 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       page chat is a T3 chat in T3, the chat graph and search. The panel reopens the chat it was in after a restart
       (settings.claudeWhere). The 11 older page chats stay as Claude Code transcripts under each account's
       projects/C--Users-B4TTL-AppData-Roaming-Kani-claude-panel.
-- [ ] Give Claude a task (Sean, 11-26): Ctrl+Shift+E, "Give Claude a task" in > commands and the tab strip's menu
-      open a box; Claude works in its own tab, Kani shows it, and a small card shows its steps with Stop.
+- [x] Give Claude a task (Sean, 11-26): Ctrl+Shift+E, "Give Claude a task" in > commands and the tab strip's menu
+      open the bar as "What should Claude do?"; Enter starts a Kani chats chat; Claude's own tabs come to the front as it
+      opens them; a pill by the Claude button shows what it is doing now with Stop, then "Done:" and its answer.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,

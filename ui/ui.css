@@ -1084,3 +1084,15 @@ body.wild .shelves .more { align-self: flex-start; margin: -6px 0 12px; }
 .tab.cl { background-image: radial-gradient(circle, var(--c) 1.1px, transparent 1.4px); background-size: 6px 4px; background-repeat: repeat-x; background-position: 0 calc(100% - 1px); }
 .tab.cll { margin-left: 6px; }
 .tab.cl.on { background-image: radial-gradient(circle, currentColor 1.1px, transparent 1.4px); }
+/* ---------- Give Claude a task: what Claude is doing now, by the Claude button (Ctrl+Shift+E) ---------- */
+#task { display: flex; align-items: center; gap: 7px; height: 26px; max-width: min(360px, 32vw); margin-right: 4px; padding: 0 3px 0 10px; border-radius: 8px; background: color-mix(in oklch, var(--c) 22%, transparent); color: var(--b); font-size: 12px; cursor: pointer; -webkit-app-region: no-drag; }
+#task[hidden] { display: none; }
+#task:hover { background: color-mix(in oklch, var(--c) 32%, transparent); }
+#task .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+#task.busy .dot { animation: taskdot 1.1s ease-in-out infinite; }
+@keyframes taskdot { 50% { transform: scale(.55); opacity: .5; } }
+#task .who { flex: none; font-weight: 650; }
+#task .doing { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
+#task.bad .doing { color: var(--c); opacity: 1; }
+#tools #task button.end { flex: none; width: auto; height: 20px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 650; background: var(--c); color: var(--a); }
+#tools #task.done button.end { background: transparent; color: var(--b); font-size: 14px; padding: 0 6px; }

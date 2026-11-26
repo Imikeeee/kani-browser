@@ -2027,6 +2027,7 @@ function onKey(e, input, tab) {
   else if (c && !s && k === 'm') cmd('mail');
   else if (c && !s && k === 'j') cmd('downloads');
   else if (c && s && k === 'j') cmd('jobs');
+  else if (c && s && k === 'e') cmd('bar', 'claude'); // Give Claude a task
   else if (c && !s && k === 'e') cmd('claude');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
@@ -2071,6 +2072,7 @@ function tabMenu(id) {
     { label: 'Reload', hint: 'Ctrl+R', enabled: !!t.url && !t.app, click: () => wc.reload() },
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
+    { label: 'Give Claude a task…', hint: 'Ctrl+Shift+E', click: () => cmd('bar', 'claude') },
     { label: 'Move to a new window', enabled: order.length > 1, click: () => tabOut(id, null) },
     ...(t.url && !t.app ? [{ label: 'View as a phone', submenu: phoneItems(id) }] : []),
     { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
@@ -3548,6 +3550,8 @@ function setupIpc() {
     win.webContents.startDrag({ file: d.path, icon: dragIcon(d.path) });
   });
   // The Claude panel (chat.js): what Sean writes goes to Claude, what Claude says goes back to the window he wrote in.
+  // the Stop on the Claude task pill (ui.js taskDraw): the same as Pause
+  on('claude:halt', () => claudeHalt());
   on('chat:send', (m) => {
     // a string, or { text, files: [paths chat:files gave] }: pictures among them go to Claude as pictures
     const text = typeof m === 'string' ? m : m && typeof m.text === 'string' ? m.text : '';

@@ -1132,6 +1132,7 @@ function actions() {
   }
   if (t && t.group) add('Untile this page', '', () => retile('untile', t.id));
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
+  add('Give Claude a task', 'Ctrl+Shift+E', () => openBar('claude'), { stay: true });
   add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
   add('History', 'Ctrl+H', () => openSheet('history'), { stay: true });
@@ -1160,6 +1161,12 @@ async function fill() {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (s) => words.every((w) => s.toLowerCase().includes(w));
   // > lists every command. A command typed by its exact name goes first, so Enter runs it.
+  // Give Claude a task: what is typed is the task
+  if (bar.mode === 'claude') {
+    bar.items = text ? [{ kind: 'Give Claude', title: text, sub: 'it works in tabs of its own while you watch', run: () => claudeTask(text) }] : [];
+    bar.sel = 0;
+    return drawList();
+  }
   const cmds = text.startsWith('>');
   if (cmds) {
     const rest = text.slice(1).trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1202,7 +1209,7 @@ function drawList() {
     ...bar.items.map((it, i) => {
       const lead = it.pair
         ? h('span', { class: 'dot', style: `background:linear-gradient(135deg, ${it.pair.a} 50%, ${it.pair.c || it.pair.b} 50%)` })
-        : it.host || it.icon ? fav(it.icon, it.host) : h('span', { class: 'fav' }, it.kind === 'Action' ? '›' : '⌕');
+        : it.host || it.icon ? fav(it.icon, it.host) : h('span', { class: 'fav' }, it.kind === 'Give Claude' ? ico('claude') : it.kind === 'Action' ? '›' : '⌕');
       const li = h('li', { class: i === bar.sel ? 'sel' : '' }, lead, h('span', { class: 'name' }, it.title), h('span', { class: 'sub' }, it.sub || ''), h('span', { class: 'kind' }, it.kind));
       li.addEventListener('mousemove', () => i !== bar.sel && ((bar.sel = i), markSel()));
       li.addEventListener('click', (e) => runItem(it, { ctrl: e.ctrlKey, shift: e.shiftKey }));
@@ -1236,7 +1243,8 @@ async function openBar(m) {
   const tile = m === 'newtile';
   if (tile) m = 'new';
   bar.tile = tile;
-  $('#hint').replaceChildren(...(tile ? ['Enter adds it as a tile', 'Ctrl+Enter in a tab of its own', 'Esc to close'] : ['Enter to open', 'Ctrl+Enter in a new tab', 'Shift+Enter beside this page', 'Esc to close']).map((s) => h('span', null, s)));
+  q.placeholder = m === 'claude' ? 'What should Claude do? It works in tabs of its own while you watch' : 'Search, type an address, or > for every command';
+  $('#hint').replaceChildren(...(m === 'claude' ? ['Enter: Claude starts', 'Pause or Stop ends it', 'Esc to close'] : tile ? ['Enter adds it as a tile', 'Ctrl+Enter in a tab of its own', 'Esc to close'] : ['Enter to open', 'Ctrl+Enter in a new tab', 'Shift+Enter beside this page', 'Esc to close']).map((s) => h('span', null, s)));
   if (ui === 'bar' && bar.mode === m) return q.select();
   if (ui) await closeUi(true);
   ui = 'bar';
@@ -3388,6 +3396,7 @@ api.on('chat', (ev) => {
     if (i >= 0) hands[i] = { ...hands[i], ...ev, at: Date.now() };
     else hands.unshift({ ...ev, at: Date.now() });
     hands.length = Math.min(hands.length, 5);
+    taskDraw();
     return handsDraw();
   }
   if (where.project) return;
@@ -3413,6 +3422,62 @@ const where = { project: '', thread: '', ptitle: '', title: '' };
 const isPageProj = (p) => !!p && /[\\/]kani-chats[\\/]?$/i.test(p.root || '');
 const pageProj = () => t3Projects.find(isPageProj);
 let whereBack = false; // the chat he was in has been brought back after a restart
+
+// Give Claude a task (Ctrl+Shift+E, Sean 11-26): the task starts a chat in Kani chats; Claude works in tabs of its own
+// (they come to the front as it opens them) and the pill by the Claude button says what it is doing now, with Stop.
+// Click the pill: Claude's tab while it works, the chat once it is done.
+let task = null; // { thread, text, busy, said, at }
+let taskPoll = 0;
+async function claudeTask(text) {
+  if (!t3Projects.length) t3Projects = (await api.invoke('t3', { do: 'projects' })) || [];
+  const p = pageProj();
+  if (!p) return (await openSheet('claude'), say('Kani chats is not a T3 project here, so the task went to the panel instead.'), claudeAsk(text));
+  const c = S.settings.claude || {};
+  const note = "\n\n(Given from Kani's Give Claude a task: Sean is watching you work. Do it in tabs of your own (open with newTab: true), using controls, click and type. When it is done, or you need him, say so in a few lines.)";
+  task = { thread: '', text, busy: true, said: '', at: Date.now() };
+  taskDraw();
+  const r = await api.invoke('t3', { do: 'start', project: p.id, text: text + note, provider: c.acct, model: c.model });
+  if (!r || !r.id) return (task = { ...task, busy: false, said: (r && r.error) || 'T3 is not open, so Claude could not start.', bad: true }), taskDraw();
+  task.thread = r.id;
+  task.project = p.id;
+  clearTimeout(taskPoll);
+  taskPoll = setTimeout(taskCheck, 5000);
+}
+async function taskCheck() {
+  if (!task || !task.thread) return;
+  const r = await api.invoke('t3', { do: 'show', thread: task.thread });
+  if (r && !r.error) {
+    const last = [...(r.messages || [])].reverse().find((m) => m.who === 'claude');
+    task.busy = !!r.busy;
+    task.said = last ? String(last.text || '').replace(/\s+/g, ' ').trim() : '';
+  }
+  taskDraw();
+  if (task.busy) taskPoll = setTimeout(taskCheck, 4000);
+}
+function taskDraw() {
+  const el = $('#task');
+  if (!el) return;
+  if (!task) return (el.hidden = true);
+  el.hidden = false;
+  const now = hands.find((x) => x.live) || hands[0];
+  const doing = task.busy ? (now && now.at > task.at ? now.verb + ' ' + (now.how || now.title || '') : 'Starting: ' + task.text) : task.bad ? task.said : 'Done: ' + (task.said || task.text);
+  el.className = task.busy ? 'busy' : task.bad ? 'bad' : 'done';
+  el.title = task.busy ? 'Claude is doing: ' + task.text + '\nClick to watch it in its tab' : 'Click for the chat';
+  el.onclick = async () => {
+    const tab = hands.find((x) => x.id && x.at > task.at);
+    if (task.busy && tab) return api.send('tab:activate', tab.id);
+    if (!task.thread) return;
+    await openSheet('claude');
+    setTimeout(() => claudePick({ project: task.project, thread: task.thread }), 60);
+  };
+  const end = h('button', { class: 'end', title: task.busy ? 'Stop Claude (Pause does this from any app)' : 'Close' }, task.busy ? 'Stop' : '×');
+  end.onclick = (e) => {
+    e.stopPropagation();
+    if (task.busy) api.send('claude:halt');
+    else (task = null), clearTimeout(taskPoll), taskDraw();
+  };
+  el.replaceChildren(h('span', { class: 'dot' }), h('span', { class: 'who' }, 'Claude'), h('span', { class: 'doing' }, doing), end);
+}
 let t3Poll = 0;
 let t3Projects = []; // T3's projects, kept so the list shows at once the next time
 const t3Chats = new Map(); // project id -> its chats, kept the same way
@@ -4466,7 +4531,8 @@ function buildAbout() {
     ['Bookmarks', 'Brought over from Vivaldi, as folders and a searchable list. No bookmark bar.', 'Ctrl+B', () => openSheet('marks')],
     ['Proton Pass', 'The real extension, loaded inside the browser.', 'Ctrl+Shift+X', go(() => api.send('pass:open'))],
     ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', 'Ctrl+M', () => openMail()],
-    ['Claude', 'Ask about the page you are on. It reads and looks at the page, rings what to press, and can open pages, switch tabs and scroll.', 'Ctrl+E', go(() => openSheet('claude'))],
+    ['Claude', 'Ask about the page you are on. It reads and looks at the page, rings what to press, and can open pages, click and type in tabs of its own.', 'Ctrl+E', go(() => openSheet('claude'))],
+    ['Give Claude a task', 'Say what to do; Claude does it in tabs of its own while you watch its cursor. Pause stops it from any app.', 'Ctrl+Shift+E', go(() => openBar('claude'))],
     ['Downloads', 'What you downloaded, with progress. Drag a finished file anywhere.', 'Ctrl+J', go(() => openSheet('downloads'))],
     ['Applications', 'Jobs you applied to and ones you started, with the files each one got.', 'Ctrl+Shift+J', go(() => openSheet('jobs'))],
     ['History', 'Search what you read.', 'Ctrl+H', go(() => openSheet('history'))],
