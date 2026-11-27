@@ -212,22 +212,24 @@ function tint(pal) {
   const rule = (k) => {
     const P = K.pal;
     const clear = P.see === 'clear';
+    const bgRef = clear ? P.glass || mix(P.a, light(P.a) < 0.5 ? [48, 48, 48] : [225, 225, 225], 0.55) : P.a;
     const [head, aq] = k.split('-');
     const al = +aq / 20;
     const type = head[0];
     if (type === 't' || type === 'L') {
       let c;
-      if (type === 'L') c = css(readable(P.c, P.a, 3.5), al);
+      if (type === 'L') c = css(readable(P.c, bgRef, clear ? 4.5 : 3.5), al);
       else {
         // Quiet text (times, counts, 'Translated from') stays dimmer than the main text but never below 4.5:1;
-        // a five tone look has a quiet ink of its own for it.
+        // on Clear, check against the actual glass tone so text stays crisp over blurred wallpaper.
         const t = +head.slice(1) / 10;
-        c = P.e && t < 0.8 ? css(readable(P.e, P.a, 4.5)) : css(readable(mix(P.a, P.b, 0.55 + 0.45 * t), P.a, 4.5), al);
+        const need = clear ? 5.2 : 4.5;
+        c = P.e && t < 0.8 ? css(readable(P.e, bgRef, need)) : css(readable(mix(P.a, P.b, 0.55 + 0.45 * t), bgRef, need), al);
       }
       return `[data-ki="${k}"]${X}{color:${c}!important}`;
     }
     let c;
-    if (type === 'm') c = css(head[1] === 'L' ? readable(P.c, P.a, 3) : mix(P.a, P.b, 0.8), al); // icons take the text colour
+    if (type === 'm') c = css(head[1] === 'L' ? readable(P.c, bgRef, clear ? 4.5 : 3) : mix(P.a, P.b, 0.8), al); // icons take the text colour
     else {
       // Grounds stay near the page's; the further one was from the site's own, the more ink it takes. A four or five
       // tone look gives cards and boxes their own surface tone.
@@ -236,12 +238,12 @@ function tint(pal) {
       // Planet and Clear: whatever was the page's own ground opens up, so the world or the desktop shows through.
       const open = P.see && dd < 0.06;
       if (type === 'o' || type === 'f') c = css(ground, al); // menus, dialogs and boxes over other parts never open up
-      else if (clear && type === 'l') c = css(mix(P.a, P.b, 0.5), 0.16 * al); // a hairline or thin track is a line
+      else if (clear && type === 'l') c = css(P.b, 0.14 * al); // a hairline or thin track is a crisp glass line
       // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the colour the glass has
       // on screen where Kani has read it (P.glass; bar() paints the glass's colours right where the bar sits on top),
       // else the ground pulled most of the way to the grey Windows puts under the blur.
       else if (clear && type === 'p') c = P.glass ? css(P.glass, 0.88) : css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6);
-      else if (clear) c = open ? 'transparent' : css(mix(P.a, P.b, 0.5), 0.1 * al); // cards are faint panes
+      else if (clear) c = open ? 'transparent' : css(mix(P.a, P.b, 0.35), Math.min(0.32, 0.18 * al)); // cards are frosted panes
       else c = open ? 'transparent' : css(ground, al);
     }
     return `[data-kg="${k}"]${X}{background-color:${c}!important}`;
@@ -257,7 +259,7 @@ function tint(pal) {
       // YouTube's ambient mode paints a blurred copy of the video behind the player, up under the header: on a tinted
       // page it showed as a near-black block.
       '#cinematics,#cinematics-container,ytd-watch-flexy #cinematics{display:none!important}',
-      `[data-kb]${X}{border-color:${css(mix(P.a, P.b, 0.22))}!important}`,
+      `[data-kb]${X}{border-color:${P.see === 'clear' ? css(P.b, 0.14) : css(mix(P.a, P.b, 0.22))}!important}`,
     ];
     // Clear: no frosting anywhere on the page. Over a see-through page Chromium draws a site's frosting black (X's top
     // bar), and draws no blur at all for ours.
