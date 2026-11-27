@@ -123,13 +123,18 @@
     const bento = h('div', { class: 'hb-bento' }, mailCard, aiCard, gridCard);
     wrap.append(dock, bento);
 
-    // Hydrate Mail asynchronously
-    api
-      .invoke('mail', { do: 'list' })
-      .then((res) => {
-        const accts = (res && res.accounts) || [];
+    // Hydrate Mail asynchronously using Kani's real mail IPC (accounts + cached inbox)
+    Promise.all([
+      api.invoke('mail', { do: 'accounts' }).catch(() => []),
+      api
+        .invoke('mail', { do: 'inbox', cached: true })
+        .then((r) => (r && r.messages ? r : api.invoke('mail', { do: 'inbox' })))
+        .catch(() => null),
+    ])
+      .then(([accts, res]) => {
+        accts = Array.isArray(accts) ? accts : [];
         const msgs = (res && res.messages) || [];
-        if (!accts.length && !msgs.length) {
+        if (!accts.length) {
           mailBody.replaceChildren(
             h('button', { class: 'hb-row', onclick: () => onOpenMail && onOpenMail() }, h('span', { class: 'hb-rname' }, 'Connect Gmail in Mail'), h('span', { class: 'hb-rmeta' }, 'Ctrl+M'))
           );
@@ -137,8 +142,8 @@
         }
         const nodes = [];
         for (const a of accts.slice(0, 2)) {
-          const mine = msgs.filter((m) => m.account === a.id || m.account === a.email).slice(0, 2);
-          const unread = msgs.filter((m) => (m.account === a.id || m.account === a.email) && m.unread).length;
+          const mine = msgs.filter((m) => m.acct === a.id).slice(0, 2);
+          const unread = msgs.filter((m) => m.acct === a.id && !m.seen).length;
           nodes.push(
             h(
               'div',
@@ -146,7 +151,7 @@
               h(
                 'div',
                 { class: 'hb-acct-top' },
-                h('span', null, h('i', { class: 'hb-dot', style: `background:${a.color || 'var(--c)'}` }), a.name || a.email || 'Mail'),
+                h('span', null, h('i', { class: 'hb-dot', style: `background:${a.color || 'var(--c)'}` }), a.label || a.name || a.email || 'Mail'),
                 unread ? h('span', { class: 'hb-cnt' }, String(unread)) : null
               ),
               ...(mine.length

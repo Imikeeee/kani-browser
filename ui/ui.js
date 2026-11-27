@@ -2413,7 +2413,7 @@ function buildMail(root) {
   let found = null;
   let boxes = {}; // each account's folders and labels, as its provider has them
   let place = null; // null is the inbox; else { name, use } (that kind of folder in every account) or { name, acct, path }
-  let cat = 'primary'; // which of Gmail's tabs; '' is the whole inbox
+  let cat = ''; // which of Gmail's tabs; '' is the whole inbox
   const CAT = { primary: 'Primary', promotions: 'Promotions', social: 'Social', updates: 'Updates', forums: 'Forums' };
   const USES = [['\\Inbox', 'Inbox'], ['\\Flagged', 'Starred'], ['\\Sent', 'Sent'], ['\\Drafts', 'Drafts'], ['\\All', 'All mail'], ['\\Archive', 'Archive'], ['\\Junk', 'Spam'], ['\\Trash', 'Trash']];
   const ofAcct = () => (found || msgs).filter((m) => cur === 'all' || m.acct === cur);
