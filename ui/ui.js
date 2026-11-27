@@ -1644,7 +1644,21 @@ async function showHome(quiet) {
   const title = wild
     ? h('h1', null, h('span', null, now.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + part), h('b', null, now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })))
     : h('h1', null, date);
-  const col = h('div', { class: 'col' }, title, h('div', { class: 'body' }, nav, grid, more));
+  const bentoEl = window.KaniHomeBento
+    ? window.KaniHomeBento.create({
+        h,
+        api,
+        leaveTo,
+        tasksAll,
+        working,
+        onOpenMail: () => openSheet('mail'),
+        onOpenHub: () => {
+          claudeView = 'docs';
+          claudeOpen();
+        },
+      })
+    : null;
+  const col = h('div', { class: 'col' }, title, h('div', { class: 'body' }, bentoEl, nav, grid, more));
   if (wild) {
     const scenes = [['garden', 'Night garden'], ['sea', 'Deep sea'], ['reef', 'Coral reef'], ['desert', 'Night desert'], ['aurora', 'Northern lights'], ['cycle', 'Always changing']];
     const cur = S.settings.wildScene || 'cycle';
