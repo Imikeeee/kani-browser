@@ -260,10 +260,10 @@ document.addEventListener('click', (e) => {
 // A touchpad sends many small moves, so they are added up into steps.
 let wheelSum = 0;
 window.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey || e.defaultPrevented) return;
+  if (!e.ctrlKey) return;
   e.preventDefault();
   wheelSum += e.deltaY;
-  if (Math.abs(wheelSum) < 60) return;
+  if (Math.abs(wheelSum) < 30) return;
   ipcRenderer.send('page:zoom', wheelSum < 0 ? 1 : -1);
   wheelSum = 0;
-}, { passive: false });
+}, { passive: false, capture: true });
