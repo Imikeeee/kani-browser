@@ -757,7 +757,7 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 /* full page */
 #sheet.full { top: 0; bottom: 0; left: 0; right: 0; width: auto; max-width: none; margin: 0; resize: none; }
 #sheet.full > header { cursor: default; }
-#sheet.full .hub-wrap { max-width: 1120px !important; width: 100%; margin-inline: auto; }
+#sheet.full .hub-wrap { max-width: 1160px !important; width: 100%; margin-inline: auto; padding: 0 32px 24px !important; }
 
 /* ---------- tiles setting as pictures ---------- */
 
