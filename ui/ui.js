@@ -4331,17 +4331,25 @@ function buildLook() {
       ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep')),
       ...group('Kept', kept, isKept && h('button', { class: 'opt', title: 'Puts it back among the rolled', onclick: () => set({ kept: kept.filter((p) => p.id !== cur.id), rolls: [cur, ...(S.settings.rolls || []).filter((p) => p.id !== cur.id)].slice(0, 8) }) }, 'Remove')),
     );
-    [...presets.querySelectorAll(':scope > .pairs > .pair')].forEach((b, i) => b.classList.toggle('sel', !cur && i === pair));
+    presets.querySelectorAll('.pair[data-i]').forEach((b) => b.classList.toggle('sel', !cur && +b.dataset.i === pair));
   };
-  let box = null;
-  let group = '';
-  PAIRS.forEach((p, i) => {
-    if (p.g !== group) {
-      group = p.g;
-      box = h('div', { class: 'pairs' });
-      presets.append(h('h3', null, group), box);
+  // The looks by how many tones they have, then by mood (Sean 11-26). A look's place in PAIRS is what is saved, so
+  // the list keeps its order and only the panel sorts it.
+  const tonesOf = (p) => (p.e ? 5 : p.d ? 4 : p.c ? 3 : 2);
+  const moodOf = (p) => (['Soft', 'Loud'].includes(p.g) ? p.g : p.dark ? 'Dark' : 'Light');
+  for (const n of [2, 3, 4, 5]) {
+    const mine_ = PAIRS.map((p, i) => [p, i]).filter(([p]) => tonesOf(p) === n);
+    presets.append(h('h3', null, ['Two', 'Three', 'Four', 'Five'][n - 2] + ' tones'));
+    for (const mood of ['Dark', 'Soft', 'Light', 'Loud']) {
+      const these = mine_.filter(([p]) => moodOf(p) === mood);
+      if (!these.length) continue;
+      const box = h('div', { class: 'pairs' });
+      presets.append(h('h4', { class: 'mood' }, mood), box);
+      for (const [p, i] of these) pairBtn(p, i, box);
     }
-    const btn = h('button', { class: 'pair' + (!s.custom && i === s.pair ? ' sel' : ''), title: p.name, style: `background:${stripOf(p)};color:${nameInk(p)}` }, h('span', null, p.name));
+  }
+  function pairBtn(p, i, box) {
+    const btn = h('button', { class: 'pair' + (!s.custom && i === s.pair ? ' sel' : ''), 'data-i': String(i), title: p.name, style: `background:${stripOf(p)};color:${nameInk(p)}` }, h('span', null, p.name));
     btn.addEventListener('click', () => {
       presets.querySelectorAll('.pair').forEach((b) => b.classList.toggle('sel', b === btn));
       hue.value = 0;
@@ -4349,7 +4357,7 @@ function buildLook() {
       set({ pair: i, custom: null, hue: 0, swap: false });
     });
     box.append(btn);
-  });
+  }
   drawMine();
   hue.addEventListener('input', () => set({ hue: +hue.value }));
   const strength = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.strength ?? 100) });
