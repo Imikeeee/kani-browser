@@ -1243,7 +1243,7 @@ function drawList() {
     ...bar.items.map((it, i) => {
       const lead = it.pair
         ? h('span', { class: 'dot', style: `background:linear-gradient(135deg, ${it.pair.a} 50%, ${it.pair.c || it.pair.b} 50%)` })
-        : it.host || it.icon ? fav(it.icon, it.host) : h('span', { class: 'fav' }, it.kind === 'Give Claude' ? ico('claude') : it.kind === 'Action' ? '›' : '⌕');
+        : it.host || it.icon ? fav(it.icon, it.host) : h('span', { class: 'fav' }, /^Give /.test(it.kind) ? ico('claude') : it.kind === 'Action' ? '›' : '⌕');
       const li = h('li', { class: i === bar.sel ? 'sel' : '' }, lead, h('span', { class: 'name' }, it.title), h('span', { class: 'sub' }, it.sub || ''), h('span', { class: 'kind' }, it.kind));
       li.addEventListener('mousemove', () => i !== bar.sel && ((bar.sel = i), markSel()));
       li.addEventListener('click', (e) => runItem(it, { ctrl: e.ctrlKey, shift: e.shiftKey }));
@@ -4862,52 +4862,94 @@ sheet.addEventListener('dblclick', (e) => {
   placeSheet();
 });
 
-// What the browser does, said plainly. A row with a key can be clicked to try it.
+// What Kani does (the i button, > What Kani can do): every feature in one plain line with its key, grouped as Tabs,
+// Pages, Claude, Mail and Look, and a field that finds one by any word. A row that can be tried opens it.
+let aboutFind = () => {};
 function buildAbout() {
   const go = (fn) => () => closeUi().then(fn);
-  const works = [
-    ['One bar for everything', 'Search, addresses, open tabs, bookmarks, history and commands in the same field.', 'Ctrl+L', go(() => openBar('edit'))],
-    ['Tabs that make room', 'The tab you are on grows into the address field. The rest shrink to their icons.', 'Ctrl+T', go(() => openBar('new'))],
-    ['Step back', 'Every open tab as a card, filling the window. Arrow keys and Enter to pick one.', 'Ctrl+Space', go(() => openOver())],
-    ['Tiling', 'Up to four pages side by side in one window.', 'Shift+click a tab'],
-    ['Colours', `${PAIRS.length} presets, a hue slider and a swap. The whole browser takes the colours.`, 'Ctrl+,', () => openSheet('look')],
-    ['Home', 'Your most used sites with their last screenshot, and headlines. Shows when no tab is open.'],
-    ['Bookmarks', 'Brought over from Vivaldi, as folders and a searchable list. No bookmark bar.', 'Ctrl+B', () => openSheet('marks')],
-    ['Proton Pass', 'The real extension, loaded inside the browser.', 'Ctrl+Shift+X', go(() => api.send('pass:open'))],
-    ['Mail', 'Every account in one inbox. Flip between accounts, read, reply and write from any of them.', 'Ctrl+M', () => openMail()],
-    ['Claude', 'Ask about the page you are on. It reads and looks at the page, rings what to press, and can open pages, click and type in tabs of its own.', 'Ctrl+E', go(() => openSheet('claude'))],
-    ['Give Claude a task', 'Say what to do; Claude does it in tabs of its own while you watch its cursor. Pause stops it from any app.', 'Ctrl+Shift+E', go(() => openBar('claude'))],
-    ['Downloads', 'What you downloaded, with progress. Drag a finished file anywhere.', 'Ctrl+J', go(() => openSheet('downloads'))],
-    ['Applications', 'Jobs you applied to and ones you started, with the files each one got.', 'Ctrl+Shift+J', go(() => openSheet('jobs'))],
-    ['History', 'Search what you read.', 'Ctrl+H', go(() => openSheet('history'))],
-    ['Find on page', '', 'Ctrl+F', go(() => openFind())],
+  const GROUPS = [
+    ['Tabs', [
+      ['One bar', 'Search, addresses, open tabs, bookmarks and history in one field. Start with > for every command.', 'Ctrl+L', go(() => openBar('edit'))],
+      ['New tab and home', 'Your sites with their last picture, and headlines.', 'Ctrl+T', go(() => openBar('new'))],
+      ['Step back', 'Every tab as a card filling the window. Arrows and Enter pick one.', 'Ctrl+Space', go(() => openOver())],
+      ['Switch tabs', 'Ctrl+Tab switches when you let go. Ctrl+1 to 8 jump to a tab, Ctrl+9 to the last.', 'Ctrl+Tab'],
+      ['Tiling', 'Up to four pages side by side. Right-click a tab for left, right, above or below.', 'Shift+click a tab'],
+      ['Desktop and phone', 'The page beside its phone version, which follows it as you browse.', 'Ctrl+Shift+M'],
+      ['Tab colours', 'Each tab takes its site’s colour; pick another from 24.', 'Right-click a tab'],
+      ['Sleeping tabs', 'Tabs you have not used for a while sleep and keep their picture; a click wakes them.', 'Look > Tabs sleep after'],
+      ['Windows', 'A new window, a private one, or drag a tab out of the strip to give it a window of its own.', 'Ctrl+N'],
+      ['Reopen what you closed', 'Tabs and windows come back. Recently closed and Trash sit in History.', 'Ctrl+Shift+T'],
+      ['Bookmarks', 'Folders and a searchable list. Ctrl+D bookmarks the page you are on.', 'Ctrl+B', () => openSheet('marks')],
+      ['History', 'Search what you read.', 'Ctrl+H', go(() => openSheet('history'))],
+      ['Downloads', 'With progress. Drag a finished file anywhere.', 'Ctrl+J', go(() => openSheet('downloads'))],
+      ['Applications', 'Jobs you applied to and the files each one got.', 'Ctrl+Shift+J', go(() => openSheet('jobs'))],
+    ]],
+    ['Pages', [
+      ['Find on page', '', 'Ctrl+F', go(() => openFind())],
+      ['Zoom', 'Per site, remembered.', 'Ctrl + and −'],
+      ['Translate', 'A page in another language shows Translate; click again for the original.', 'Right-click > Translate'],
+      ['Picture in picture', 'Also on its own when you leave a tab playing video.', 'Alt+P'],
+      ['Proton Pass', 'The real extension, inside Kani.', 'Ctrl+Shift+X', go(() => api.send('pass:open'))],
+      ['Autofill', 'Addresses fill a whole form. Cards fill after Windows Hello, never the security code.', ''],
+      ['Emoji', 'Into whatever you are typing on the page.', 'Ctrl+.'],
+      ['Save, source, print', 'Save the page, view its source, print it. F12 opens DevTools.', 'Ctrl+S'],
+      ['Ad and tracker blocking', 'The shield shows what it blocked on this site and can pause it there.', ''],
+      ['Locked pages', 'Every page runs in its own box. Camera, microphone, location and notifications are refused unless you allow them. No telemetry, no sync.', ''],
+    ]],
+    ['Claude', [
+      ['Ask about this page', 'Claude reads and looks at the page, rings what to press, and can open pages, click and type in tabs of its own.', 'Ctrl+E', go(() => claudeOpen())],
+      ['Give a task', 'Say what to do and pick the model and reasoning (Claude, or Gemini through Antigravity). It works in tabs of its own while you watch its cursor.', 'Ctrl+Shift+E', go(() => openBar('claude'))],
+      ['Tab group or own window', 'Each task’s tabs sit together under a label with the model and task, in their own colour, or in a Kani window of their own.', 'In the task bar'],
+      ['Tasks', 'A live picture of the task’s tab, its steps, Stop, and a field to tell it more.', '', go(() => taskPanel())],
+      ['It asks first', 'Before anything that sends, posts, buys or deletes, and before using one of your own tabs. It never types a password; sign-ins are yours.', ''],
+      ['Stop everything', 'Pause or Scroll Lock, from any app, stops every model at once. Your browser On and Off sits in the Claude panel.', 'Pause'],
+      ['Off-limits sites', 'Banks, payments, crypto and password sites stay closed until you press Allow on the panel line.', ''],
+      ['Pictures', 'Claude can list a page’s pictures and save them at full size into Downloads\\Claude.', ''],
+    ]],
+    ['Mail', [
+      ['One inbox', 'Every account together, each with its nickname and colour.', 'Ctrl+M', go(() => openMail())],
+      ['Write', 'Formatting, Cc and Bcc, attachments, and people offered as you type.', ''],
+      ['Star, unread, snooze', 'S stars, U marks unread, B snoozes until later, tomorrow or the weekend.', 'S · U · B'],
+      ['Gmail tabs', 'Primary, Promotions, Social, Updates and Forums, with Starred, Sent, Drafts and the rest beside them.', ''],
+    ]],
+    ['Look', [
+      ['Look and settings', 'Everything below, in one panel.', 'Ctrl+,', () => openSheet('look')],
+      ['Colours', 'Looks of two to five tones grouped by mood, Roll for a new one, hue and strength.', ''],
+      ['Materials', 'Matte, Glass, Clear (the window over your desktop, with Clarity), Planet and Wild.', ''],
+      ['Websites take the colours', 'Pages are tinted to the look; the site menu switches a site to Off, Tint or Reader.', ''],
+      ['Panels', 'Float, dock left or right, or fill the window. Drag a panel’s top to an edge to dock it.', ''],
+      ['Sounds', 'Off, Quiet, Normal or Loud.', ''],
+      ['Claude panel text', 'Bigger and smaller with Ctrl and the wheel while the pointer is in the panel.', 'Ctrl + and −'],
+    ]],
   ];
-  const safe = [
-    'Every page runs in its own locked box and cannot reach your files or the browser itself.',
-    'Camera, microphone, location and notifications are refused unless you allow them.',
-    'Nothing was copied from Vivaldi except bookmarks. No cookies, no passwords.',
-    'No telemetry, no accounts, no sync. Your data stays in a folder on this PC.',
-  ];
-  const missing = [
-    'Mail: drafts that save themselves, conversations, a signature per account, Outlook.',
-    'Claude clicking and typing for you, after asking first.',
-    'A home page you can arrange: your own feeds, pinned sites, sections.',
-    'Safe Browsing warnings and automatic Chromium updates.',
-  ];
+  const box = h('input', { class: 'filter', placeholder: 'Find a feature or a key', spellcheck: 'false' });
+  const nav = h('nav', { class: 'hnav' });
+  const body = h('div', { class: 'help' });
+  const row = ([name, line, key, run]) => h(run ? 'button' : 'div', { class: 'hrow' + (run ? ' go' : ''), title: run ? 'Try it' : '', onclick: run || null }, h('b', null, name), key ? h('kbd', null, key) : '', line ? h('span', null, line) : '');
+  const draw = () => {
+    const words = box.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (r) => words.every((w) => r.slice(0, 3).join(' ').toLowerCase().includes(w));
+    const shown = GROUPS.map(([g, rows]) => [g, rows.filter((r) => !words.length || hit(r) || g.toLowerCase() === words.join(' '))]).filter(([, rows]) => rows.length);
+    body.replaceChildren(
+      ...shown.map(([g, rows]) => h('section', { id: 'help-' + g }, h('h2', null, g), ...rows.map(row))),
+      shown.length ? '' : h('p', { class: 'hint' }, 'Nothing by that name. Try one word, or a key like Ctrl+E.'),
+    );
+    nav.replaceChildren(...GROUPS.map(([g]) => h('button', { class: shown.some(([x]) => x === g) ? '' : 'off', onclick: () => ((box.value = ''), draw(), $('#help-' + g, body).scrollIntoView({ block: 'start', behavior: 'smooth' })) }, g)));
+  };
+  box.addEventListener('input', draw);
+  // Enter tries the first thing found; Down goes into the list
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') ($('.hrow.go', body) || {}).click?.();
+    if (e.key === 'ArrowDown') e.preventDefault(), ($('.hrow.go', body) || {}).focus?.();
+  });
+  aboutFind = (q) => ((box.value = q), draw());
+  draw();
   sheet.replaceChildren(
-    h('header', null, h('h1', null, 'What Kani does'), h('p', null, 'Your own browser. Chromium inside, everything you see is ours.')),
-    h(
-      'div',
-      { class: 'scroll look' },
-      h(
-        'div',
-        null,
-        h('h2', null, 'Working now'),
-        h('div', { class: 'feats' }, works.map(([name, line, key, run]) => h(run ? 'button' : 'div', { class: 'feat', onclick: run || null }, h('b', null, name), h('i', null, key || ''), h('span', null, line)))),
-      ),
-      h('div', null, h('h2', null, 'Security'), h('ul', { class: 'plain' }, safe.map((t) => h('li', null, t))), h('h2', null, 'Not built yet'), h('ul', { class: 'plain' }, missing.map((t) => h('li', null, t)))),
-    ),
+    h('header', null, h('h1', null, 'What Kani does'), h('p', null, 'Every feature and its key. Click one to try it.')),
+    h('div', { class: 'hbar' }, box, nav),
+    h('div', { class: 'scroll' }, body),
   );
+  setTimeout(() => box.focus(), 60);
 }
 
 /* ---------- closing whatever is open ---------- */
