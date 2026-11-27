@@ -38,7 +38,7 @@ function start() {
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--tools', 'WebSearch', '--strict-mcp-config', '--mcp-config', JSON.stringify(mcp),
-    '--allowedTools', 'mcp__kani__tabs,mcp__kani__read,mcp__kani__look,mcp__kani__point,mcp__kani__open,mcp__kani__switch,mcp__kani__scroll,mcp__kani__controls,mcp__kani__click,mcp__kani__type,mcp__kani__back,WebSearch',
+    '--allowedTools', 'mcp__kani__tabs,mcp__kani__read,mcp__kani__look,mcp__kani__point,mcp__kani__open,mcp__kani__switch,mcp__kani__scroll,mcp__kani__controls,mcp__kani__click,mcp__kani__type,mcp__kani__back,mcp__kani__images,mcp__kani__save_image,mcp__kani__close,WebSearch',
     '--append-system-prompt', SAY,
   ];
   if (pick.model) args.push('--model', pick.model);

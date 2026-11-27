@@ -43,7 +43,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -3614,6 +3614,14 @@ function setupIpc() {
   // The Claude panel (chat.js): what Sean writes goes to Claude, what Claude says goes back to the window he wrote in.
   // the Stop on the Claude task pill (ui.js taskDraw): the same as Pause
   on('claude:halt', () => claudeHalt());
+  // Allow folder on the panel's line for a save Claude was turned away from: that folder joins Downloads\Claude
+  on('claude:savedir', (dir) => {
+    dir = String(dir || '');
+    if (!path.isAbsolute(dir)) return;
+    const now = settings.claudeSaveDirs && settings.claudeSaveDirs.length ? settings.claudeSaveDirs : [path.join(app.getPath('downloads'), 'Claude')];
+    if (!now.includes(dir)) settings.claudeSaveDirs = [...now, path.resolve(dir)];
+    push();
+  });
   on('chat:send', (m) => {
     // a string, or { text, files: [paths chat:files gave] }: pictures among them go to Claude as pictures
     const text = typeof m === 'string' ? m : m && typeof m.text === 'string' ? m.text : '';
@@ -4009,6 +4017,37 @@ function shotRun() {
           console.log('HANDS strip mark:', tabs.get(id).claude, 'tabs:', order.length);
         } catch (e) {
           console.log('HANDS failed', e);
+        }
+      }, 3000);
+    }
+    // --do=pics --open=<page> --savedir=<dir>: lists the pictures, saves the largest and number 2 into savedir, tries
+    // a folder outside it, opens a second tab of Claude's own (so the first is in the background), looks at the first
+    // and saves that picture, closes the second, and is refused closing one of Sean's tabs.
+    else if (act === 'pics') {
+      settings.claudeSaveDirs = [path.resolve(arg('savedir') || app.getPath('temp'))];
+      const C = (ask) => claude.test(claudeHooks(), ask);
+      setTimeout(async () => {
+        try {
+          const own = order[0];
+          const a = await C({ do: 'open', url: arg('open'), newTab: true });
+          await new Promise((ok) => setTimeout(ok, 2500));
+          const im = await C({ do: 'images', tab: a.id });
+          console.log('PICS images:', im.error || im.images.items.length, JSON.stringify((im.images || { items: [] }).items.slice(0, 3)));
+          const s1 = await C({ do: 'save_image', tab: a.id, n: 'largest', folder: 'shop test' });
+          console.log('PICS largest:', s1.error || s1.file, s1.w + 'x' + s1.h, s1.bytes);
+          const s2 = await C({ do: 'save_image', tab: a.id, n: 2 });
+          console.log('PICS n2:', s2.error || s2.file);
+          const s3 = await C({ do: 'save_image', tab: a.id, n: 1, folder: 'C:\\Windows\\Temp' });
+          console.log('PICS outside:', s3.error ? 'refused, dir ' + s3.dir : 'SAVED (wrong) ' + s3.file);
+          const b = await C({ do: 'open', url: 'https://example.com/', newTab: true });
+          const lk = await C({ do: 'look', tab: a.id, save: 'looks' });
+          console.log('PICS look behind:', lk.error || (lk.png.length + ' b64 chars, saved ' + lk.saved), 'visible now:', claudeHooks().tab(a.id).visible);
+          const c1 = await C({ do: 'close', tab: b.id });
+          console.log('PICS close own:', c1.error || 'closed ' + c1.id, 'tab gone:', !tabs.has(b.id));
+          const c2 = await C({ do: 'close', tab: own });
+          console.log('PICS close his:', c2.error || 'CLOSED (wrong)');
+        } catch (e) {
+          console.log('PICS failed', e);
         }
       }, 3000);
     }
@@ -4755,7 +4794,8 @@ app.whenReady().then(async () => {
     skip: (wc) => !!ctxOf(wc),
     // url: the page being fetched, when the tab does not have its address yet (shield.js topOf)
     paused: (wc, url = wc.getURL()) => settings.paused.includes(hostOf(url)) || signIn(url) || shopping(url),
-    allow: (u) => antiBot(u) || payment(u),
+    // claudeFetch: a picture Claude was asked to save (claude.js picture), fetched by Kani itself, not by a page
+    allow: (u) => claudeFetch.has(u) || antiBot(u) || payment(u),
     light: (wc) => (settings.light || []).includes(hostOf(wc.getURL())),
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
   });
@@ -4787,6 +4827,7 @@ function offLimits(url) {
   return hit || '';
 }
 
+const claudeFetch = new Set();
 function claudeHooks() {
   const allowed = (t) => t && !t.app && !t.w.private && /^https?:|^file:/.test(t.url) && !t.view.webContents.isDestroyed() && !offLimits(t.url);
   const activeOf = (w) => (w === here ? activeId : w.activeId);
@@ -4820,6 +4861,22 @@ function claudeHooks() {
     // Pause (or the Stop on a page Claude works in): hands off at once, every ask on a page answered no, the cursor
     // gone, and the panel's Claude stopped. Back on with the panel's On switch.
     halt: () => claudeHalt(),
+    // Claude closes only tabs it opened (or Sean let it use), never his own
+    close: (id) => {
+      const t = tabs.get(Number(id));
+      if (!allowed(t) || !t.claude) return false;
+      enter(t.w);
+      closeTab(Number(id));
+      return true;
+    },
+    lazy: (id) => {
+      const t = tabs.get(Number(id));
+      return !!(t && t.lazy);
+    },
+    // a picture being saved goes past the ad blocker while Kani fetches it (it has no page, so the blocker refused it)
+    through: (url, on) => (on ? claudeFetch.add(url) : claudeFetch.delete(url)),
+    // The folders Claude may save pictures into (Sean 11-26): DownloadsClaude, and any he allows from the panel.
+    saveDirs: () => (settings.claudeSaveDirs && settings.claudeSaveDirs.length ? settings.claudeSaveDirs : [path.join(app.getPath('downloads'), 'Claude')]),
     // one of Sean's tabs he let Claude click and type in joins Claude's tabs
     adopt: (id) => {
       const t = tabs.get(Number(id));

@@ -263,6 +263,7 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       there), its steps as they happen, Stop (= Pause), Open its tab, Whole chat, and a field that writes into the same
       T3 chat; earlier tasks under it with how each ended (settings.claudeTasks, last 12). Ctrl+E opens This page with
       Tasks beside it. Check: `--do=task --hidden=1 [--done=1] [--material=clear]`.
+- [x] Pictures and tabs (Sean 11-26, collecting a shop's product photos): images lists a page's pictures (alt, size, largest version), save_image saves one (or "largest") at full size into an allowed folder (DownloadsClaude, more with Allow folder on the panel line; never overwrites); look sees Claude's own background tabs (DevTools draws them) and can save the picture; close closes Claude's own tabs only. Check: --do=pics.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,

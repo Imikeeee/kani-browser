@@ -7,6 +7,7 @@
 const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
 const H = require('./hands');
 
 let hooks = null;
@@ -107,8 +108,8 @@ const typed = new Map();
 const cursors = new Map();
 
 // Every ask but the tab list shows in the Claude panel's "Your browser" strip: while it runs, then what came of it.
-const VERB = { look: 'Looked at', read: 'Read', point: 'Pointed on', open: 'Opened', switch: 'Switched to', scroll: 'Scrolled', controls: 'Read the buttons on', click: 'Clicked', type: 'Typed', back: 'Went back on' };
-const HANDS = ['open', 'switch', 'scroll', 'click', 'type', 'back'];
+const VERB = { look: 'Looked at', read: 'Read', point: 'Pointed on', open: 'Opened', switch: 'Switched to', scroll: 'Scrolled', controls: 'Read the buttons on', click: 'Clicked', type: 'Typed', back: 'Went back on', images: 'Listed the pictures on', save_image: 'Saved a picture from', close: 'Closed' };
+const HANDS = ['open', 'switch', 'scroll', 'click', 'type', 'back', 'save_image', 'close'];
 async function answer(ask) {
   if (!VERB[ask.do]) return answer_(ask);
   if (HANDS.includes(ask.do) && !hooks.handsOn()) return { error: 'Sean has turned off Claude using his browser (Claude panel, Your browser). Ask him, or read and point instead.' };
@@ -145,7 +146,7 @@ async function answer(ask) {
   hooks.did({ n, verb: VERB[ask.do], live: true, id: t0 && t0.id, title: ask.do === 'open' ? String(ask.url || '') : t0 ? t0.title : '' });
   const r = await answer_(ask);
   const how = r.error ? '' : ask.do === 'scroll' ? (r.scrolled >= 100 ? 'to the bottom' : r.scrolled <= 0 ? 'to the top' : r.scrolled + '% down') : r.did || '';
-  hooks.did({ n, verb: VERB[ask.do], live: false, id: r.id || (t0 && t0.id), title: r.title || (t0 && t0.title) || '', url: r.url || '', how, error: r.error || '' });
+  hooks.did({ n, verb: VERB[ask.do], live: false, id: r.id || (t0 && t0.id), title: r.title || (t0 && t0.title) || '', url: r.url || '', how, error: r.error || '', dir: r.dir || '' });
   return r;
 }
 let asks = 0;
@@ -163,16 +164,63 @@ async function answer_(ask) {
     hooks.seen(Number(ask.tab));
     return after(Number(ask.tab));
   }
+  if (ask.do === 'close') {
+    const t = ask.tab ? hooks.tab(ask.tab) : null;
+    if (!t) return gone(ask.tab);
+    if (!t.claude) return { error: `Tab ${t.id} is one of Sean's own tabs. Claude closes only tabs it opened.` };
+    const title = t.title;
+    return hooks.close(t.id) ? { id: t.id, title, did: '"' + String(title).slice(0, 40) + '"', closed: true } : { error: 'Could not close that tab.' };
+  }
   const t = hooks.tab(ask.tab);
   if (!t) return gone(ask.tab);
   const wc = t.wc;
   hooks.seen(t.id);
   if (ask.do === 'look') {
-    if (!t.visible) return { error: 'That tab is not on screen. Ask Sean to show it, or read it instead.' };
-    let img = await wc.capturePage();
-    const { width } = img.getSize();
-    if (width > 1600) img = img.resize({ width: 1600 });
-    return { title: t.title, url: t.url, png: img.toPNG().toString('base64') };
+    // On screen: as Sean sees it. One of Claude's own tabs in the background: drawn by DevTools, which paints a page
+    // that is not shown (Sean 11-26). His own background tabs stay unseen unless he shows them.
+    if (hooks.lazy(t.id)) return { error: 'That tab is asleep (not loaded). Switch to it or open the page again.' };
+    let png;
+    if (t.visible) {
+      let img = await wc.capturePage();
+      if (img.getSize().width > 1600) img = img.resize({ width: 1600 });
+      png = img.toPNG();
+    } else if (t.claude) png = await behind(wc);
+    else return { error: "That tab is not on screen and is one of Sean's own. Ask him to show it, or read it instead." };
+    if (!png || !png.length) return { error: 'Could not draw that tab.' };
+    let saved = '';
+    if (ask.save) {
+      const r = await keep(ask.save, 'tab ' + t.id, png, 'png');
+      if (r.error) return r;
+      saved = r.file;
+    }
+    return { title: t.title, url: t.url, png: png.toString('base64'), saved, did: saved ? 'saved ' + path.basename(saved) : '' };
+  }
+  if (ask.do === 'images') {
+    const r = await inPage(wc, 'images');
+    if (!r || !r.items) return { error: 'Could not read the pictures on the page.' };
+    return { id: t.id, title: t.title, url: t.url, images: r };
+  }
+  if (ask.do === 'save_image') {
+    // the numbers images gave (kept in the page until it changes); a page not listed yet is listed now
+    let list = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: 'window.__kaniImgInfo || null' }]).catch(() => null);
+    if (!list) list = await inPage(wc, 'images');
+    if (!list || !list.items || !list.items.length) return { error: 'There are no pictures on this page to save.' };
+    const pick = String(ask.n || '').toLowerCase() === 'largest' ? list.items.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a)) : list.items[Math.round(Number(ask.n)) - 1];
+    if (!pick) return { error: `There is no picture ${ask.n}. images lists them.` };
+    const src = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `(window.__kaniImgs || [])[${pick.n - 1}] || ''` }]).catch(() => '');
+    if (!src) return { error: 'That picture is gone from the page. Call images again.' };
+    const got = await picture(wc, src);
+    if (got.error) return got;
+    const r = await keep(ask.folder, ask.name || pick.alt || nameIn(src), got.buf, got.ext);
+    if (r.error) return r;
+    // the saved file's own size (a srcset's largest is bigger than what the page showed)
+    let size = null;
+    try {
+      size = require('electron').nativeImage.createFromBuffer(got.buf).getSize();
+    } catch {}
+    const w = size && size.width ? size.width : pick.w;
+    const h = size && size.width ? size.height : pick.h;
+    return { id: t.id, title: t.title, file: r.file, bytes: got.buf.length, alt: pick.alt, w, h, did: path.basename(r.file) };
   }
   if (ask.do === 'read') {
     // The page's main part when it has one (cheaper: no menus, footers, sidebars), the whole page when asked.
@@ -332,6 +380,87 @@ async function hand(t, ask) {
   await wait(ask.enter ? 400 : 150);
   note(text);
   return after(t.id, { did: `"${text.slice(0, 30)}${text.length > 30 ? '…' : ''}"` }, 'screen', true);
+}
+
+// Saving (Sean 11-26): Kani writes the file, only inside a folder he allows (Downloads\Claude unless he allows more
+// from the Claude panel), never over a file that is there, and only pictures. A folder he has not allowed is turned
+// away with dir set, so the panel can offer him Allow.
+function inside(dir) {
+  const w = path.resolve(String(dir || '')).toLowerCase();
+  return hooks.saveDirs().some((root) => {
+    const r = path.resolve(root).toLowerCase();
+    return w === r || w.startsWith(r + path.sep);
+  });
+}
+async function keep(where, name, buf, ext) {
+  const roots = hooks.saveDirs();
+  // a folder, or (look's save) a file path; a bare or relative name goes into the first allowed folder
+  let dir = String(where || '').trim();
+  let base = name;
+  if (/\.(png|jpe?g|webp|gif|avif|svg)$/i.test(dir)) (base = path.basename(dir, path.extname(dir))), (dir = path.dirname(dir));
+  if (!dir || dir === '.') dir = roots[0];
+  else if (!path.isAbsolute(dir)) dir = path.join(roots[0], dir);
+  dir = path.resolve(dir);
+  if (!inside(dir)) return { error: `Sean has not allowed saving to ${dir}. Save under ${roots.join(' or ')}, or ask him to allow that folder (the Claude panel shows an Allow for it).`, dir };
+  fs.mkdirSync(dir, { recursive: true });
+  const clean = String(base || 'picture').replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'picture';
+  let file = path.join(dir, clean + '.' + ext);
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, clean + ' ' + i + '.' + ext);
+  fs.writeFileSync(file, buf);
+  return { file };
+}
+const nameIn = (src) => {
+  try {
+    return decodeURIComponent(new URL(src).pathname.split('/').pop() || '').replace(/\.[a-z0-9]+$/i, '');
+  } catch {
+    return '';
+  }
+};
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg' };
+// The picture's bytes, fetched as the tab would (its session and cookies); a page's own blob: from inside the page.
+async function picture(wc, src) {
+  try {
+    if (src.startsWith('data:')) {
+      const m = /^data:(image\/[a-z+.-]+);base64,(.*)$/i.exec(src);
+      if (!m || !EXT[m[1].toLowerCase()]) return { error: 'That picture is not a kind Kani saves.' };
+      return { buf: Buffer.from(m[2], 'base64'), ext: EXT[m[1].toLowerCase()] };
+    }
+    if (src.startsWith('blob:')) {
+      const r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `fetch(${JSON.stringify(src)}).then((r) => r.blob()).then((b) => new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }))` }]);
+      return String(r || '').startsWith('data:') ? picture(wc, String(r)) : { error: 'Could not read that picture from the page.' };
+    }
+    const ctl = new AbortController();
+    const cap = setTimeout(() => ctl.abort(), 30000);
+    hooks.through(src, true);
+    const res = await wc.session.fetch(src, { signal: ctl.signal, referrer: wc.getURL() }).finally(() => hooks.through(src, false));
+    clearTimeout(cap);
+    const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!res.ok) return { error: `The site answered ${res.status} for that picture.` };
+    if (!EXT[type]) return { error: `That is not a picture (${type || 'no type'}).` };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 40e6) return { error: 'That picture is over 40 MB.' };
+    return { buf, ext: EXT[type] };
+  } catch (e) {
+    return { error: 'Could not fetch that picture: ' + String((e && e.message) || e).slice(0, 120) };
+  }
+}
+// A tab not on screen, drawn by DevTools (it paints pages that are not shown), then let go again.
+async function behind(wc) {
+  const dbg = wc.debugger;
+  const mine = !dbg.isAttached();
+  try {
+    if (mine) dbg.attach('1.3');
+    const r = await dbg.sendCommand('Page.captureScreenshot', { format: 'png' });
+    return Buffer.from(r.data, 'base64');
+  } catch {
+    return null;
+  } finally {
+    if (mine) {
+      try {
+        dbg.detach();
+      } catch {}
+    }
+  }
 }
 
 // Runs inside the page (in a world of its own): finds each thing by the words on it and draws a numbered ring

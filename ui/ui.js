@@ -4122,6 +4122,8 @@ function buildClaude(root) {
           h('span', { class: 'what' }, place(x) || ''),
           h('span', { class: 'how' }, x.live ? 'now' : x.error ? (x.off ? 'off limits' : 'could not') : x.how || ago(x.at)),
           // a money or password site Claude was kept from: Sean can let it in, for good (Look > nothing else changes)
+          // a folder Claude was not allowed to save into: Sean can allow it (Downloads\Claude is allowed already)
+          x.dir && !(S.settings.claudeSaveDirs || []).includes(x.dir) ? h('span', { class: 'opt', role: 'button', title: 'Let Claude save pictures into ' + x.dir, onclick: (e) => (e.stopPropagation(), api.send('claude:savedir', x.dir), handsDraw()) }, 'Allow folder') : null,
           x.off && !(S.settings.claudeAllow || []).includes(x.off) ? h('span', { class: 'opt', role: 'button', title: 'Let Claude see and use ' + x.off + ' from now on', onclick: (e) => (e.stopPropagation(), api.send('settings:set', { claudeAllow: [...(S.settings.claudeAllow || []), x.off] }), handsDraw()) }, 'Allow') : null,
         ),
       ),

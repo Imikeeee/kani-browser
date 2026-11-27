@@ -344,4 +344,45 @@ function status() {
   return { signIn: pw, stop };
 }
 
-module.exports = { controls, locate, cursor, bar, poke, status };
+// The pictures on the page, numbered (Sean 11-26: collecting a shop's product photos). Each at the largest size the
+// page offers: the biggest candidate of its srcset or <picture> sources, else what it shows. Tiny icons and spacers
+// are left out. The list stays in the page for save_image.
+function images() {
+  const tidy = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const best = (img) => {
+    const cands = [];
+    const add = (set) => {
+      for (const part of String(set || '').split(/,\s+(?=\S)/)) {
+        const [u, d] = part.trim().split(/\s+/);
+        if (!u) continue;
+        const w = /(\d+)w$/.exec(d || '') ? +/(\d+)w$/.exec(d)[1] : /([\d.]+)x$/.exec(d || '') ? +/([\d.]+)x$/.exec(d)[1] * (img.naturalWidth || 1) : 0;
+        try {
+          cands.push([new URL(u, document.baseURI).href, w]);
+        } catch {}
+      }
+    };
+    add(img.getAttribute('srcset'));
+    const pic = img.parentElement && img.parentElement.tagName === 'PICTURE' ? img.parentElement : null;
+    if (pic) for (const s of pic.querySelectorAll('source')) add(s.getAttribute('srcset'));
+    for (const k of ['data-zoom-image', 'data-large', 'data-full', 'data-src-large', 'data-original']) if (img.getAttribute(k)) add(img.getAttribute(k) + ' 99999w');
+    cands.sort((a, b) => b[1] - a[1]);
+    return cands[0] && cands[0][1] > (img.naturalWidth || 0) ? cands[0][0] : img.currentSrc || img.src;
+  };
+  const list = [...document.images].filter((i) => (i.naturalWidth >= 80 && i.naturalHeight >= 80) || (!i.complete && (i.currentSrc || i.src)));
+  const seen = new Set();
+  const out = [];
+  window.__kaniImgs = [];
+  for (const img of list) {
+    const src = best(img);
+    if (!src || seen.has(src) || !/^(https?:|data:image\/|blob:)/.test(src)) continue;
+    seen.add(src);
+    const r = img.getBoundingClientRect();
+    window.__kaniImgs.push(src);
+    out.push({ n: out.length + 1, alt: tidy(img.alt || img.title || (img.closest('figure') && img.closest('figure').innerText) || '').slice(0, 90), w: img.naturalWidth, h: img.naturalHeight, shown: r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight, src: src.startsWith('data:') ? 'data:…' : src.slice(0, 160) });
+    if (out.length >= 120) break;
+  }
+  window.__kaniImgInfo = { items: out, more: list.length > 120 };
+  return window.__kaniImgInfo;
+}
+
+module.exports = { controls, locate, cursor, bar, poke, status, images };
