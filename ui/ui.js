@@ -4420,6 +4420,7 @@ function buildClaude(root) {
     working,
     onOpenTasks: () => claudeShow('tasks'),
     onOpenTab: (id) => api.send('tab:activate', id),
+    onOpenDoc: (url, e) => (ui === 'claude' ? leaveTo(url, e) : api.send('nav:go', { text: url, newTab: true, beside: !!(e && e.shiftKey) })),
   });
   const docsBox = hub.box;
   const docsDraw = () => hub.load();
@@ -4441,7 +4442,7 @@ function buildClaude(root) {
   const askEl = h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill));
   pageParts.push(whereEl, log, handsBox, askEl);
   fresh.classList.add('fresh');
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), h('div', { class: 'views' }, viewPage, viewTasks, viewDocs), fresh), whereEl, log, handsBox, tasksBox, docsBox, askEl);
+  root.replaceChildren(h('header', null, h('h1', null, 'AI Dashboard'), h('div', { class: 'views' }, viewPage, viewTasks, viewDocs), fresh), whereEl, log, handsBox, tasksBox, docsBox, askEl);
   talkDraw();
   handsDraw();
   if (where.thread) showT3();
