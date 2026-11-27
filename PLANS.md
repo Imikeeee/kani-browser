@@ -284,6 +284,10 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       the kani entry; undo: empty that file.
 - [ ] Neon's kani tool calls stop on an approval in T3 (pending request "Ran command"), even in auto mode and with the
       hook allowing them, so a Neon task stalls until approved in T3. Then page chats on any model.
+- [x] What Kani does (the i button, 11-27) is a reference: every feature in one line with its key, grouped Tabs, Pages,
+      Claude, Mail, Look, a find field (any word or key; Enter tries the first). Check: --uijs="openSheet('about')".
+- [ ] One Claude button top right that glows while any model works, with a menu: Ask about this page, Give a task,
+      Tasks, On/Off. Then the Claude panel's buttons, quotes and lists aligned at every width.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,
