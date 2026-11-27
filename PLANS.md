@@ -276,8 +276,14 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       line in its colour, and tabs they open join. Ctrl+Shift+E's "Tab group / Own window" (settings.claudeTaskWhere)
       gives a task a Kani window of its own (main.js taskWindow, shown without taking the keyboard). Tasks view shows the
       group. Check: --do=task --groups=1, --do=task --where=window (logs where the tab went).
-- [ ] A real lock for Antigravity in Kani chats (.agents/hooks.json pre-tool hooks blocking shell and file tools),
-      then page chats on any model.
+- [x] A real lock for Antigravity in Kani chats (11-27): E:/vibecoding/kani-chats/.agents/hooks.json runs kani-lock.mjs
+      before every tool step; only kani tools (call_mcp_tool with ServerName kani), web search/reading and files Sean
+      attached get through, everything else is refused (checked with Neon in T3: run_command, read_file of
+      .gemini/settings.json and a non-kani MCP tool refused). Log: kani-lock.log in Antigravity's temp folder.
+      T3's own Antigravity MCP config (userdata/providers/antigravity/<id>/config/mcp_config.json, was empty) now has
+      the kani entry; undo: empty that file.
+- [ ] Neon's kani tool calls stop on an approval in T3 (pending request "Ran command"), even in auto mode and with the
+      hook allowing them, so a Neon task stalls until approved in T3. Then page chats on any model.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,
