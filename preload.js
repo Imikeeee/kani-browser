@@ -6,7 +6,7 @@ const SEND = new Set([
   'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set', 'ui:zoom',
   'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close', 'shield:site', 'shield:level', 'download:do', 'jobs:do', 'ui:look', 'marks:menu', 'tab:mute', 'tab:translate', 'tab:move', 'tab:replace', 'tab:untile-all', 'tab:layout', 'tab:split', 'tab:sizes', 'site:lookmenu', 'live:start', 'live:stop', 'tab:out', 'win:new', 'phone:menu', 'download:drag', 'tip:show', 'tip:hide', 'tab:new', 'tab:back', 'nav:shrunk',
 ]);
-const INVOKE = new Set(['chat:files', 'chat:usage', 't3', 'chat:opts', 'freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield', 'site:forget', 'data:clear', 'mail:google', 'downloads', 'jobs', 'suggest:forget', 'trash', 'trash:do', 'closed', 'closed:open', 'marks:check', 'history', 'thumb', 'tab:peek', 'marks:retitle', 'grow:ready']);
+const INVOKE = new Set(['md:list', 'chat:files', 'chat:usage', 't3', 'chat:opts', 'freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield', 'site:forget', 'data:clear', 'mail:google', 'downloads', 'jobs', 'suggest:forget', 'trash', 'trash:do', 'closed', 'closed:open', 'marks:check', 'history', 'thumb', 'tab:peek', 'marks:retitle', 'grow:ready']);
 const ON = new Set(['state', 'cmd', 'found', 'shot', 'live', 'chat']);
 
 contextBridge.exposeInMainWorld('api', {

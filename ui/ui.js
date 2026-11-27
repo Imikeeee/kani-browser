@@ -4412,22 +4412,74 @@ function buildClaude(root) {
   };
   const viewPage = h('button', { onclick: () => claudeShow('page') }, 'This page');
   const viewTasks = h('button', { onclick: () => claudeShow('tasks') }, h('span', { class: 'dot' }), 'Tasks');
+  const viewDocs = h('button', { onclick: () => claudeShow('docs') }, 'Docs');
+  const docsBox = h('div', { class: 'tasks', hidden: '' });
+  let docsCache = [];
+  let docsQ = '';
+  const docsAgo = (ms) => {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.round(s / 60) + 'm ago';
+    if (s < 86400) return Math.round(s / 3600) + 'h ago';
+    return Math.round(s / 86400) + 'd ago';
+  };
+  const docsRender = () => {
+    const q = docsQ.trim().toLowerCase();
+    const list = q ? docsCache.filter((d) => d.name.toLowerCase().includes(q) || d.dir.toLowerCase().includes(q)) : docsCache;
+    const rows = list.length
+      ? list.map((d) =>
+          h(
+            'button',
+            {
+              class: 'opt',
+              style: 'display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:8px 10px;gap:8px',
+              title: d.path,
+              onclick: () => api.send('nav:go', { url: d.url, newTab: true }),
+            },
+            h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500' }, d.name),
+            h('span', { style: 'opacity:.6;font-size:12px;flex:none' }, d.dir + ' · ' + docsAgo(d.mtime))
+          )
+        )
+      : [h('div', { style: 'opacity:.6;padding:12px 4px;font-size:13px' }, q ? 'No matching .md files' : 'No .md files found')];
+    const search = h('input', {
+      value: docsQ,
+      placeholder: 'Filter .md playbooks & docs...',
+      style: 'width:100%;padding:8px 10px;border-radius:8px;background:var(--a2);margin-bottom:8px;user-select:text',
+      oninput: (e) => {
+        docsQ = e.target.value;
+        docsRender();
+      },
+    });
+    docsBox.replaceChildren(search, h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, ...rows));
+  };
+  const docsDraw = async () => {
+    docsBox.replaceChildren(h('div', { style: 'opacity:.6;padding:12px 4px;font-size:13px' }, 'Loading .md docs...'));
+    try {
+      docsCache = (await api.invoke('md:list')) || [];
+    } catch {
+      docsCache = [];
+    }
+    docsRender();
+  };
   const pageParts = [];
   claudeShow = (v) => {
     claudeView = v;
     viewPage.classList.toggle('on', v === 'page');
     viewTasks.classList.toggle('on', v === 'tasks');
-    for (const el of pageParts) el.hidden = v === 'tasks';
+    viewDocs.classList.toggle('on', v === 'docs');
+    for (const el of pageParts) el.hidden = v !== 'page';
     tasksBox.hidden = v !== 'tasks';
-    fresh.style.visibility = v === 'tasks' ? 'hidden' : '';
+    docsBox.hidden = v !== 'docs';
+    fresh.style.visibility = v !== 'page' ? 'hidden' : '';
     if (v === 'tasks') tasksDraw();
+    else if (v === 'docs') docsDraw();
     else (talkDraw(), handsDraw(), setTimeout(() => box.focus(), 30));
   };
   const whereEl = h('div', { class: 'where' }, placeBtn, openT3, placeList);
   const askEl = h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill));
   pageParts.push(whereEl, log, handsBox, askEl);
   fresh.classList.add('fresh');
-  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), h('div', { class: 'views' }, viewPage, viewTasks), fresh), whereEl, log, handsBox, tasksBox, askEl);
+  root.replaceChildren(h('header', null, h('h1', null, 'Claude'), h('div', { class: 'views' }, viewPage, viewTasks, viewDocs), fresh), whereEl, log, handsBox, tasksBox, docsBox, askEl);
   talkDraw();
   handsDraw();
   if (where.thread) showT3();

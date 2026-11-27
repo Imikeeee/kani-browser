@@ -410,4 +410,59 @@ async function serve(req, getTheme) {
   }
 }
 
-module.exports = { isMdFileUrl, register, fromFileUrl, serve };
+function listDocs(roots) {
+  const seen = new Set();
+  const found = [];
+  const skip = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.cache', 'shots']);
+  const walk = (dir, depth) => {
+    if (depth > 2) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (ent.name.startsWith('.') || skip.has(ent.name)) continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (ent.isFile() && /\.(md|markdown)$/i.test(ent.name)) {
+        const abs = path.resolve(full);
+        if (seen.has(abs)) continue;
+        seen.add(abs);
+        try {
+          const st = fs.statSync(abs);
+          found.push({
+            name: ent.name,
+            path: abs,
+            dir: path.basename(path.dirname(abs)),
+            mtime: st.mtimeMs,
+            url: register(abs),
+          });
+        } catch {}
+      }
+    }
+  };
+  for (const r of roots || []) {
+    if (r && fs.existsSync(r)) walk(r, 0);
+  }
+  for (const [abs] of byPath) {
+    if (!seen.has(abs) && fs.existsSync(abs)) {
+      try {
+        const st = fs.statSync(abs);
+        found.push({
+          name: path.basename(abs),
+          path: abs,
+          dir: path.basename(path.dirname(abs)),
+          mtime: st.mtimeMs,
+          url: register(abs),
+        });
+      } catch {}
+    }
+  }
+  found.sort((a, b) => b.mtime - a.mtime);
+  return found.slice(0, 50);
+}
+
+module.exports = { isMdFileUrl, register, fromFileUrl, serve, listDocs };
