@@ -237,13 +237,13 @@ function tint(pal) {
       const ground = P.d && dd >= 0.06 ? mix(P.d, P.b, Math.min(0.2, dd * 0.25)) : mix(P.a, P.b, Math.min(0.32, dd * 0.4));
       // Planet and Clear: whatever was the page's own ground opens up, so the world or the desktop shows through.
       const open = P.see && dd < 0.06;
-      if (type === 'o' || type === 'f') c = css(ground, al); // menus, dialogs and boxes over other parts never open up
+      if (type === 'o' || type === 'f') c = clear ? css(P.a, (light(P.a) > 0.5 ? 0.86 : 0.84) * al) : css(ground, al); // menus, dialogs and boxes over other parts never open up
       else if (clear && type === 'l') c = css(P.b, 0.14 * al); // a hairline or thin track is a crisp glass line
       // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the colour the glass has
       // on screen where Kani has read it (P.glass; bar() paints the glass's colours right where the bar sits on top),
       // else the ground pulled most of the way to the grey Windows puts under the blur.
       else if (clear && type === 'p') c = P.glass ? css(P.glass, 0.88) : css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6);
-      else if (clear) c = open ? 'transparent' : css(mix(P.a, P.b, 0.35), Math.min(0.32, 0.18 * al)); // cards are frosted panes
+      else if (clear) c = open ? 'transparent' : css(P.a, (light(P.a) > 0.5 ? 0.48 : 0.28) * al); // cohesive frosted panes
       else c = open ? 'transparent' : css(ground, al);
     }
     return `[data-kg="${k}"]${X}{background-color:${c}!important}`;
@@ -251,7 +251,7 @@ function tint(pal) {
   const render = () => {
     const P = K.pal;
     const r = [
-      `html${X}{background-color:${css(P.a, P.see === 'clear' ? 0 : P.see ? 0.74 : 1)}!important;color-scheme:dark!important;` +
+      `html${X}{background-color:${css(P.a, P.see === 'clear' ? 0.22 : P.see ? 0.74 : 1)}!important;color-scheme:${light(P.a) > 0.5 ? 'light' : 'dark'}!important;` +
         // the scrollbar (main.js SCROLLBAR) in the look's ink, the accent while it is held
         `--kani-sb:${css(P.b, 0.34)};--kani-sb-on:${css(P.b, 0.62)};--kani-sb-held:${css(P.c, 0.9)}}`,
       `[data-kx]${X}{background-image:none!important}`,
