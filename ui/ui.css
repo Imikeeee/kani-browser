@@ -130,6 +130,7 @@ span.fav { background: color-mix(in oklch, currentColor 22%, transparent); }
   position: absolute; z-index: 5; left: 0; right: 0; margin-inline: auto; top: 13%;
   width: min(700px, calc(100% - 64px)); border-radius: 14px; overflow: hidden;
   background: var(--c); color: var(--a);
+  box-shadow: 0 22px 60px -12px rgb(0 0 0 / .55), inset 0 1px 0 rgb(255 255 255 / .22);
 }
 #bar.new { top: 112px; width: min(1040px, calc(100% - 96px)); }
 #q { width: 100%; height: 58px; padding: 0 20px; font-size: 20px; caret-color: var(--a); user-select: text; }
@@ -1155,12 +1156,21 @@ body.wild .shelves .nm.sel { font-size: 17px; font-weight: 700; }
 body.wild .shelves .shelf { flex: none; overflow: visible; margin: 2px 0 12px; padding-bottom: 0; -webkit-mask: none; }
 body.wild .shelves { -webkit-mask: linear-gradient(#000 calc(100% - 60px), transparent); padding-bottom: 50px; }
 body.wild .shelves .more { align-self: flex-start; margin: -6px 0 12px; }
-/* ---------- Claude's own tabs: they sit together with a dotted line of the accent under them ---------- */
-.tab.cl { background-image: radial-gradient(circle, var(--c) 1.1px, transparent 1.4px); background-size: 6px 4px; background-repeat: repeat-x; background-position: 0 calc(100% - 1px); }
+/* ---------- AI-controlled tabs: unmistakable top rail + subtle tint so you never collide ---------- */
+.tab.cl {
+  background: color-mix(in oklch, var(--c) 11%, var(--a2));
+  box-shadow: inset 0 2px 0 var(--c), inset 0 0 0 1px color-mix(in oklch, var(--c) 26%, transparent);
+}
 .tab.cll { margin-left: 6px; }
-.tab.cl.on { background-image: radial-gradient(circle, currentColor 1.1px, transparent 1.4px); }
-/* a task's group (any model): its label before its first tab, its colour on the dotted line */
-.tab.cl.tg { background-image: radial-gradient(circle, var(--tg) 1.3px, transparent 1.6px); }
+.tab.cl.on {
+  background: color-mix(in oklch, var(--c) 22%, var(--a2));
+  box-shadow: inset 0 2px 0 var(--c), inset 0 -2px 0 var(--c), inset 0 0 0 1px color-mix(in oklch, var(--c) 40%, transparent);
+}
+/* a task's group (any model): its label before its first tab, its colour on the top rail */
+.tab.cl.tg {
+  background: color-mix(in oklch, var(--tg) 12%, var(--a2));
+  box-shadow: inset 0 2px 0 var(--tg), inset 0 0 0 1px color-mix(in oklch, var(--tg) 30%, transparent);
+}
 .tgl { flex: none; display: flex; align-items: center; gap: 6px; max-width: 150px; height: 32px; margin-left: 6px; padding: 0 8px 0 7px; border-radius: 8px; font-size: 12px; color: var(--b); background: color-mix(in oklch, var(--tg) 22%, transparent); box-shadow: inset 0 -2px 0 var(--tg); white-space: nowrap; }
 .tgl:hover { background: color-mix(in oklch, var(--tg) 32%, transparent); }
 .tgl i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tg); }

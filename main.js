@@ -4779,6 +4779,10 @@ app.whenReady().then(async () => {
     getWindow: () => win,
   });
   loadData();
+  try {
+    ses.setSpellCheckerEnabled(true);
+    ses.setSpellCheckerLanguages(['en-US']);
+  } catch {}
   protocol.handle('kani-mail', serveMail);
   protocol.handle('kani-md', (req) => md.serve(req, () => settings.custom || null));
   // kani-img: a picture from a T3 chat for the Claude panel's lane, only ones t3.js handed out (never any file)

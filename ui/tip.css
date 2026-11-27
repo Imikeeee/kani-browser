@@ -3,7 +3,9 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; user-select: none; }
 #t {
-  position: absolute; left: 0; top: 0; width: max-content; max-width: 340px; padding: 6px 10px 7px; border-radius: 7px;
-  background: var(--b); color: var(--a);
-  font: 12.5px/1.35 Bahnschrift, 'Segoe UI Variable Text', 'Segoe UI', sans-serif; white-space: pre-line; overflow-wrap: anywhere;
+  position: absolute; left: 0; top: 0; width: max-content; max-width: 340px; padding: 7px 11px 8px; border-radius: 9px;
+  background: color-mix(in oklch, var(--a) 92%, var(--b)); color: var(--b);
+  border: 1px solid color-mix(in oklch, var(--b) 16%, transparent);
+  box-shadow: 0 10px 28px -6px rgb(0 0 0 / .45), inset 0 1px 0 color-mix(in oklch, var(--b) 10%, transparent);
+  font: 12.5px/1.4 'Segoe UI Variable Text', 'Segoe UI', sans-serif; white-space: pre-line; overflow-wrap: anywhere;
 }
