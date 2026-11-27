@@ -58,7 +58,7 @@ const TOOLS = [
     name: 'open',
     description:
       "Open an address (or words to search) in Sean's Kani browser, in the tab he is on or a new tab. newTab: true opens it in a tab of your own (Claude's tabs sit together and carry your mark): use that for any work you do for him, so his own tabs stay his. Gives back the address it ended on and the page's text (and, in your own tab, what can be pressed).",
-    inputSchema: { type: 'object', properties: { url: { type: 'string', description: 'Address, or words to search' }, newTab: { type: 'boolean' } }, required: ['url'] },
+    inputSchema: { type: 'object', properties: { url: { type: 'string', description: 'Address, or words to search' }, newTab: { type: 'boolean' }, group: { type: 'string', description: "Your task's group, when Kani gave you one: your tabs then sit together under its label (and in its own window, if it has one)" } }, required: ['url'] },
   },
   {
     name: 'switch',
@@ -156,7 +156,7 @@ function ask(body) {
 async function call(name, args) {
   const r = await ask({ ...(args || {}), do: name });
   if (r.error) return { content: [{ type: 'text', text: r.error }], isError: true };
-  if (name === 'tabs') return { content: [{ type: 'text', text: r.tabs.map((t) => `${t.id}${t.active && t.front ? ' (he is here)' : t.active ? ' (front of its window)' : ''}${t.claude ? ' (yours)' : ''}  ${t.title}\n   ${t.url}`).join('\n') || 'No tabs.' }] };
+  if (name === 'tabs') return { content: [{ type: 'text', text: r.tabs.map((t) => `${t.id}${t.active && t.front ? ' (he is here)' : t.active ? ' (front of its window)' : ''}${t.claude ? ' (yours' + (t.group ? ', group ' + t.group : '') + ')' : ''}  ${t.title}\n   ${t.url}`).join('\n') || 'No tabs.' }] };
   if (name === 'point') return { content: [{ type: 'text', text: r.steps.map((s) => `${s.step}. "${s.text}": ${s.found ? 'ringed, on "' + s.on + '"' : 'not found on the page'}`).join('\n') }] };
   if (name === 'look') return { content: [{ type: 'text', text: `${r.title}\n${r.url}${r.saved ? '\nSaved to ' + r.saved : ''}` }, { type: 'image', data: r.png, mimeType: 'image/png' }] };
   if (name === 'images')

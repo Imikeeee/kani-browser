@@ -43,7 +43,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group' };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -109,6 +109,22 @@ let setupSes = null; // gives a session Kani's rules (permissions, downloads); s
 // state, and enter(w) puts another window in hand, keeping the last one's state on its own record.
 const wins = new Set();
 let here = null;
+// Task groups (Sean 11-27, several models working at once): each task Kani gives gets a key, a label (model and
+// task) and a colour; Claude opens its tabs with that key (kani-mcp.js open, group), so they sit together in the
+// strip under the label, and a tab one of them opens joins too. mode 'window': the task has a Kani window of its own.
+const taskGroups = new Map();
+function taskGroup(key, init) {
+  key = String(key || '').toLowerCase().slice(0, 24);
+  if (!/^[a-z0-9-]{2,24}$/.test(key)) return null;
+  let g = taskGroups.get(key);
+  if (!g) taskGroups.set(key, (g = { key, label: key, color: TAB_COLOURS[taskGroups.size % TAB_COLOURS.length][1], mode: 'group', w: null }));
+  if (init) {
+    if (init.label) g.label = String(init.label).slice(0, 60);
+    if (TAB_COLOURS.some(([, c]) => c === init.color)) g.color = init.color;
+    if (init.mode === 'window') g.mode = 'window';
+  }
+  return g;
+}
 let quitting = false;
 function enter(w) {
   if (!w || w === here) return;
@@ -449,6 +465,7 @@ function popupHandler(at, opts = {}) {
         createWindow: (o) => {
           const id = createTab(target, { at: where, adopt: o.webContents, activate: disposition !== 'background-tab' });
           if (opts.from && opts.from.claude) tabs.get(id).claude = true; // a tab Claude's tab opens is Claude's too
+          if (opts.from && opts.from.task) tabs.get(id).task = opts.from.task; // and in the same task group
           return tabs.get(id).view.webContents;
         },
       };
@@ -1339,6 +1356,7 @@ function snapshot() {
     private: !!(here && here.private),
     settings,
     tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
+    taskGroups: [...taskGroups.values()].map(({ key, label, color, mode }) => ({ key, label, color, mode })),
     pass: pass.status(),
     jobs: { n: jobs.length, open: jobs.filter((j) => j.state === 'open').length },
     downloads: (() => {
@@ -1366,6 +1384,7 @@ function snapshot() {
         translated: t.tr ? t.tr.state : '',
         group: t.group,
         claude: !!t.claude,
+        task: t.task || '',
         phone: t.phone ? `${t.phone}, ${phoneOf(t.phone).w} × ${phoneOf(t.phone).h}` : '',
         // Ctrl+Shift+M: how wide the phone's side is, so the UI gives it its own ground instead of the page's picture
         twin: t.twin ? t.twin.side || 0 : 0,
@@ -3023,7 +3042,7 @@ function createWindow(init = {}) {
     }
     // --quiet: opened by a rebuild while Sean may be in a full-screen game; shown without taking the keyboard, so the
     // game is not tabbed out. A window that was maximized fills its screen the first time he comes to it.
-    if (process.argv.includes('--quiet')) {
+    if (process.argv.includes('--quiet') || init.quiet) {
       W.showInactive();
       if (init.max) W.once('focus', () => W.maximize());
       return;
@@ -3118,6 +3137,11 @@ const spaceItems = () => [
 ];
 
 // Ctrl+N: a new window a little below and right of this one, opening on home.
+// A task's own window, just off the one in hand, shown without taking the keyboard (Sean may be in a game).
+function taskWindow() {
+  const b = win.getNormalBounds();
+  return createWindow({ bounds: { x: b.x + 48, y: b.y + 48, width: b.width, height: b.height }, quiet: true });
+}
 function newWindow(priv) {
   const b = win.getNormalBounds();
   // Ctrl+Shift+N: a private window. Private windows share one set of cookies among themselves, none with the rest.
@@ -3669,6 +3693,12 @@ function setupIpc() {
     return out;
   });
   on('chat:new', () => chat.fresh());
+  // a task's group, before it starts (ui.js claudeTask); mode 'window' opens its window now, beside this one
+  on('claude:group', (p) => {
+    const g = p && taskGroup(p.key, p);
+    if (g && g.mode === 'window' && (!g.w || g.w.win.isDestroyed())) g.w = taskWindow();
+    push();
+  });
   on('chat:set', (p) => {
     if (!p || typeof p !== 'object') return;
     // p.task: the pick for tasks (Ctrl+Shift+E), kept apart from the panel's; both are remembered
@@ -3824,6 +3854,22 @@ function shotRun() {
         { thread: 'x3', project: 'p0', text: 'Compare the three standing desks in my tabs', at: ago(60 * 50), end: 'done', said: 'The Uplift V2 is the one: same frame, $120 less.', steps: [], by: { acct: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' } },
       ];
       setTimeout(() => win.webContents.executeJavaScript('claudeTask("Find remote product designer jobs on Indeed")'), 3200);
+      // --where=window: the task gets a Kani window of its own; Claude's first tab opens there (logged)
+      if (arg('where')) settings.claudeTaskWhere = arg('where');
+      if (arg('where') === 'window')
+        setTimeout(() => {
+          const g = [...taskGroups.values()].pop();
+          const id = g && claudeHooks().open('https://example.com/', true, g.key);
+          console.log('task window:', wins.size, 'windows;', g && g.mode, 'tab', id, 'in its own window:', !!(id && g.w && tabs.get(id).w === g.w));
+        }, 4500);
+      // --groups=1: two other tasks' tab groups in the strip, as when two models work at once
+      if (arg('groups'))
+        setTimeout(() => {
+          taskGroup('ga', { label: 'Neon · Unsubscribe me from Figma', color: '#2fbf8f' });
+          taskGroup('gb', { label: 'Opus · Compare the three desks', color: '#e93d82' });
+          [[order[1], 'ga'], [order[2], 'ga'], [order[3], 'gb']].forEach(([id, k]) => id && Object.assign(tabs.get(id), { claude: true, task: k }));
+          push();
+        }, 3600);
       const u = 'https://www.indeed.com/jobs?q=product+designer&l=Remote';
       const evs = [
         { n: 11, verb: 'Opened', id: order[0], title: 'Indeed', url: 'https://www.indeed.com/', how: '' },
@@ -4854,7 +4900,7 @@ function claudeHooks() {
   const focused = () => [...wins].find((w) => !w.win.isDestroyed() && w.win.isFocused()) || here;
   return {
     tabs: () =>
-      [...tabs].filter(([, t]) => allowed(t)).map(([id, t]) => ({ id, title: t.title, url: t.url, active: activeOf(t.w) === id, front: t.w === focused(), onScreen: t.view.getVisible(), claude: !!t.claude })),
+      [...tabs].filter(([, t]) => allowed(t)).map(([id, t]) => ({ id, title: t.title, url: t.url, active: activeOf(t.w) === id, front: t.w === focused(), onScreen: t.view.getVisible(), claude: !!t.claude, group: t.task || '' })),
     tab: (id) => {
       const w = focused();
       const n = id ? Number(id) : w && activeOf(w);
@@ -4904,18 +4950,25 @@ function claudeHooks() {
     },
     look: () => uiLook,
     // open: an address or words to search, in the tab he is on (or a new tab); gives the tab id it landed in
-    open: (text, inNew) => {
-      const w = focused();
+    // group: the task's key (Kani puts it in the task); its tabs sit together, in the task's own window when it has one
+    open: (text, inNew, group) => {
+      const g = group ? taskGroup(group) : null;
+      if (g && g.mode === 'window' && (!g.w || g.w.win.isDestroyed())) g.w = taskWindow();
+      const w = g && g.w && !g.w.win.isDestroyed() ? g.w : focused();
       if (!w) return null;
       enter(w);
       const url = resolveInput(text);
       if (!url || !/^https?:|^file:/.test(url)) return null;
       const cur = tabs.get(activeId);
-      // Claude's own tabs sit together, after the last of them (or at the end), and carry its mark in the strip
-      if (inNew || !cur || cur.app) {
-        const last = order.reduce((at, x, i) => (tabs.get(x).claude && tabs.get(x).w === w ? i : at), -1);
+      // Claude's own tabs sit together, after the last of them (or at the end), and carry its mark in the strip;
+      // a task's tabs after the last of that task's
+      if (inNew || !cur || cur.app || g) {
+        const mine = (x) => (g ? tabs.get(x).task === g.key : tabs.get(x).claude && !tabs.get(x).task);
+        let last = order.reduce((at, x, i) => (mine(x) ? i : at), -1);
+        if (last < 0) last = order.reduce((at, x, i) => (tabs.get(x).claude ? i : at), -1);
         const id = createTab(url, { at: last >= 0 ? last + 1 : order.length });
         tabs.get(id).claude = true;
+        if (g) tabs.get(id).task = g.key;
         push();
         return id;
       }

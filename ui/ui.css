@@ -132,10 +132,12 @@ span.fav { background: color-mix(in oklch, currentColor 22%, transparent); }
 #bar.empty #hint { display: none; }
 #bar.claude.empty #hint { display: flex; }
 /* Ctrl+Shift+E: the model and reasoning a task runs on (ui.js taskPickDraw). The bar is drawn in --c with --a ink. */
+#hint .tpick.where { margin-right: 0; }
+#hint .tpick.where + .tpick { margin-left: 0; }
 #hint .tpick { margin: -4px -8px -4px auto; height: 24px; padding: 0 8px 0 4px; display: flex; align-items: center; gap: 6px; border-radius: 6px; color: inherit; font-size: 12px; white-space: nowrap; }
 #hint .tpick:hover, #hint .tpick:focus-visible { background: color-mix(in oklch, currentColor 13%, transparent); }
 #hint .tpick span:not(.mono) { opacity: .7; }
-#bar .mono { flex: none; width: 18px; height: 18px; border-radius: 25%; display: inline-grid; place-items: center; font: 700 8px/1 'Cascadia Mono', Consolas, monospace; background: color-mix(in oklch, currentColor 14%, transparent); }
+#bar .mono { flex: none; width: 18px; height: 18px; border-radius: 25%; display: inline-grid; place-items: center; font: 700 8px/1 'Cascadia Mono', Consolas, monospace; color: inherit; background: color-mix(in oklch, currentColor 14%, transparent); }
 #tpick { padding: 2px 12px 12px; border-top: 1px solid color-mix(in oklch, currentColor 14%, transparent); }
 #tpick .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 10px; padding-top: 8px; }
 #tpick .head { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; font-size: 12px; opacity: .6; }
@@ -1103,6 +1105,16 @@ body.wild .shelves .more { align-self: flex-start; margin: -6px 0 12px; }
 .tab.cl { background-image: radial-gradient(circle, var(--c) 1.1px, transparent 1.4px); background-size: 6px 4px; background-repeat: repeat-x; background-position: 0 calc(100% - 1px); }
 .tab.cll { margin-left: 6px; }
 .tab.cl.on { background-image: radial-gradient(circle, currentColor 1.1px, transparent 1.4px); }
+/* a task's group (any model): its label before its first tab, its colour on the dotted line */
+.tab.cl.tg { background-image: radial-gradient(circle, var(--tg) 1.3px, transparent 1.6px); }
+.tgl { flex: none; display: flex; align-items: center; gap: 6px; max-width: 150px; height: 32px; margin-left: 6px; padding: 0 8px 0 7px; border-radius: 8px; font-size: 12px; color: var(--b); background: color-mix(in oklch, var(--tg) 22%, transparent); box-shadow: inset 0 -2px 0 var(--tg); white-space: nowrap; }
+.tgl:hover { background: color-mix(in oklch, var(--tg) 32%, transparent); }
+.tgl i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tg); }
+.tgl span { overflow: hidden; text-overflow: ellipsis; }
+.claude .tk-group { display: flex; align-items: center; gap: 7px; margin: -2px 0 2px; font-size: 12px; color: var(--b2); }
+.claude .tk-group i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tg); }
+.claude .tk-group span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--b); }
+.claude .tk-group em { flex: none; font-style: normal; }
 /* ---------- Give Claude a task: what Claude is doing now, by the Claude button (Ctrl+Shift+E) ---------- */
 #task { display: flex; align-items: center; gap: 7px; height: 26px; max-width: min(360px, 32vw); margin-right: 4px; padding: 0 3px 0 10px; border-radius: 8px; background: color-mix(in oklch, var(--c) 22%, transparent); color: var(--b); font-size: 12px; cursor: pointer; -webkit-app-region: no-drag; }
 #task[hidden] { display: none; }

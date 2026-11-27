@@ -271,7 +271,11 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       level goes to T3 as --option (effort, thought_level). Page chats stay on Claude (main.js holds them to it;
       Kani chats' lock is Claude Code's own); Antigravity and Codex run tasks only, told to stop if they have no kani
       tools. Tasks view shows each task's model. Check: `--do=taskbar [--pick=acct:model:effort]`, `--do=task`.
-- [ ] Any T3 model, burst 2: each task in its own tab group (label and colour) or its own Kani window.
+- [x] Any T3 model, burst 2: each task gets a group (key, label "Neon · first words", a colour no live group has); the model
+      opens its tabs with open group: <key> (kani-mcp.js), they sit together after a label in the strip with the dotted
+      line in its colour, and tabs they open join. Ctrl+Shift+E's "Tab group / Own window" (settings.claudeTaskWhere)
+      gives a task a Kani window of its own (main.js taskWindow, shown without taking the keyboard). Tasks view shows the
+      group. Check: --do=task --groups=1, --do=task --where=window (logs where the tab went).
 - [ ] A real lock for Antigravity in Kani chats (.agents/hooks.json pre-tool hooks blocking shell and file tools),
       then page chats on any model.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom

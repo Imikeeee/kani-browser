@@ -154,7 +154,7 @@ let asks = 0;
 async function answer_(ask) {
   if (ask.do === 'tabs') return { tabs: hooks.tabs() };
   if (ask.do === 'open') {
-    const id = hooks.open(ask.url, !!ask.newTab);
+    const id = hooks.open(ask.url, !!ask.newTab, ask.group ? String(ask.group) : '');
     if (!id) return { error: 'Could not open that (only web pages and files).' };
     hooks.seen(id);
     return after(id, {}, 'main', !!ask.newTab);
