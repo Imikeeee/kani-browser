@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // The UI may only use these channels. Pages never get this bridge.
 const SEND = new Set([
@@ -13,4 +13,11 @@ contextBridge.exposeInMainWorld('api', {
   send: (ch, ...a) => SEND.has(ch) && ipcRenderer.send(ch, ...a),
   invoke: (ch, ...a) => (INVOKE.has(ch) ? ipcRenderer.invoke(ch, ...a) : Promise.reject(new Error('blocked'))),
   on: (ch, fn) => ON.has(ch) && ipcRenderer.on(ch, (_e, ...a) => fn(...a)),
+  filePath: (f) => {
+    try {
+      return webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(f) : (f && f.path) || '';
+    } catch {
+      return '';
+    }
+  },
 });

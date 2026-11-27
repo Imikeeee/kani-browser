@@ -204,7 +204,7 @@ function renderMarkdown(text, tok) {
   return { html: out.join('\n'), toc };
 }
 
-function buildPage(filePath, raw, tok, theme) {
+function buildPage(filePath, raw, tok, theme, mtime) {
   const { html, toc } = renderMarkdown(raw, tok);
   const name = path.basename(filePath);
   const dir = path.dirname(filePath);
@@ -316,6 +316,7 @@ function buildPage(filePath, raw, tok, theme) {
 <header id="topbar">
   <span class="file">${esc(name)}</span>
   <span class="dir" title="${esc(filePath)}">${esc(dir)}</span>
+  <span id="live-dot" title="Auto-reloads when updated on disk" style="font-size:11px;color:var(--c);opacity:.85">● Live</span>
   <button id="btn-copy-all">Copy Markdown</button>
   <button id="btn-reload">Reload</button>
 </header>
@@ -326,6 +327,12 @@ function buildPage(filePath, raw, tok, theme) {
 <script>
   const RAW = ${JSON.stringify(raw)};
   const TOK = ${JSON.stringify(tok)};
+  let MTIME = ${Number(mtime || 0)};
+  const SCROLL_KEY = 'kani-md-scroll:' + TOK;
+  try {
+    const savedY = sessionStorage.getItem(SCROLL_KEY);
+    if (savedY) { window.scrollTo(0, +savedY); sessionStorage.removeItem(SCROLL_KEY); }
+  } catch {}
   const flash = (btn, label) => {
     const prev = btn.textContent;
     btn.textContent = label;
@@ -342,7 +349,10 @@ function buildPage(filePath, raw, tok, theme) {
     await navigator.clipboard.writeText(RAW);
     flash(e.target, 'Copied!');
   });
-  document.getElementById('btn-reload').addEventListener('click', () => location.reload());
+  document.getElementById('btn-reload').addEventListener('click', () => {
+    try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch {}
+    location.reload();
+  });
   document.addEventListener('change', async (e) => {
     const cb = e.target.closest('input[type=checkbox][data-line]');
     if (!cb) return;
@@ -350,13 +360,31 @@ function buildPage(filePath, raw, tok, theme) {
     const checked = cb.checked;
     cb.closest('li.task').classList.toggle('done', checked);
     try {
-      await fetch('kani-md://doc/' + TOK + '/toggle', {
+      const r = await fetch('kani-md://doc/' + TOK + '/toggle', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ line, checked })
       });
+      if (r.ok) {
+        const d = await r.json().catch(() => null);
+        if (d && d.mtime) MTIME = d.mtime;
+      }
     } catch {}
   });
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const r = await fetch('kani-md://doc/' + TOK + '/mtime');
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && d.mtime && d.mtime !== MTIME) {
+        const sel = window.getSelection && String(window.getSelection());
+        if (sel) return;
+        try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch {}
+        location.reload();
+      }
+    } catch {}
+  }, 2000);
 </script>
 </body>
 </html>`;
@@ -381,6 +409,14 @@ async function serve(req, getTheme) {
       return new Response('Linked file not found', { status: 404 });
     }
 
+    if (sub === 'mtime') {
+      const mtime = fs.statSync(filePath).mtimeMs;
+      return new Response(JSON.stringify({ mtime }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+
     if (sub === 'toggle' && req.method === 'POST') {
       const body = await req.json().catch(() => null);
       if (!body || typeof body.line !== 'number') return new Response('Bad request', { status: 400 });
@@ -391,13 +427,18 @@ async function serve(req, getTheme) {
       if (idx >= 0 && idx < lines.length && /^(\s*[-*+]\s+\[)[ xX](\])/.test(lines[idx])) {
         lines[idx] = lines[idx].replace(/^(\s*[-*+]\s+\[)[ xX](\])/, `$1${body.checked ? 'x' : ' '}$2`);
         fs.writeFileSync(filePath, lines.join(eol), 'utf8');
-        return new Response('ok', { status: 200 });
+        const mtime = fs.statSync(filePath).mtimeMs;
+        return new Response(JSON.stringify({ ok: true, mtime }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       }
       return new Response('Line mismatch', { status: 409 });
     }
 
     const raw = fs.readFileSync(filePath, 'utf8');
-    const html = buildPage(filePath, raw, tok, typeof getTheme === 'function' ? getTheme() : null);
+    const mtime = fs.statSync(filePath).mtimeMs;
+    const html = buildPage(filePath, raw, tok, typeof getTheme === 'function' ? getTheme() : null, mtime);
     return new Response(html, {
       status: 200,
       headers: {

@@ -4412,55 +4412,17 @@ function buildClaude(root) {
   };
   const viewPage = h('button', { onclick: () => claudeShow('page') }, 'This page');
   const viewTasks = h('button', { onclick: () => claudeShow('tasks') }, h('span', { class: 'dot' }), 'Tasks');
-  const viewDocs = h('button', { onclick: () => claudeShow('docs') }, 'Docs');
-  const docsBox = h('div', { class: 'tasks', hidden: '' });
-  let docsCache = [];
-  let docsQ = '';
-  const docsAgo = (ms) => {
-    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-    if (s < 60) return 'just now';
-    if (s < 3600) return Math.round(s / 60) + 'm ago';
-    if (s < 86400) return Math.round(s / 3600) + 'h ago';
-    return Math.round(s / 86400) + 'd ago';
-  };
-  const docsRender = () => {
-    const q = docsQ.trim().toLowerCase();
-    const list = q ? docsCache.filter((d) => d.name.toLowerCase().includes(q) || d.dir.toLowerCase().includes(q)) : docsCache;
-    const rows = list.length
-      ? list.map((d) =>
-          h(
-            'button',
-            {
-              class: 'opt',
-              style: 'display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:8px 10px;gap:8px',
-              title: d.path,
-              onclick: () => api.send('nav:go', { url: d.url, newTab: true }),
-            },
-            h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500' }, d.name),
-            h('span', { style: 'opacity:.6;font-size:12px;flex:none' }, d.dir + ' · ' + docsAgo(d.mtime))
-          )
-        )
-      : [h('div', { style: 'opacity:.6;padding:12px 4px;font-size:13px' }, q ? 'No matching .md files' : 'No .md files found')];
-    const search = h('input', {
-      value: docsQ,
-      placeholder: 'Filter .md playbooks & docs...',
-      style: 'width:100%;padding:8px 10px;border-radius:8px;background:var(--a2);margin-bottom:8px;user-select:text',
-      oninput: (e) => {
-        docsQ = e.target.value;
-        docsRender();
-      },
-    });
-    docsBox.replaceChildren(search, h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, ...rows));
-  };
-  const docsDraw = async () => {
-    docsBox.replaceChildren(h('div', { style: 'opacity:.6;padding:12px 4px;font-size:13px' }, 'Loading .md docs...'));
-    try {
-      docsCache = (await api.invoke('md:list')) || [];
-    } catch {
-      docsCache = [];
-    }
-    docsRender();
-  };
+  const viewDocs = h('button', { onclick: () => claudeShow('docs') }, 'Hub');
+  const hub = window.KaniHub.create({
+    h,
+    api,
+    tasksAll,
+    working,
+    onOpenTasks: () => claudeShow('tasks'),
+    onOpenTab: (id) => api.send('tab:activate', id),
+  });
+  const docsBox = hub.box;
+  const docsDraw = () => hub.load();
   const pageParts = [];
   claudeShow = (v) => {
     claudeView = v;

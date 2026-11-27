@@ -344,67 +344,8 @@ function trashDo({ id, act } = {}) {
 
 /* ---------- urls ---------- */
 
-const isWeb = (u) => {
-  try {
-    return ['http:', 'https:'].includes(new URL(u).protocol);
-  } catch {
-    return false;
-  }
-};
+const { isWeb, isFile, isMd, NEVER, appLink, mayNavigate, signIn, antiBot, shopping, payment } = require('./url-rules.js');
 const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
-// Local files (your own index.html and the like) open when you ask for them, and their links may go to other
-// local files. A web page can never send you to one.
-const isFile = (u) => /^file:\/\//i.test(String(u || ''));
-const isMd = (u) => /^kani-md:\/\//i.test(String(u || ''));
-// Links for an app on this PC (claude://, zoommtg://) go on to Chromium, which asks Kani (the openExternal
-// permission) before Windows opens them. Schemes Windows has been attacked through never do.
-const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail|kani-img|kani-md)$/i;
-const appLink = (u) => { const m = /^([a-z][a-z0-9+.-]*):/i.exec(String(u || '')); return !!m && !isWeb(u) && !NEVER.test(m[1]); };
-const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u) || appLink(u);
-// Signing in. Pages on these hosts, or with a sign-in path, are never blocked: blockers break logins
-// (X said "Something went wrong" with two of its own requests stopped). Requests to the anti-bot and
-// captcha services sign-in pages lean on are never blocked on any page.
-const AUTH_HOSTS = /(^|\.)(accounts\.google\.com|appleid\.apple\.com|idmsa\.apple\.com|login\.live\.com|login\.microsoftonline\.com|account\.proton\.me|auth0\.com|okta\.com)$/i;
-const AUTH_PATH = /\/(login|log-in|signin|sign-in|sign_in|logon|auth|oauth2?|authorize|sso|session|onboarding|flow\/login|account\/begin|challenge|verify)(\/|\?|$|\.)/i;
-const signIn = (u) => {
-  try {
-    const x = new URL(u);
-    return AUTH_HOSTS.test(x.hostname) || AUTH_PATH.test(x.pathname);
-  } catch {
-    return false;
-  }
-};
-const ANTIBOT = /(^|\.)(arkoselabs\.com|arkoselabs\.cn|funcaptcha\.com|castle\.io|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com|perimeterx\.net|px-cdn\.net|px-cloud\.net|datadome\.co|captcha-delivery\.com|kasada\.io|fingerprint\.com|fpjs\.io|appleid\.cdn-apple\.com|gstatic\.com|apis\.google\.com)$/i;
-const antiBot = (u) => {
-  try {
-    const x = new URL(u);
-    return ANTIBOT.test(x.hostname) || (x.hostname === 'www.google.com' && /^\/recaptcha\//.test(x.pathname));
-  } catch {
-    return false;
-  }
-};
-
-// Shopping. Store, cart and checkout pages are never blocked: stores run their cart, pop-ups and checkout
-// through third-party scripts (direct.playstation.com loads its page logic through assets.adobedtm.com, which
-// the tracker lists stop). Payment and queue services are never blocked on any page.
-const SHOP_HOST = /^(shop|store|checkout|pay|direct|buy|cart)\./i;
-const SHOP_PATH = /\/(cart|checkout|basket|bag|buy[^/]*|shop[^/]*|store|products?|payments?|pay|orders?|purchase)(\/|\?|$|\.)/i;
-const shopping = (u) => {
-  try {
-    const x = new URL(u);
-    return SHOP_HOST.test(x.hostname) || SHOP_PATH.test(x.pathname);
-  } catch {
-    return false;
-  }
-};
-const PAY = /(^|\.)(paypal\.com|paypalobjects\.com|stripe\.com|stripe\.network|adyen\.com|adyenpayments\.com|braintreegateway\.com|braintree-api\.com|klarna\.com|klarnaservices\.com|klarnacdn\.net|affirm\.com|afterpay\.com|clearpay\.co\.uk|sezzle\.com|cardinalcommerce\.com|cybersource\.com|checkout\.com|authorize\.net|worldpay\.com|shopify\.com|shopifycdn\.com|shop\.app|pay\.google\.com|payments\.amazon\.com|applepay\.cdn-apple\.com|queue-it\.net|queue-it\.com|riskified\.com|signifyd\.com|forter\.com)$/i;
-const payment = (u) => {
-  try {
-    return PAY.test(new URL(u).hostname);
-  } catch {
-    return false;
-  }
-};
 
 // Google's sign-in refuses embedded browsers, so there Kani says it is Firefox, to the server and to the page.
 const CHROME_UA = () => app.userAgentFallback || '';
