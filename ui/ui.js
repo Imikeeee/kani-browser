@@ -5823,7 +5823,8 @@ function say(text) {
   sayEl.hidden = false;
   M.animate(sayEl, { opacity: [0, 1], y: [-4, 0] }, SOFT);
   clearTimeout(sayT);
-  sayT = setTimeout(() => M.animate(sayEl, { opacity: 0 }, SOFT).then(() => (sayEl.hidden = true)), 1600);
+  // a longer note (Pause's) stays long enough to read
+  sayT = setTimeout(() => M.animate(sayEl, { opacity: 0 }, SOFT).then(() => (sayEl.hidden = true)), String(text || '').length > 60 ? 4500 : 1600);
 }
 
 /* ---------- hover hints ---------- */

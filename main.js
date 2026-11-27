@@ -4941,6 +4941,9 @@ function claudeHalt() {
     chat.stop();
   } catch {}
   each((w) => w.win.webContents.send('chat', { t: 'hands', n: -Date.now(), verb: 'Stopped', live: false, title: 'Claude, by Pause', how: 'off until you turn it on' }));
+  // a note in every window, so Pause always visibly did something (Sean 11-27: with Claude idle it seemed dead);
+  // sent straight to the UI, not through cmd(), which would pull the keyboard into Kani
+  each((w) => w.win.webContents.send('cmd', 'say', 'Claude stopped. Your browser is Off for Claude until you turn it On in the Claude panel.'));
 }
 if (!SHOT) {
   app.whenReady().then(() => {
