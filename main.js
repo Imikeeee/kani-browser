@@ -1251,7 +1251,16 @@ ipcMain.on('fill:cardoffer', async (e, c) => {
 });
 
 ipcMain.on('page:zoom', (e, dir) => {
-  const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+  let t = null;
+  for (const w of wins) {
+    for (const x of w.tabs.values()) {
+      if (x.view && x.view.webContents === e.sender) {
+        t = x;
+        break;
+      }
+    }
+    if (t) break;
+  }
   if (!t) return;
   enter(t.w);
   zoomBy(dir > 0 ? 0.25 : -0.25, e.sender);
