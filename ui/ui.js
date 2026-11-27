@@ -1389,7 +1389,7 @@ q.addEventListener('keydown', (e) => {
 
 /* ---------- right-click menus, renaming in place, dragging ---------- */
 
-// items: [label, fn], [label, [submenu]], [label, 'role'], '-' for a line. Falsy entries are skipped.
+// items: [label, fn, hint?], [label, [submenu]], [label, 'role'], '-' for a line. Falsy entries are skipped.
 async function menu(items) {
   const fns = [];
   const conv = (list) =>
@@ -1397,7 +1397,7 @@ async function menu(items) {
       if (it === '-') return { type: 'separator' };
       if (typeof it[1] === 'string') return { role: it[1] };
       if (Array.isArray(it[1])) return { label: it[0], submenu: conv(it[1]), enabled: it[1].length > 0 };
-      return { label: it[0], id: fns.push(it[1]) - 1, enabled: !!it[1] };
+      return { label: it[0], id: fns.push(it[1]) - 1, enabled: !!it[1], ...(it[2] ? { hint: it[2] } : {}) };
     });
   const id = await api.invoke('menu', conv(items));
   if (id != null && fns[id]) fns[id]();
@@ -3487,6 +3487,7 @@ api.on('chat', (ev) => {
     taskDraw();
     return handsDraw();
   }
+  if (ev.t === 'done' || ev.t === 'error') setTimeout(claudeGlow);
   if (where.project) return;
   if (ev.t === 'usage') return ((talkFill = { used: ev.used, room: ev.room }), talkDraw());
   if (ev.room && talkFill.used) talkFill.room = ev.room;
@@ -3615,8 +3616,29 @@ async function taskCheck(t) {
   if (t === task) clearTimeout(taskPoll), (taskPoll = setTimeout(() => taskCheck(t), 4000));
   else setTimeout(() => taskCheck(t), 4000);
 }
+// The one Claude button, top right (Sean 11-27): it glows while any model works for him (a page chat answering, a
+// task, or a T3 chat using his tabs), and a click gives the four things he does with Claude.
+function claudeGlow() {
+  const b = $('#b-claude');
+  const on = talking || tasksAll().some(working) || hands.some((x) => x.live);
+  b.classList.toggle('glow', on);
+  b.title = on ? 'Claude is working. Click for its tasks, or to stop it' : 'Claude: ask about this page, give a task, see tasks, turn it on or off';
+}
+function claudeMenu() {
+  const run = tasksAll().filter(working).length;
+  const on = S.settings.claudeHands !== false;
+  menu([
+    ['Ask about this page', () => claudeOpen(), 'Ctrl+E'],
+    ['Give a task…', () => openBar('claude'), 'Ctrl+Shift+E'],
+    ['Tasks', () => taskPanel(), run ? run + ' working' : tasksAll().length ? '' : 'none yet'],
+    '-',
+    ['Your browser for Claude', () => api.send('settings:set', { claudeHands: !on }), on ? 'On' : 'Off'],
+    run || talking || hands.some((x) => x.live) ? ['Stop every model now', () => api.send('claude:halt'), 'Pause'] : null,
+  ]);
+}
 function taskDraw() {
   tasksDraw();
+  claudeGlow();
   const el = $('#task');
   if (!el) return;
   if (!task) return (el.hidden = true);
@@ -3777,7 +3799,15 @@ function mdNodes(text) {
     }
     const item = line.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)$/);
     const head = line.match(/^(#{1,4})\s+(.*)$/);
-    if (item) {
+    const quote = line.match(/^\s*>\s?(.*)$/);
+    if (quote) {
+      flush();
+      list = null;
+      const last = out[out.length - 1];
+      const bq = last && last.localName === 'blockquote' ? last : (out.push(h('blockquote')), out[out.length - 1]);
+      if (bq.childNodes.length) bq.append(h('br'));
+      bq.append(...mdInline(quote[1]));
+    } else if (item) {
       flush();
       const kind = item[1] ? 'ul' : 'ol';
       if (!list || list.localName !== kind) out.push((list = h(kind, null)));
@@ -4042,6 +4072,7 @@ function buildClaude(root) {
     );
   };
   talkDraw = () => {
+    claudeGlow();
     if (!log.isConnected && ui !== 'claude' && !isDocked('claude')) return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
@@ -4395,6 +4426,7 @@ function buildClaude(root) {
   const whereEl = h('div', { class: 'where' }, placeBtn, openT3, placeList);
   const askEl = h('div', { class: 'ask' }, picker, tray, box, pickFile, h('div', { class: 'under' }, clip, pickBtn, fill));
   pageParts.push(whereEl, log, handsBox, askEl);
+  fresh.classList.add('fresh');
   root.replaceChildren(h('header', null, h('h1', null, 'Claude'), h('div', { class: 'views' }, viewPage, viewTasks), fresh), whereEl, log, handsBox, tasksBox, askEl);
   talkDraw();
   handsDraw();
@@ -5186,7 +5218,7 @@ $('#reload').onclick = () => api.send('nav:reload');
 $('#plus').onclick = () => (blankActive() ? api.send('tab:close', S.activeId) : api.send('tab:new'));
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
-$('#b-claude').onclick = () => claudeOpen();
+$('#b-claude').onclick = () => claudeMenu();
 $('#b-look').onclick = () => openSheet('look');
 // The emoji button keeps the cursor where it was (no focus taken), so a pick lands in the field you were in.
 $('#b-emoji').onpointerdown = (e) => e.preventDefault();

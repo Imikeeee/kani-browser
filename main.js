@@ -748,7 +748,7 @@ function uiMenu(items) {
       (Array.isArray(list) ? list.slice(0, 60) : []).filter(Boolean).map((it) => {
         if (it.type === 'separator') return { type: 'separator' };
         if (ROLES.has(it.role)) return { role: it.role };
-        const base = { label: String(it.label || '').slice(0, 80), enabled: it.enabled !== false };
+        const base = { label: String(it.label || '').slice(0, 80), enabled: it.enabled !== false, ...(it.hint ? { hint: String(it.hint).slice(0, 30) } : {}) };
         if (Array.isArray(it.submenu) && depth < 2) return { ...base, submenu: conv(it.submenu, depth + 1) };
         return { ...base, click: () => fin(it.id) };
       });
@@ -5060,7 +5060,7 @@ function shotT3(op) {
   if (op.do === 'threads') return [{ id: 't3', title: 'Booking form for the izakaya', status: 'running', at: Date.parse(back(1)) }, { id: 't1', title: 'Client site for Sakura', status: 'completed', at: Date.parse(back(55)) }, { id: 't2', title: 'Pricing page', status: 'completed', at: Date.parse(back(60 * 26)) }];
   if (op.do === 'start' && arg('do') === 'task') return { id: 'tk1' };
   if (op.do === 'show' && op.thread === 'tk1') return { title: 'Remote product designer jobs', busy: !arg('done'), messages: [{ who: 'me', text: 'Find remote product designer jobs on Indeed' }, ...(arg('done') ? [{ who: 'claude', text: 'Found 4 remote product designer roles posted this week. The best fit is Linear (senior, remote US). I left the list open in its tab.' }] : [])] };
-  if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Can we fix this? It happens for the text and the backgrounds. ![image.png](t3-context://v1/image/x)', by: { acct: 'claudeAccount2', model: 'claude-opus-5-5', effort: 'medium' } }, { who: 'claude', notes: [], text: 'I fixed it. The blue boxes were the default selection highlight.\n\n- **Text:** selecting text now gives a soft pink highlight.\n- **Backgrounds:** the planet and the sky can no longer be selected.\n\nReload [index.html](E:/x/index.html) to see it. The changes are in `index.html` and `atrium/app.css`. More at [the docs](https://example.com).' }, { who: 'me', text: 'Is the menu page done?', by: { acct: 'claudeAccount2', model: 'claude-fable-5-2', effort: 'medium' } }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
+  if (op.do === 'show') return { title: 'Client site for Sakura', busy: false, messages: [{ who: 'me', text: 'Can we fix this? It happens for the text and the backgrounds. ![image.png](t3-context://v1/image/x)', by: { acct: 'claudeAccount2', model: 'claude-opus-5-5', effort: 'medium' } }, { who: 'claude', notes: [], text: 'I fixed it. The blue boxes were the default selection highlight.\n\n- **Text:** selecting text now gives a soft pink highlight.\n- **Backgrounds:** the planet and the sky can no longer be selected.\n\nReload [index.html](E:/x/index.html) to see it. The changes are in `index.html` and `atrium/app.css`. More at [the docs](https://example.com).\n\n> If it still shows blue, hard refresh with Ctrl+Shift+R.\n\n1. Open the menu page\n2. Check the specials' }, { who: 'me', text: 'Is the menu page done?', by: { acct: 'claudeAccount2', model: 'claude-fable-5-2', effort: 'medium' } }, { who: 'claude', text: 'Yes. The menu page is live with the spring specials, and the photos load in under a second on a phone.' }] };
   return { ok: true };
 }
 // --do=chat: a made-up answer, to picture the panel without asking Claude
