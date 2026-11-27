@@ -38,9 +38,10 @@ async function one(home) {
   return out;
 }
 
-// accounts: [{ id, name, home }] as chat.options() gives them
+// accounts: [{ id, name, home, driver }] as chat.options() gives them. Antigravity asks its own CLI; Codex has no numbers here.
 function usage(accounts) {
-  return Promise.all(accounts.map(async (a) => ({ id: a.id, name: a.name, ...(await one(a.home || path.join(os.homedir(), '.claude'))) })));
+  const of = (a) => (a.driver === 'antigravity' ? antigravity() : a.driver === 'codex' ? { error: 'Kani cannot see what Codex has left.' } : one(a.home || path.join(os.homedir(), '.claude')));
+  return Promise.all(accounts.map(async (a) => ({ id: a.id, name: a.name, ...(await of(a)) })));
 }
 
 // Antigravity's limits, from its own CLI: `agy -p /usage` prints one tab-separated line per limit

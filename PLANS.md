@@ -264,6 +264,16 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       T3 chat; earlier tasks under it with how each ended (settings.claudeTasks, last 12). Ctrl+E opens This page with
       Tasks beside it. Check: `--do=task --hidden=1 [--done=1] [--material=clear]`.
 - [x] Pictures and tabs (Sean 11-26, collecting a shop's product photos): images lists a page's pictures (alt, size, largest version), save_image saves one (or "largest") at full size into an allowed folder (DownloadsClaude, more with Allow folder on the panel line; never overwrites); look sees Claude's own background tabs (DevTools draws them) and can save the picture; close closes Claude's own tabs only. Check: --do=pics.
+- [x] Any T3 model, burst 1 (Sean 11-27): the panel's picker (Ctrl+E) and a small one at the right of Ctrl+Shift+E's hint
+      line list every T3 account (KS, SK, Antigravity, Codex when on) with its own models and reasoning levels, as T3
+      itself says them (main.js asks a little after start with refused starts, t3.levels/models; kept in
+      t3-levels.json). Tasks remember their own pick (settings.claudeTask), the panel its own (settings.claude); the
+      level goes to T3 as --option (effort, thought_level). Page chats stay on Claude (main.js holds them to it;
+      Kani chats' lock is Claude Code's own); Antigravity and Codex run tasks only, told to stop if they have no kani
+      tools. Tasks view shows each task's model. Check: `--do=taskbar [--pick=acct:model:effort]`, `--do=task`.
+- [ ] Any T3 model, burst 2: each task in its own tab group (label and colour) or its own Kani window.
+- [ ] A real lock for Antigravity in Kani chats (.agents/hooks.json pre-tool hooks blocking shell and file tools),
+      then page chats on any model.
 - [ ] Step 4c: upload a file Sean picked (resume), forms inside another site's frame (Greenhouse embeds), a custom
       drop-down that is not a <select>, checked in the live window on a real job form.
 - [x] One lane like T3 (11-19): a T3 chat in the panel shows thinking, commands, tool steps, edits, helpers with their result,

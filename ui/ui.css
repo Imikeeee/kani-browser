@@ -130,6 +130,23 @@ span.fav { background: color-mix(in oklch, currentColor 22%, transparent); }
 #hint { display: flex; gap: 22px; padding: 10px 20px 12px; font-size: 12px; color: color-mix(in oklch, var(--a) 55%, var(--b)); }
 #bar.new #hint { display: none; }
 #bar.empty #hint { display: none; }
+#bar.claude.empty #hint { display: flex; }
+/* Ctrl+Shift+E: the model and reasoning a task runs on (ui.js taskPickDraw). The bar is drawn in --c with --a ink. */
+#hint .tpick { margin: -4px -8px -4px auto; height: 24px; padding: 0 8px 0 4px; display: flex; align-items: center; gap: 6px; border-radius: 6px; color: inherit; font-size: 12px; white-space: nowrap; }
+#hint .tpick:hover, #hint .tpick:focus-visible { background: color-mix(in oklch, currentColor 13%, transparent); }
+#hint .tpick span:not(.mono) { opacity: .7; }
+#bar .mono { flex: none; width: 18px; height: 18px; border-radius: 25%; display: inline-grid; place-items: center; font: 700 8px/1 'Cascadia Mono', Consolas, monospace; background: color-mix(in oklch, currentColor 14%, transparent); }
+#tpick { padding: 2px 12px 12px; border-top: 1px solid color-mix(in oklch, currentColor 14%, transparent); }
+#tpick .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 10px; padding-top: 8px; }
+#tpick .head { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; font-size: 12px; opacity: .6; }
+#tpick .col.on .head { opacity: 1; }
+#tpick button { display: block; width: 100%; height: 28px; padding: 0 8px; border-radius: 6px; text-align: left; font-size: 13px; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tpick button:hover, #tpick button:focus-visible { background: color-mix(in oklch, currentColor 9%, transparent); }
+#tpick button.on { background: color-mix(in oklch, currentColor 16%, transparent); font-weight: 600; }
+#tpick .lvl { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid color-mix(in oklch, currentColor 10%, transparent); font-size: 12px; }
+#tpick .lvl > span { width: 84px; padding-left: 8px; opacity: .6; }
+#tpick .lvl button { display: inline-block; width: auto; height: 26px; padding: 0 10px; font-size: 12px; }
+#tpick .lvl i { font-style: normal; opacity: .6; }
 
 /* ---------- home ---------- */
 
@@ -646,6 +663,8 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 .claude .rail { padding: 4px; display: flex; flex-direction: column; gap: 2px; background: var(--a2); }
 .claude .rail button { position: relative; height: 36px; border-radius: 6px; display: grid; place-items: center; }
 .claude .rail button:hover { background: var(--a3); }
+.claude .rail .off .mono { opacity: 0.45; }
+.claude .think .note { margin: 6px 8px; font-size: 12px; line-height: 1.4; }
 .claude .rail .on::after { content: ''; position: absolute; right: -4px; top: 8px; width: 3px; height: 20px; border-radius: 3px; background: var(--c); }
 .claude .rail .mono, .claude .use .mono { width: 24px; height: 24px; font-size: 10px; }
 .claude .mid { padding: 6px; min-height: 204px; border-right: 1px solid var(--a3); min-width: 0; }
@@ -1123,6 +1142,10 @@ body.clear .tab.tt.on { background-color: color-mix(in oklch, var(--tt) 34%, tra
 .claude .tk-top { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--b2); font-variant-numeric: tabular-nums; }
 .claude .tk-top b { color: var(--b); font-weight: 650; }
 .claude .tk.live .tk-top b { color: var(--c); }
+.claude .tk-by { margin-left: auto; display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+.claude .tk-by span:not(.mono) { overflow: hidden; text-overflow: ellipsis; color: var(--b); }
+.claude .tk-by i { font-style: normal; }
+.claude .tk-by .mono { width: 18px; height: 18px; font-size: 8px; }
 .claude .tasks .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--b2); }
 .claude .tasks .dot.live { background: var(--c); animation: taskdot 1.1s ease-in-out infinite; }
 .claude .tasks .dot.done { background: var(--c); opacity: .55; }

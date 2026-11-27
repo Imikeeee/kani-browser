@@ -128,20 +128,64 @@ function fresh() {
   session = '';
 }
 
-// The accounts and models T3 is set up with, read from its settings (never written).
+// The accounts T3 is set up with, every kind (Claude accounts, Antigravity, Codex), each with its models and the
+// reasoning levels each model takes, read from T3's settings and model list (never written).
+// Each account's models are its favourites in T3 first, then the ones T3 lists as current.
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const OPTION = { claudeAgent: 'effort', codex: 'reasoningEffort' }; // the --option id a model's reasoning goes in
+// What T3 itself said (main.js asks it a little after start, t3.models and t3.levels): learned.models, each
+// Antigravity or Codex account's models it really runs, which T3's model list can be behind on; learned.levels,
+// each model's reasoning option and levels by 'account/model'.
+let learned = { models: {}, levels: {} };
+const learn = (got) => (learned = { models: { ...learned.models, ...(got.models || {}) }, levels: { ...learned.levels, ...(got.levels || {}) } });
 function options() {
-  const out = { accounts: [{ id: 'claudeAgent', name: 'Claude', home: '' }], models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }, { id: 'claude-fable-5-2', name: 'Fable 5.2' }] };
-  try {
-    const t3 = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.t3', 'userdata', 'settings.json'), 'utf8'));
-    const list = Object.entries(t3.providerInstances || {}).filter(([, v]) => v && v.driver === 'claudeAgent' && v.enabled !== false);
-    // T3's default account first, so it is the one used until another is picked
-    const first = (t3.defaultModelSelection && t3.defaultModelSelection.instanceId) || 'claudeAgent';
-    list.sort(([a], [b]) => (b === first) - (a === first));
-    if (list.length) out.accounts = list.map(([id, v]) => ({ id, name: String(v.displayName || id).slice(0, 20), home: String((v.config && v.config.homePath) || '') }));
-    const favs = (t3.favorites || []).filter((f) => f && f.provider === 'claudeAgent' && /^claude-[a-z0-9-]+$/.test(f.model || ''));
-    if (favs.length) out.models = favs.map((f) => ({ id: f.model, name: f.model.replace(/^claude-/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/^./, (c) => c.toUpperCase()) }));
-  } catch {}
-  return out;
+  const read = (f) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.t3', 'userdata', f), 'utf8'));
+    } catch {
+      return {};
+    }
+  };
+  const t3 = read('settings.json');
+  const mf = (read('model-manifest.json').manifest || {});
+  const known = (mf.providers || {});
+  const pretty = (slug) => slug.replace(/^claude-/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').split('-').map((w) => w.replace(/^./, (c) => c.toUpperCase())).join(' ');
+  const modelsOf = (id, driver) => {
+    const p = known[driver] || {};
+    const real = learned.models[id];
+    const slugs = [...(t3.favorites || []).filter((f) => f && f.provider === id).map((f) => String(f.model || '')), ...(real || ((mf.currentModels || {})[driver]) || [])];
+    return [...new Set(slugs)]
+      .filter((s) => !real || real.includes(s))
+      .filter((s) => /^[\w.-]{1,80}$/.test(s))
+      .map((slug) => {
+        const m = (p.models || []).find((x) => x.slug === slug) || {};
+        const desc = ((((p.profiles || {})[m.profile || slug.replace(/^claude-/, '')] || {}).capabilities || {}).optionDescriptors || []).find((d) => d.id === OPTION[driver]);
+        const told = learned.levels[id + '/' + slug];
+        const efforts = told ? told.levels : !OPTION[driver] ? [] : desc ? desc.options.map((o) => o.id).filter((e) => EFFORTS.includes(e)) : driver === 'codex' ? EFFORTS.slice(0, 4) : EFFORTS;
+        return { id: slug, name: String(m.name || pretty(slug)).replace(/^Claude /, ''), efforts, option: told ? told.option : OPTION[driver] || '' };
+      });
+  };
+  const list = Object.entries(t3.providerInstances || {}).filter(([, v]) => v && ['claudeAgent', 'antigravity', 'codex'].includes(v.driver) && v.enabled !== false);
+  // T3's default account first, so it is the one used until another is picked; Claude accounts before the others
+  const first = (t3.defaultModelSelection && t3.defaultModelSelection.instanceId) || 'claudeAgent';
+  list.sort(([a, x], [b, y]) => (b === first) - (a === first) || (y.driver === 'claudeAgent') - (x.driver === 'claudeAgent'));
+  const NAMES = { claudeAgent: 'Claude', antigravity: 'Antigravity', codex: 'Codex' };
+  const accounts = list
+    .map(([id, v]) => ({ id, driver: v.driver, claude: v.driver === 'claudeAgent', option: OPTION[v.driver] || '', name: String(v.displayName || NAMES[v.driver] || id).slice(0, 20), home: String((v.config && v.config.homePath) || ''), models: modelsOf(id, v.driver) }))
+    .filter((a) => a.models.length);
+  if (!accounts.some((a) => a.claude)) accounts.unshift({ id: 'claudeAgent', driver: 'claudeAgent', claude: true, option: 'effort', name: 'Claude', home: '', models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: EFFORTS }, { id: 'claude-fable-5-2', name: 'Fable 5.2', efforts: EFFORTS }] });
+  return { accounts };
 }
 
-module.exports = { init, send, stop, set, fresh, options };
+// A pick checked against what T3 has: { acct, model, effort } with each part real (effort '' when the model takes none).
+// claudeOnly: page chats, which stay on Claude until Kani chats has a lock other models obey.
+function fit(p, claudeOnly) {
+  const { accounts } = options();
+  const ok = claudeOnly ? accounts.filter((a) => a.claude) : accounts;
+  const acct = ok.find((a) => a.id === (p && p.acct)) || ok[0];
+  const model = acct.models.find((m) => m.id === (p && p.model)) || acct.models[0];
+  const effort = model.efforts.includes(p && p.effort) ? p.effort : model.efforts.includes('medium') ? 'medium' : model.efforts[0] || '';
+  return { acct: acct.id, model: model.id, effort, home: acct.home, option: model.option, claude: acct.claude };
+}
+
+module.exports = { init, send, stop, set, fresh, options, fit, learn };

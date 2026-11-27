@@ -43,7 +43,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -3572,7 +3572,13 @@ function setupIpc() {
     if (op.do === 'threads') return t3.threads(s(op.project));
     if (op.do === 'show') return t3.show(s(op.thread));
     if (op.do === 'send') return claude.checked(), t3.send(s(op.thread), s(op.text, 20000));
-    if (op.do === 'start') return t3.start(s(op.project), s(op.text, 20000), s(op.provider), s(op.model));
+    if (op.do === 'start') {
+      // a page chat (Kani chats, not a task) stays on Claude: Kani chats' lock is Claude Code's own, others ignore it
+      const proj = t3.projects().find((p) => p.id === s(op.project));
+      const page = !op.task && !!proj && /[\\/]kani-chats[\\/]?$/i.test(proj.root || '');
+      const p = chat.fit(op.pick && typeof op.pick === 'object' ? op.pick : op.task ? settings.claudeTask || settings.claude : settings.claude, page);
+      return t3.start(s(op.project), s(op.text, 20000), p.acct, p.model, p.effort && p.option ? p.option + '=' + p.effort : '').then((r) => (r && r.id ? { ...r, by: { acct: p.acct, model: p.model, effort: p.effort } } : r));
+    }
     return null;
   });
   // Applications: each row says whether its page is open in a tab right now
@@ -3665,12 +3671,13 @@ function setupIpc() {
   on('chat:new', () => chat.fresh());
   on('chat:set', (p) => {
     if (!p || typeof p !== 'object') return;
-    const known = chat.options();
-    const acct = known.accounts.find((x) => x.id === p.acct) || known.accounts[0];
-    const model = known.models.find((x) => x.id === p.model) || known.models[0];
-    const effort = ['low', 'medium', 'high', 'xhigh', 'max'].includes(p.effort) ? p.effort : 'medium';
-    settings.claude = { acct: acct.id, model: model.id, effort };
-    chat.set({ home: acct.home, model: model.id, effort });
+    // p.task: the pick for tasks (Ctrl+Shift+E), kept apart from the panel's; both are remembered
+    const f = chat.fit(p);
+    settings[p.task ? 'claudeTask' : 'claude'] = { acct: f.acct, model: f.model, effort: f.effort };
+    if (!p.task) {
+      const c = chat.fit(p, true); // the panel's own Claude, when Kani chats is not in T3, is always Claude
+      chat.set({ home: c.home, model: c.model, effort: c.effort });
+    }
     push();
   });
   on('download:do', ({ id, act } = {}) => {
@@ -3803,12 +3810,18 @@ function shotRun() {
     }
     // --do=task: a made-up task given to Claude (Ctrl+Shift+E), with made-up steps in the first tab and three earlier
     // tasks, to picture the Claude panel's Tasks view. --done=1: the task has finished.
+    // --do=taskbar: Ctrl+Shift+E with a task typed and its model board open. --pick=acct:model:effort sets the pick first.
+    if (act === 'taskbar') {
+      if (arg('pick')) settings.claudeTask = (([acct, model, effort]) => ({ acct, model, effort }))(String(arg('pick')).split(':'));
+      setTimeout(() => win.webContents.executeJavaScript("openBar('claude').then(() => { q.value = 'Find remote product designer jobs on Indeed'; bar.touched = true; fill(); setTimeout(() => taskPickBtn.click(), 600); })"), 3000);
+    }
     if (act === 'task') {
+      if (arg('pick')) settings.claudeTask = (([acct, model, effort]) => ({ acct, model, effort }))(String(arg('pick')).split(':'));
       const ago = (m) => Date.now() - m * 60000;
       settings.claudeTasks = [
-        { thread: 'x1', project: 'p0', text: 'Unsubscribe me from the Figma newsletters', at: ago(80), end: 'done', said: 'Done: you are off both Figma lists.', steps: [] },
+        { thread: 'x1', project: 'p0', text: 'Unsubscribe me from the Figma newsletters', at: ago(80), end: 'done', said: 'Done: you are off both Figma lists.', steps: [], by: { acct: 'antigravity', model: 'gemini-4-neon', effort: '' } },
         { thread: 'x2', project: 'p0', text: 'Book a table for two at Kaiseki Yoshiyuki on Friday', at: ago(60 * 26), end: 'stopped', said: '', steps: [] },
-        { thread: 'x3', project: 'p0', text: 'Compare the three standing desks in my tabs', at: ago(60 * 50), end: 'done', said: 'The Uplift V2 is the one: same frame, $120 less.', steps: [] },
+        { thread: 'x3', project: 'p0', text: 'Compare the three standing desks in my tabs', at: ago(60 * 50), end: 'done', said: 'The Uplift V2 is the one: same frame, $120 less.', steps: [], by: { acct: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' } },
       ];
       setTimeout(() => win.webContents.executeJavaScript('claudeTask("Find remote product designer jobs on Indeed")'), 3200);
       const u = 'https://www.indeed.com/jobs?q=product+designer&l=Remote';
@@ -4956,10 +4969,35 @@ let chatWin = null;
 const chatTell = (ev) => chatWin && !chatWin.win.isDestroyed() && chatWin.win.webContents.send('chat', ev);
 app.whenReady().then(() => {
   chat.init(file('claude-panel'), chatTell);
-  const c = settings.claude || {};
-  const known = chat.options();
-  const acct = known.accounts.find((x) => x.id === c.acct) || known.accounts[0];
-  chat.set({ home: acct.home, model: c.model || known.models[0].id, effort: c.effort || 'medium' });
+  const c = chat.fit(settings.claude, true);
+  chat.set({ home: c.home, model: c.model, effort: c.effort });
+  // Antigravity's and Codex's models and reasoning levels, as T3 says them (T3's model list can be behind): last
+  // run's at once, asked again a little after start. Each check is a refused start, so nothing runs.
+  const lvFile = file('t3-levels.json');
+  try {
+    chat.learn(JSON.parse(fs.readFileSync(lvFile, 'utf8')));
+  } catch {}
+  if (!SHOT)
+    setTimeout(async () => {
+      const got = { models: {}, levels: {} };
+      const others = chat.options().accounts.filter((x) => !x.claude);
+      chat.learn({ models: Object.fromEntries(others.map((a) => [a.id, undefined])) }); // every model Kani knows of again
+      for (const a of chat.options().accounts.filter((x) => !x.claude)) {
+        const ids = [...new Set([...a.models.map((m) => m.id), ...(await t3.models(a.id))])];
+        got.models[a.id] = [];
+        for (const id of ids) {
+          const r = await t3.levels(a.id, id);
+          if (r && r.gone) continue;
+          got.models[a.id].push(id);
+          if (r) got.levels[a.id + '/' + id] = r;
+        }
+        if (!got.models[a.id].length) delete got.models[a.id]; // T3 not running: keep what it said last time
+      }
+      chat.learn(got);
+      try {
+        fs.writeFileSync(lvFile, JSON.stringify(got));
+      } catch {}
+    }, 8000);
 });
 app.on('will-quit', () => chat.stop());
 // --do=chat: made-up T3 projects and chats too

@@ -8,7 +8,7 @@ const path = require('path');
 
 const HOME = path.join(os.homedir(), '.t3');
 const CLI = path.join(HOME, 'bin', 't3.cmd');
-const ID = /^[\w:.%-]{1,200}$/;
+const ID = /^[\w:.%=-]{1,200}$/; // = for --option id=value
 
 // Runs the t3 command with arguments that are only ids and flags; a message always goes in on stdin.
 function cli(args, input) {
@@ -16,10 +16,12 @@ function cli(args, input) {
     if (!fs.existsSync(CLI) || args.some((a) => !ID.test(String(a)))) return done({ code: -1, out: '' });
     const p = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${CLI}" ${args.join(' ')}`], { windowsHide: true, windowsVerbatimArguments: true });
     let out = '';
+    let err = '';
     p.stdout.on('data', (c) => (out += c));
+    p.stderr.on('data', (c) => (err = (err + c).slice(-2000)));
     const t = setTimeout(() => p.kill(), 60000);
-    p.on('error', () => (clearTimeout(t), done({ code: -1, out })));
-    p.on('close', (code) => (clearTimeout(t), done({ code, out })));
+    p.on('error', () => (clearTimeout(t), done({ code: -1, out, err })));
+    p.on('close', (code) => (clearTimeout(t), done({ code, out, err })));
     p.stdin.end(input || '');
   });
 }
@@ -196,12 +198,42 @@ async function send(thread, text) {
   return r.code === 0 ? { ok: true } : { error: 'T3 did not take the message.' };
 }
 
-async function start(project, text, provider, model) {
+// option: the model's reasoning as T3 takes it, e.g. effort=high (Claude) or reasoningEffort=high (Codex); '' for none
+async function start(project, text, provider, model, option) {
   const args = ['thread', 'start', project, '-', '--json'];
   if (provider && model) args.push('--provider', provider, '--model', model);
+  if (provider && model && option) args.push('--option', option);
   const j = json(await cli(args, text));
   const id = j && (j.threadId || (j.thread && j.thread.threadId));
   return id ? { id } : { error: 'T3 could not start the chat.' };
 }
 
-module.exports = { projects, threads, show, send, start, picFile };
+// Which reasoning option a model takes and its levels, asked of T3 itself. T3 checks the project first, so these ask
+// in Kani chats (locked), and every ask carries a made-up option, level or model: T3 turns it down before any chat
+// starts, and the refusal names the option, then its levels. NEVER send a real value here: that starts a real chat.
+// { option: 'thought_level', levels: ['low', 'medium', 'high'] }, { gone: true } for a model T3 does not run, or null.
+const probeProject = () => (projects().find((p) => /[\\/]kani-chats[\\/]?$/i.test(p.root || '')) || {}).id || '';
+async function levels(provider, model) {
+  const where = probeProject();
+  if (!where) return null;
+  const ask = async (opt) => (await cli(['thread', 'start', where, '-', '--json', '--provider', provider, '--model', model, '--option', opt], 'kani probe')).err;
+  const first = await ask('kani_probe=x');
+  if (/is not advertised/.test(first)) return { gone: true };
+  const named = /supported options: ([\w, -]+)/.exec(first);
+  const option = named && named[1].split(/,\s*/).find((o) => /effort|thought|reason/i.test(o));
+  if (!option) return named ? { option: '', levels: [] } : null;
+  const one = /must be one of: ([\w, -]+)/.exec(await ask(option + '=kani_probe'));
+  return one ? { option, levels: one[1].split(/,\s*/).filter((l) => /^[a-z]+$/.test(l) && !/think|code/.test(l)) } : null;
+}
+
+// The models an account really runs, as far as T3 names them when asked for one it does not have (it lists the
+// first several; levels() then checks each model Kani knows of).
+async function models(provider) {
+  const where = probeProject();
+  if (!where) return [];
+  const r = await cli(['thread', 'start', where, '-', '--json', '--provider', provider, '--model', 'kani-probe', '--option', 'kani_probe=x'], 'kani probe');
+  const m = /Advertised models: ([\w., -]+?)(?: and \d+ more)?[;.]\s/.exec(r.err || '');
+  return m ? m[1].split(/,\s*/).filter((s) => /^[\w.-]{1,80}$/.test(s)) : [];
+}
+
+module.exports = { projects, threads, show, send, start, picFile, levels, models };
