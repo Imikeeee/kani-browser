@@ -14,11 +14,16 @@ const claude = require('./claude.js');
 const chat = require('./chat.js');
 const t3 = require('./t3.js');
 const usage = require('./usage.js');
+const md = require('./md.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
 // kani-mail: the page a mail message is shown in (see mailPage). Its own origin, so a message can never reach Kani's UI.
-protocol.registerSchemesAsPrivileged([{ scheme: 'kani-mail', privileges: { standard: true, secure: true } }, { scheme: 'kani-img', privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'kani-mail', privileges: { standard: true, secure: true } },
+  { scheme: 'kani-img', privileges: { standard: true, secure: true } },
+  { scheme: 'kani-md', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 // Thin scrollbars that sit over the page and widen when you point at them, instead of the wide grey Windows ones.
 app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
 // The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
@@ -350,9 +355,10 @@ const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100
 // Local files (your own index.html and the like) open when you ask for them, and their links may go to other
 // local files. A web page can never send you to one.
 const isFile = (u) => /^file:\/\//i.test(String(u || ''));
+const isMd = (u) => /^kani-md:\/\//i.test(String(u || ''));
 // Links for an app on this PC (claude://, zoommtg://) go on to Chromium, which asks Kani (the openExternal
 // permission) before Windows opens them. Schemes Windows has been attacked through never do.
-const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail|kani-img)$/i;
+const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail|kani-img|kani-md)$/i;
 const appLink = (u) => { const m = /^([a-z][a-z0-9+.-]*):/i.exec(String(u || '')); return !!m && !isWeb(u) && !NEVER.test(m[1]); };
 const mayNavigate = (u) => isWeb(u) || /^(about:blank|chrome-extension:\/\/)/.test(u) || appLink(u);
 // Signing in. Pages on these hosts, or with a sign-in path, are never blocked: blockers break logins
@@ -500,9 +506,11 @@ function resolveInput(text) {
   if (isApp(s.toLowerCase())) return s.toLowerCase();
   if (/^[a-z]:[\\/]/i.test(s) || /^\\\\/.test(s)) {
     const i = s.indexOf('#');
-    return i < 0 ? pathToFileURL(s).href : pathToFileURL(s.slice(0, i)).href + s.slice(i);
+    const u = i < 0 ? pathToFileURL(s).href : pathToFileURL(s.slice(0, i)).href + s.slice(i);
+    return md.isMdFileUrl(u) ? md.fromFileUrl(u) : u;
   }
-  if (isFile(s)) return s;
+  if (isFile(s)) return md.isMdFileUrl(s) ? md.fromFileUrl(s) : s;
+  if (isMd(s)) return s;
   if (/^https?:\/\//i.test(s)) return isWeb(s) ? s : null;
   if (/^localhost(:\d+)?(\/|$)/i.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
   const fileName = /^[^\s/:\\]+\.(html?|pdf|txt|md|json|js|css|png|jpe?g|gif|svg|webp|mp4|mp3|wav)$/i.test(s);
@@ -1618,7 +1626,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
   on('before-input-event', (e, input) => onKey(e, input, t));
   // Pages may only go to web addresses. No file:, no custom app launchers.
-  const local = (target) => isFile(target) && isFile(wc.getURL());
+  const local = (target) => (isFile(target) && isFile(wc.getURL())) || (isMd(target) && isMd(wc.getURL()));
   const guard = (e, target) => mayNavigate(target) || local(target) || e.preventDefault();
   on('will-navigate', guard);
   on('will-redirect', guard);
@@ -1646,7 +1654,10 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (d.level === 'error' || d.level === 3) troubleNote(`console ${String(d.message).slice(0, 300).replace(/s+/g, ' ')} on ${hostOf(wc.getURL())}`);
   });
 
-  if (url && !t.lazy && !app && !adopt) wc.loadURL(url, load || {}).catch(() => {});
+  if (url && !t.lazy && !app && !adopt) {
+    const loadTarget = md.isMdFileUrl(url) ? md.fromFileUrl(url) : url;
+    wc.loadURL(loadTarget, load || {}).catch(() => {});
+  }
   if (activate) activate_(id);
   else push();
   return id;
@@ -4819,6 +4830,7 @@ app.whenReady().then(async () => {
   });
   loadData();
   protocol.handle('kani-mail', serveMail);
+  protocol.handle('kani-md', (req) => md.serve(req, () => settings.custom || null));
   // kani-img: a picture from a T3 chat for the Claude panel's lane, only ones t3.js handed out (never any file)
   protocol.handle('kani-img', (req) => {
     const f = t3.picFile(new URL(req.url).pathname.slice(1));
