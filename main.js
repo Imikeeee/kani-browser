@@ -1022,7 +1022,7 @@ function askBox(o) {
   return new Promise((resolve) => {
     const parent = win;
     if (!parent || parent.isDestroyed()) return resolve(null);
-    const { a, b } = shownTones();
+    const { a, b, c } = shownTones();
     const pb = parent.getBounds();
     const W = 440;
     const w = new BrowserWindow({
@@ -1052,7 +1052,7 @@ function askBox(o) {
     w.on('closed', () => fin(null));
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    w.loadFile(path.join(__dirname, 'ui', 'ask.html'), { hash: encodeURIComponent(JSON.stringify({ ...o, look: { a, b, c: p.c || b } })) });
+    w.loadFile(path.join(__dirname, 'ui', 'ask.html'), { hash: encodeURIComponent(JSON.stringify({ ...o, look: { a, b, c: c || b } })) });
   });
 }
 // prompt() from a page: the page waits (as in any browser) until the box is answered.
@@ -1607,6 +1607,12 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   const web = popupHandler(() => order.indexOf(id) + 1, { from: t });
   wc.setWindowOpenHandler((d) => {
     enter(t.w);
+    // an app's link (claude://) opened as a new window: the page goes to it instead, which brings up the same
+    // "Open Claude?" box; as a new window it was dropped without a word
+    if (appLink(d.url)) {
+      wc.loadURL(d.url).catch(() => {});
+      return { action: 'deny' };
+    }
     if (local(d.url)) {
       createTab(d.url, { at: order.indexOf(id) + 1 });
       return { action: 'deny' };
@@ -2752,7 +2758,7 @@ const shownTones = () => {
   if (t && t.a && t.b) return t;
   const v = lookPal();
   const x = (c) => '#' + c.map((n) => n.toString(16).padStart(2, '0')).join('');
-  return { a: x(v.a), b: x(v.b) };
+  return { a: x(v.a), b: x(v.b), c: v.c ? x(v.c) : '' };
 };
 // A page that is frozen or busy may never answer; waiting on it forever left every later look stuck (Swap and new
 // looks stopped reaching any tinted page). Each page gets a few seconds, then the rest go on without it.
@@ -4053,7 +4059,8 @@ function shotRun() {
     }
     // --do=applink: the page sends itself to an app's link, as claude.ai does to finish the Claude app's sign-in; Kani must ask
     else if (act === 'applink') {
-      setTimeout(() => activeWc().executeJavaScript(`location.href = '${arg('link') || 'kanitestapp://signed-in?x=1'}'`, true), 5000);
+      // --via=open: the page hands the link over with window.open (or a link that opens a new tab), as some sign-ins do
+      setTimeout(() => activeWc().executeJavaScript(arg('via') === 'open' ? `window.open('${arg('link') || 'kanitestapp://signed-in?x=1'}', '_blank'); 1` : `location.href = '${arg('link') || 'kanitestapp://signed-in?x=1'}'`, true), 5000);
       setTimeout(async () => {
         if (!lastAsk || lastAsk.isDestroyed()) return console.log('applink: no box');
         await lastAsk.webContents.executeJavaScript("document.querySelector('.check input') && document.querySelector('.check input').click()");
