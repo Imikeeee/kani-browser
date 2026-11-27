@@ -131,7 +131,7 @@
               {
                 class: 'opt',
                 style:
-                  'display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;padding:10px 12px;gap:6px;border-radius:10px;min-height:62px',
+                  'display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;padding:10px 12px;gap:6px;border-radius:10px;min-height:62px;border:1px solid color-mix(in oklch, var(--b) 12%, transparent)',
                 title: d.path + ' (Shift+click to open beside)',
                 onclick: (e) => openDoc(d, e),
               },
