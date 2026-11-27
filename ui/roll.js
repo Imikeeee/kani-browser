@@ -76,34 +76,31 @@ const Roll = (() => {
     return dark && t > 55 && t < 125 ? (t < 90 ? 45 : 140) : t;
   };
   function roll(want) {
-    const kind = pick(['ink', 'ink', 'ink', 'paper', 'paper', 'paper', 'deep', 'deep', 'bold', 'bold']);
+    // Curated moods: deep ink (dark neutral), paper (crisp light), deep (rich dark jewel), soft (calm tinted light).
+    // Avoids radioactive max-chroma neon backgrounds so every roll across 2–5 tones is genuinely pleasant to browse in.
+    const kind = pick(['ink', 'ink', 'ink', 'paper', 'paper', 'deep', 'deep', 'deep', 'soft', 'soft']);
     let H = rnd(0, 360);
     let g;
-    if (kind === 'ink') g = { L: rnd(0.14, 0.2), C: rnd(0.006, 0.03), H };
-    else if (kind === 'paper') g = { L: rnd(0.94, 0.975), C: rnd(0.005, 0.025), H };
-    else if (kind === 'deep') g = { L: rnd(0.2, 0.3), C: rnd(0.07, 0.13), H: (H = unmud(H, true)) };
-    else {
-      H = pick(VIVID) + rnd(-6, 6);
-      // yellows and limes are only vivid when light; the rest at a middle lightness, as much colour as the screen has
-      g = turn(H) > 85 && turn(H) < 135 ? { L: rnd(0.88, 0.93), C: 0.3, H } : { L: rnd(0.47, 0.62), C: 0.32, H };
-      g = fit(g);
-    }
+    if (kind === 'ink') g = { L: rnd(0.14, 0.19), C: rnd(0.008, 0.028), H };
+    else if (kind === 'paper') g = { L: rnd(0.95, 0.98), C: rnd(0.006, 0.02), H };
+    else if (kind === 'deep') g = { L: rnd(0.17, 0.24), C: rnd(0.045, 0.085), H: (H = unmud(H, true)) };
+    else g = { L: rnd(0.91, 0.955), C: rnd(0.022, 0.045), H: (H = unmud(H, false)) };
+    g = fit(g);
     const dark = g.L < 0.66;
     // The ink is near white or near black with a trace of the ground's hue, so the two belong together.
-    let b = { L: dark ? rnd(0.94, 0.975) : rnd(0.14, 0.2), C: rnd(0.008, 0.03), H: H + pick([0, 0, 20, -20]) };
-    // If the ink does not reach 7:1, the ground moves away from it.
-    for (let i = 0; i < 40 && ratio(hex(b), hex(g)) < 7.2; i++) g = { ...g, L: g.L + (dark ? -0.01 : 0.01) };
-    b = clear(b, g, 7.2, dark);
+    let b = { L: dark ? rnd(0.93, 0.97) : rnd(0.15, 0.21), C: rnd(0.008, 0.025), H: H + pick([0, 0, 18, -18]) };
+    // If the ink does not reach 7.5:1, the ground moves away from it.
+    for (let i = 0; i < 40 && ratio(hex(b), hex(g)) < 7.5; i++) g = { ...g, L: g.L + (dark ? -0.01 : 0.01) };
+    b = clear(b, g, 7.5, dark);
 
     // The accent: on a near-neutral ground any vivid hue goes; on a coloured one, a harmony from its hue.
-    const neutral = g.C < 0.04;
+    const neutral = g.C < 0.035;
     const [how, steps] = neutral ? ['one colour on neutral', [0]] : pick(WAYS);
     let cH = neutral ? pick(VIVID) + rnd(-8, 8) : H + pick(steps);
     if (!dark) cH = turn(cH) > 55 && turn(cH) < 125 ? (turn(cH) < 90 ? 40 : 150) : cH;
-    // full colour, at a lightness that reads on the ground; fit() keeps as much colour as the screen can show
-    let c = fit(dark ? { L: rnd(0.72, 0.86), C: 0.32, H: cH } : { L: rnd(0.5, 0.62), C: 0.32, H: cH });
-    if (kind === 'bold' && Math.random() < 0.45) c = { L: dark ? 0.95 : 0.18, C: rnd(0.02, 0.05), H: cH };
-    c = clear(c, g, 4.6, dark);
+    // Tasteful, punchy chroma (vibrant without looking garish) at a lightness that reads cleanly on the ground.
+    let c = fit(dark ? { L: rnd(0.72, 0.84), C: rnd(0.16, 0.23), H: cH } : { L: rnd(0.46, 0.56), C: rnd(0.15, 0.21), H: cH });
+    c = clear(c, g, 4.8, dark);
 
     const p = { a: hex(g), b: hex(b), c: hex(c), dark };
     // Sometimes a surface tone (d) a clear step from the ground, and a quiet ink (e): the ink turned towards the
@@ -111,18 +108,28 @@ const Roll = (() => {
     const r = Math.random();
     const n = want >= 2 && want <= 5 ? want : r > 0.72 ? 5 : r > 0.45 ? 4 : 3;
     if (n >= 4) {
-      const d = { L: g.L + (dark ? 0.065 : -0.055), C: g.C, H: g.H };
+      const d = fit({ L: g.L + (dark ? 0.075 : -0.06), C: Math.min(0.09, g.C + 0.008), H: g.H });
       p.d = hex(d);
-      if (n === 5) p.e = hex(clear({ L: dark ? 0.7 : 0.45, C: Math.min(0.04, b.C + 0.015), H: b.H }, d, 4.6, dark));
+      if (n === 5) {
+        let e = clear({ L: dark ? 0.7 : 0.44, C: Math.min(0.035, b.C + 0.01), H: b.H }, d, 4.6, dark);
+        e = clear(e, g, 4.6, dark);
+        p.e = hex(e);
+      }
     }
     let ga = nameOf(g);
+    let ba = nameOf(b);
     let ca = nameOf(c);
     if (ga === ca) ca = NAMES[dark ? 'bright' : 'mid'][(Math.round(turn(c.H) / 30) + 1) % 12];
-    p.name = ga + ' and ' + ca.toLowerCase();
     // Two tones: no accent of its own, the ink is the accent.
     if (n === 2) {
       delete p.c;
-      p.name = ga + ' and ' + nameOf(b).toLowerCase();
+      p.name = ga + ' and ' + ba.toLowerCase();
+    } else if (n === 3) {
+      p.name = ga + ', ' + ba.toLowerCase() + ' and ' + ca.toLowerCase();
+    } else {
+      const da = nameOf(lch(p.d));
+      const parts = [ga, da !== ga ? da.toLowerCase() : null, ba.toLowerCase(), ca.toLowerCase()].filter(Boolean);
+      p.name = parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
     }
     p.how = how;
     p.id = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
