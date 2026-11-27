@@ -12,3 +12,5 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 - tools/wild-shot.html capture -> a WebGL frame must be copied to 2D before the screenshot, else all-black (Nov 21)
 - new panel talking to main -> its channels must be in preload.js SEND/INVOKE, else the panel opens empty with "Error: blocked" (Nov 23)
 - new panel rows using class "row" -> global .row is 44px high and nowrap; reset both or lines overlap (Nov 23)
+- tint marking parts of a page -> never inside a contenteditable: text editors redraw any part they did not change,
+  the tint marks the redraw, forever (The Grid's journal: ~1,000 lines a second, a new task lost its caret) (Nov 25)
