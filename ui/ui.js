@@ -4185,7 +4185,24 @@ function buildClaude(root) {
     if (!taskShown || !all.includes(taskShown)) taskShown = all[0] || null;
     const t = taskShown;
     viewTasks.classList.toggle('live', all.some(working));
-    if (!t) return tasksBox.replaceChildren(h('p', { class: 'hint' }, 'Give Claude a task with Ctrl+Shift+E and watch it work here.'));
+    // Sean's on/off board (11-26): whether any Claude is running, so it never spends quietly, and the one switch that
+    // keeps every Claude (Kani's and T3's) out of the browser.
+    const run = all.find(working);
+    const on = S.settings.claudeHands !== false;
+    const status = h(
+      'div',
+      { class: 'tk-status' + (run ? ' live' : '') },
+      h('div', { class: 'line' }, h('span', { class: 'dot ' + (run ? 'live' : 'off') }), run ? h('p', null, 'Claude is working on: ', h('b', null, run.text)) : h('p', null, h('b', null, 'Claude is off'))),
+      h(
+        'div',
+        { class: 'sw' },
+        h('span', null, 'Your browser'),
+        h('i', null, on ? 'Claude may open, click and type' : 'No Claude can use it'),
+        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Keep every Claude, here and in T3, out of your browser' : 'Let Claude open, click and type in tabs again', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
+      ),
+      h('p', { class: 'note' }, 'Pause or Scroll Lock stops it from any app.'),
+    );
+    if (!t) return tasksBox.replaceChildren(status, h('p', { class: 'hint' }, 'Give Claude a task with Ctrl+Shift+E and watch it work here.'));
     const live = working(t);
     const tab = tabOf(t);
     const state = live ? 'Working' : END[t.end] || 'Done';
@@ -4200,12 +4217,12 @@ function buildClaude(root) {
       live ? h('button', { class: 'opt stop', title: 'Take Claude’s hands off at once (Pause does this from any app)', onclick: () => api.send('claude:halt') }, 'Stop') : '',
       tab ? h('button', { class: 'opt', onclick: () => api.send('tab:activate', tab.id) }, 'Open its tab') : '',
       t.thread ? h('button', { class: 'opt', title: 'The whole chat, with its thinking, in This page', onclick: () => (claudeShow('page'), claudePick({ project: t.project, thread: t.thread })) }, 'Whole chat') : '',
-      S.settings.claudeHands === false ? h('button', { class: 'opt', title: 'Stop and Pause turned this off', onclick: () => api.send('settings:set', { claudeHands: true }) }, 'Let it use tabs again') : '',
     ];
     tell.placeholder = live ? 'Tell Claude something while it works' : 'Tell Claude something (it carries on in the same chat)';
     const earlier = all.filter((x) => x !== t);
     const typing = document.activeElement === tell;
     tasksBox.replaceChildren(
+      status,
       h(
         'section',
         { class: 'tk' + (live ? ' live' : '') },
@@ -5116,7 +5133,7 @@ api.on('state', (s) => {
   S = s;
   Sound.setLevel(S.settings.sound);
   showClaudeZoom();
-  if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw();
+  if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw(), tasksDraw();
   Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
   document.body.classList.toggle('clear', S.settings.material === 'clear');
   Planet.set(S.settings.material === 'planet');
