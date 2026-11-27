@@ -35,6 +35,12 @@ svg .fill { fill: currentColor; stroke: none; }
   width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--b2); flex: none;
   transition: background .15s, color .15s, transform .15s;
 }
+#b-untile {
+  width: auto !important; padding: 0 10px; font-size: 12px; font-weight: 500;
+  background: color-mix(in oklch, var(--c) 14%, var(--a2)); color: var(--c) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 32%, transparent);
+}
+#b-untile:hover { background: color-mix(in oklch, var(--c) 24%, var(--a2)) !important; }
 #strip button:hover { background: var(--a2); color: var(--b); }
 #strip button:active { transform: scale(.9); }
 #strip button:disabled { opacity: .3; pointer-events: none; }

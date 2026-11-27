@@ -720,7 +720,9 @@ function addr(u) {
 function renderTabs(anim) {
   const n = S.tabs.length;
   const k = S.shown.length;
-  const used = ['#nav', '#plus', '#tools', '#win'].reduce((a, s) => a + $(s).offsetWidth, 0) + (findEl.hidden ? 0 : 240);
+  const untileBtn = $('#b-untile');
+  if (untileBtn) untileBtn.hidden = !S.tabs.some((t) => t.group);
+  const used = ['#nav', '#plus', '#b-untile', '#tools', '#win'].reduce((a, s) => a + ($(s) && !$(s).hidden ? $(s).offsetWidth : 0), 0) + (findEl.hidden ? 0 : 240);
   // a task group's label sits before its first tab (Claude in Kani, any model): its width comes off the tabs'
   const groupKeys = S.tabs.filter((t, i) => t.task && (!S.tabs[i - 1] || S.tabs[i - 1].task !== t.task)).map((t) => t.task);
   const labelsW = groupKeys.reduce((a, k) => a + ((groupEls.get(k) && groupEls.get(k).offsetWidth) || 110) + 4, 0);
@@ -1163,7 +1165,10 @@ function actions() {
   if (t && S.shown.length < 4) {
     S.tabs.filter((x) => !S.shown.includes(x.id)).slice(0, 4).forEach((x) => add('Tile beside: ' + x.title, '', () => retile('tile', x.id), { icon: x.favicon, host: hostOf(x.url) }));
   }
-  if (t && t.group) add('Untile this page', '', () => retile('untile', t.id));
+  if (t && t.group) {
+    add('Untile this page', '', () => retile('untile', t.id));
+    add('Untile all', '', () => api.send('tab:untile-all'));
+  }
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
   add('Give Claude a task', 'Ctrl+Shift+E', () => openBar('claude'), { stay: true });
   add('Mail', '', () => openMail());
@@ -5231,6 +5236,7 @@ $('#fwd').onclick = () => api.send('nav:forward');
 $('#reload').onclick = () => api.send('nav:reload');
 // + makes a new tab; on a new tab you have not used, it closes that tab again.
 $('#plus').onclick = () => (blankActive() ? api.send('tab:close', S.activeId) : api.send('tab:new'));
+$('#b-untile').onclick = () => api.send('tab:untile-all');
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-claude').onclick = () => claudeMenu();
