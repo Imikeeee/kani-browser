@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = () => path.join(app.getPath('userData'), 'autofill.bin');
-const FIELDS = ['given', 'family', 'org', 'street', 'line2', 'city', 'state', 'zip', 'country', 'email', 'tel'];
+const FIELDS = ['given', 'family', 'org', 'street', 'line2', 'city', 'state', 'zip', 'country', 'email', 'tel', 'url'];
 let data = null;
 
 function load() {
@@ -24,18 +24,22 @@ function save() {
   return true;
 }
 const clean = (a) => Object.fromEntries(FIELDS.filter((k) => a && typeof a[k] === 'string' && a[k].trim()).map((k) => [k, a[k].trim().slice(0, 200)]));
-const key = (a) => [a.street, a.zip || a.city].join('|').toLowerCase().replace(/\s+/g, ' ');
+const key = (a) => [a.email || '', a.street || '', a.zip || a.city || ''].join('|').toLowerCase().replace(/\s+/g, ' ');
 
 const list = () => load().addresses.slice().sort((a, b) => (b.used || 0) - (a.used || 0));
-// One line that says which address it is: name, street, city.
-const label = (a) => [[a.given, a.family].filter(Boolean).join(' '), a.street, a.city].filter(Boolean).join(', ');
-// An address already saved (same street and postcode) is the same one: new details fill its gaps.
+// One line that says which identity/address it is: name, email, street, city.
+const label = (a) => {
+  const name = [a.given, a.family].filter(Boolean).join(' ');
+  const loc = [a.street, a.city].filter(Boolean).join(', ');
+  return [name, a.email, loc].filter(Boolean).join(' · ');
+};
+// An identity already saved (same email + street/postcode) is the same one: new details fill its gaps.
 function known(a) {
   return load().addresses.find((x) => key(x) === key(a));
 }
 function add(a) {
   const c = clean(a);
-  if (!c.street) return null;
+  if (!c.street && !c.email) return null;
   const was = known(c);
   if (was) Object.assign(was, c);
   else load().addresses.push({ id: Date.now().toString(36), ...c, used: Date.now() });
