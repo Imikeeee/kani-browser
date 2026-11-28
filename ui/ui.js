@@ -4385,20 +4385,54 @@ function buildClaude(root) {
     viewTasks.classList.toggle('live', all.some(working));
     // Sean's on/off board (11-26): whether any Claude is running, so it never spends quietly, and the one switch that
     // keeps every Claude (Kani's and T3's) out of the browser.
-    const run = all.find(working);
+    const running = all.filter(working);
+    const run = running[0];
     const on = S.settings.claudeHands !== false;
+    const whereMode = S.settings.claudeTaskWhere === 'window' ? 'window' : 'group';
+    const setWhere = (w) => {
+      S.settings.claudeTaskWhere = w;
+      api.send('settings:set', { claudeTaskWhere: w });
+      taskWhereDraw();
+      tasksDraw();
+    };
     const status = h(
       'div',
       { class: 'tk-status' + (run ? ' live' : '') },
-      h('div', { class: 'line' }, h('span', { class: 'dot ' + (run ? 'live' : 'off') }), run ? h('p', null, 'Claude is working on: ', h('b', null, run.text)) : h('p', null, h('b', null, 'Claude is off'))),
+      h(
+        'div',
+        { class: 'line', style: 'justify-content:space-between;width:100%' },
+        h(
+          'div',
+          { style: 'display:flex;align-items:center;gap:8px;min-width:0' },
+          h('span', { class: 'dot ' + (run ? 'live' : 'off') }),
+          run
+            ? h('p', null, h('b', null, `${running.length} active`), ' · ', run.text)
+            : h('p', null, h('b', null, 'Agents idle'))
+        ),
+        run
+          ? h('button', { class: 'opt', style: 'padding:2px 8px;font-size:11px', onclick: () => api.send('settings:set', { claudeHands: false }) }, 'Stop all')
+          : null
+      ),
       h(
         'div',
         { class: 'sw' },
-        h('span', null, 'Your browser'),
-        h('i', null, on ? 'Claude may open, click and type' : 'No Claude can use it'),
-        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Keep every Claude, here and in T3, out of your browser' : 'Let Claude open, click and type in tabs again', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
+        h('span', null, 'Browser access'),
+        h('i', null, on ? 'Models may open, click and type' : 'All models paused'),
+        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Keep every model out of your browser' : 'Allow models to use tabs again', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
       ),
-      h('p', { class: 'note' }, 'Pause or Scroll Lock stops it from any app.'),
+      h(
+        'div',
+        { class: 'sw' },
+        h('span', null, 'New tasks open in'),
+        h('i', null, whereMode === 'window' ? 'Dedicated AI window' : 'Color-coded tab group'),
+        h(
+          'div',
+          { style: 'display:flex;gap:4px' },
+          h('button', { class: 'opt' + (whereMode === 'group' ? ' sel' : ''), style: 'padding:2px 8px;font-size:11.5px', onclick: () => setWhere('group') }, 'Tab group'),
+          h('button', { class: 'opt' + (whereMode === 'window' ? ' sel' : ''), style: 'padding:2px 8px;font-size:11.5px', onclick: () => setWhere('window') }, 'Own window'),
+        ),
+      ),
+      h('p', { class: 'note' }, 'Press Pause or Scroll Lock from any app to stop every model.'),
     );
     if (!t) return tasksBox.replaceChildren(status, h('p', { class: 'hint' }, 'Give Claude a task with Ctrl+Shift+E and watch it work here.'));
     const live = working(t);
