@@ -5266,12 +5266,33 @@ async function emojiPut(ch) {
 
 /* ---------- find ---------- */
 
+let findCase = false;
+let findRepOpen = false;
+const findr = $('#findr');
+const findRep1 = $('#find-rep1');
+const findRepAll = $('#find-repall');
+const findCaseBtn = $('#find-case');
+const findRepTog = $('#find-rep-tog');
+const doFind = (fwd = true) => (findq.value ? api.send('find', findq.value, fwd, findCase) : api.send('find:stop'));
+const setFindRep = (on) => {
+  findRepOpen = !!on;
+  findr.hidden = findRep1.hidden = findRepAll.hidden = !findRepOpen;
+  findRepTog.classList.toggle('on', findRepOpen);
+  renderTabs();
+  if (findRepOpen) findr.focus();
+};
+const doReplace = async (all) => {
+  if (!findq.value) return;
+  const r = await api.invoke('find:replace', { find: findq.value, replace: findr.value, all, matchCase: findCase }).catch(() => ({ count: 0 }));
+  say(r && r.count ? `Replaced ${r.count}` : 'No editable matches');
+  doFind(true);
+};
 function openFind() {
   if (!active()) return;
   if (findEl.hidden) {
     Sound.play('findOpen');
     findEl.hidden = false;
-    M.animate(findEl, { width: [0, 236], opacity: [0, 1] }, SP);
+    M.animate(findEl, { opacity: [0, 1] }, SP);
     renderTabs();
   }
   findq.focus();
@@ -5281,18 +5302,40 @@ function closeFind() {
   if (findEl.hidden) return;
   api.send('find:stop');
   findEl.hidden = true;
+  setFindRep(false);
   $('#count').textContent = '';
   renderTabs();
 }
-findq.addEventListener('input', () => (findq.value ? api.send('find', findq.value, true) : api.send('find:stop')));
+findq.addEventListener('input', () => doFind(true));
 findEl.addEventListener('submit', (e) => e.preventDefault());
 findq.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') api.send('find', findq.value, !e.shiftKey);
+  if (e.key === 'Enter') doFind(!e.shiftKey);
   if (e.key === 'Escape') {
     e.stopPropagation();
     closeFind();
   }
 });
+findr.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    doReplace(e.ctrlKey || e.shiftKey);
+  }
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    closeFind();
+  }
+});
+findCaseBtn.onclick = () => {
+  findCase = !findCase;
+  findCaseBtn.classList.toggle('on', findCase);
+  doFind(true);
+};
+$('#find-prev').onclick = () => doFind(false);
+$('#find-next').onclick = () => doFind(true);
+findRepTog.onclick = () => setFindRep(!findRepOpen);
+findRep1.onclick = () => doReplace(false);
+findRepAll.onclick = () => doReplace(true);
+$('#find-close').onclick = () => closeFind();
 api.on('found', (r) => {
   if (!r.total && $('#count').textContent !== 'none') Sound.play('none');
   $('#count').textContent = r.total ? `${r.active}/${r.total}` : 'none';

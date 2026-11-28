@@ -3399,9 +3399,40 @@ function setupIpc() {
     t.view.webContents.focus();
     t.view.webContents.insertText(s);
   });
-  on('find', (text, forward) => {
+  on('find', (text, forward, matchCase) => {
     const wc = activeWc();
-    if (wc && text) wc.findInPage(String(text), { forward: forward !== false, findNext: true });
+    if (wc && text) wc.findInPage(String(text), { forward: forward !== false, findNext: true, matchCase: !!matchCase });
+  });
+  handle('find:replace', async ({ find, replace, all, matchCase } = {}) => {
+    const wc = activeWc();
+    if (!wc || !find) return { count: 0 };
+    const js = `(() => {
+      const q = ${JSON.stringify(String(find))};
+      const r = ${JSON.stringify(String(replace ?? ''))};
+      const all = ${!!all};
+      const mc = ${!!matchCase};
+      const esc = q.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
+      const re = new RegExp(esc, (all ? 'g' : '') + (mc ? '' : 'i'));
+      let count = 0;
+      const els = [...document.querySelectorAll('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]):not([type=password])')];
+      for (const el of els) {
+        const v = el.value || '';
+        const matches = v.match(new RegExp(esc, 'g' + (mc ? '' : 'i')));
+        if (!matches) continue;
+        const nv = v.replace(re, r);
+        if (nv !== v) {
+          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+          if (set) set.call(el, nv); else el.value = nv;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          count += all ? matches.length : 1;
+          if (!all) break;
+        }
+      }
+      return { count };
+    })()`;
+    return wc.executeJavaScript(js).catch(() => ({ count: 0 }));
   });
   on('find:stop', () => {
     const wc = activeWc();
