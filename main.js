@@ -390,8 +390,8 @@ function popupRules(wc) {
 const isPopup = (w) => !!(w && w.webContents) && ![...tabs.values()].some((t) => t.view.webContents === w.webContents);
 function popupHandler(at, opts = {}) {
   return ({ url: target, disposition, referrer, postBody, features = '' }) => {
-    if (!isWeb(target) && target !== 'about:blank') return { action: 'deny' };
-    if (disposition === 'new-window' || target === 'about:blank') {
+    if (!isWeb(target) && target && target !== 'about:blank') return { action: 'deny' };
+    if (disposition === 'new-window' || !target || target === 'about:blank') {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
