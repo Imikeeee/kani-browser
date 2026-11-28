@@ -255,10 +255,3 @@ document.addEventListener('click', (e) => {
   const b = e.target instanceof Element && e.target.closest('button, input[type=submit]');
   if (b && (b.type === 'submit' || /pay|place order|buy|continue|zahlen|kaufen|bestellen/i.test(b.textContent || ''))) cardOffer();
 }, true);
-
-// Ctrl and the mouse wheel zooms the page, unless the page used the wheel itself (a map, a drawing tool).
-// A touchpad sends many small moves, so they are added up into steps.
-// Prevent page scroll while Ctrl+wheel zooming (main.js handles the zoom natively via input-event).
-window.addEventListener('wheel', (e) => {
-  if (e.ctrlKey) e.preventDefault();
-}, { passive: false, capture: true });

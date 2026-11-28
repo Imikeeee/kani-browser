@@ -1574,16 +1574,9 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     push();
   });
   on('found-in-page', (_e, r) => win.webContents.send('found', { active: r.activeMatchOrdinal, total: r.matches }));
-  let wheelZoom = 0;
-  on('input-event', (_e, input) => {
-    if (input && input.type === 'mouseWheel' && Array.isArray(input.modifiers) && input.modifiers.includes('control')) {
-      wheelZoom += input.deltaY || 0;
-      if (Math.abs(wheelZoom) >= 30) {
-        enter(t.w);
-        zoomBy(wheelZoom > 0 ? 0.25 : -0.25, wc);
-        wheelZoom = 0;
-      }
-    }
+  on('zoom-changed', (_e, dir) => {
+    enter(t.w);
+    zoomBy(dir === 'in' ? 0.25 : -0.25, wc);
   });
   on('before-input-event', (e, input) => onKey(e, input, t));
   // Pages may only go to web addresses. No file:, no custom app launchers.
