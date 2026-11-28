@@ -614,7 +614,7 @@ function listDocs(roots) {
   const found = [];
   const skip = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.cache', 'shots']);
   const walk = (dir, depth) => {
-    if (depth > 2) return;
+    if (depth > 3) return;
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });

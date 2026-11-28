@@ -3643,6 +3643,7 @@ function setupIpc() {
   // Files dropped or pasted into the Claude panel: kept in the profile folder, and the message names where they are.
   handle('md:list', () => {
     const roots = [
+      path.join(os.homedir(), '.t3', 'projects'),
       'E:\\vibecoding\\kani-chats',
       'E:\\vibecoding',
       app.getPath('desktop'),
