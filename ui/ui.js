@@ -4352,7 +4352,7 @@ function buildClaude(root) {
     while (peekWanted()) {
       const went = Date.now();
       if (tasksBox.offsetParent) await peekOnce(taskShown);
-      await new Promise((r) => setTimeout(r, Math.max(250, 1000 - (Date.now() - went))));
+      await new Promise((r) => setTimeout(r, Math.max(40, 140 - (Date.now() - went))));
     }
     peekOn = false;
   };
