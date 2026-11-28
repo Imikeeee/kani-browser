@@ -1651,6 +1651,14 @@ async function showHome(quiet) {
         leaveTo,
         tasksAll,
         working,
+        dockItems: S.settings.homeDock,
+        onRemoveDock: (url) => {
+          const cur = Array.isArray(S.settings.homeDock) ? S.settings.homeDock : window.KaniHomeBento.DEFAULT_DOCK;
+          const next = cur.filter((x) => x.url !== url);
+          S.settings.homeDock = next;
+          api.send('settings:set', { homeDock: next });
+          showHome(true);
+        },
         onOpenMail: () => openSheet('mail'),
         onOpenHub: () => {
           claudeView = 'docs';
@@ -2040,23 +2048,36 @@ async function buildMarks(startFolder, keep) {
     const path = at_.get(m);
     const el = h('div', { class: 'row', title: m.url, onclick: (e) => leaveTo(m.url, e) }, fav(icons[host], host || m.title), h('div', null, h('div', { class: 'name' }, m.title), h('div', { class: 'host' }, where ? `${host}, ${where}` : host)));
     const home = cols.find((f) => f.items.includes(m));
-    onMenu(el, () => [
-      ['Open in a new tab', () => openBg(m.url)],
-      S.tabs.length > 0 && ['Open beside this page', () => leaveTo(m.url, { shiftKey: true })],
-      ['Copy address', () => api.invoke('marks:edit', { do: 'copy', url: m.url })],
-      '-',
-      ['Rename', async () => {
-        const t = await editText($('.name', el), m.title);
-        if (t) edit({ do: 'rename', path, title: t });
-      }],
-      ['Change address', async () => {
-        const u = await editText($('.name', el), m.url);
-        if (u) edit({ do: 'rename', path, url: u });
-      }],
-      ['Move to', places(home).map(([label, f]) => [label, () => edit({ do: 'move', path, to: f.at })])],
-      '-',
-      ['Remove bookmark', () => edit({ do: 'remove', path })],
-    ]);
+    onMenu(el, () => {
+      const dockCur = Array.isArray(S.settings.homeDock) ? S.settings.homeDock : (window.KaniHomeBento ? window.KaniHomeBento.DEFAULT_DOCK : []);
+      const pinned = dockCur.some((x) => x.url === m.url);
+      return [
+        ['Open in a new tab', () => openBg(m.url)],
+        S.tabs.length > 0 && ['Open beside this page', () => leaveTo(m.url, { shiftKey: true })],
+        [
+          pinned ? 'Unpin from Home Dock' : 'Pin to Home Dock',
+          () => {
+            const next = pinned ? dockCur.filter((x) => x.url !== m.url) : [...dockCur, { name: m.title || host || 'Site', url: m.url }];
+            S.settings.homeDock = next;
+            api.send('settings:set', { homeDock: next });
+            say(pinned ? 'Removed from Home Dock' : 'Pinned to Home Dock');
+          },
+        ],
+        ['Copy address', () => api.invoke('marks:edit', { do: 'copy', url: m.url })],
+        '-',
+        ['Rename', async () => {
+          const t = await editText($('.name', el), m.title);
+          if (t) edit({ do: 'rename', path, title: t });
+        }],
+        ['Change address', async () => {
+          const u = await editText($('.name', el), m.url);
+          if (u) edit({ do: 'rename', path, url: u });
+        }],
+        ['Move to', places(home).map(([label, f]) => [label, () => edit({ do: 'move', path, to: f.at })])],
+        '-',
+        ['Remove bookmark', () => edit({ do: 'remove', path })],
+      ];
+    });
     canDrag(el, { path }, m.url);
     if (!where) canDrop(el, (x) => !x.folder && x.path && !samePath(x.path, path), (x) => edit({ do: 'move', path: x.path, to: path.slice(0, -1), at: path[path.length - 1] }));
     return el;

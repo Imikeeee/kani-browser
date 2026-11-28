@@ -21,31 +21,40 @@
     return Math.round(s / 86400) + 'd';
   };
 
-  function create({ h, api, leaveTo, tasksAll, working, onOpenMail, onOpenHub }) {
+  function create({ h, api, leaveTo, tasksAll, working, onOpenMail, onOpenHub, dockItems, onRemoveDock }) {
     const wrap = h('div', { class: 'hb-wrap' });
+    const items = Array.isArray(dockItems) && dockItems.length ? dockItems : DOCK;
 
     // 1. Quick-launch logo dock
     const dock = h(
       'div',
       { class: 'hb-dock' },
-      ...DOCK.map((item) => {
+      ...items.map((item) => {
         const iconBox = h('div', { class: 'hb-logo' });
-        if (item.domain) {
+        const dom = item.domain || (() => { try { return new URL(item.url).hostname; } catch { return ''; } })();
+        const fb = item.fallback || (item.name || '?')[0].toUpperCase();
+        if (dom && dom !== 'localhost') {
           const img = h('img', {
-            src: `https://www.google.com/s2/favicons?domain=${item.domain}&sz=64`,
+            src: `https://www.google.com/s2/favicons?domain=${dom}&sz=64`,
             alt: '',
-            onerror: () => iconBox.replaceChildren(h('span', null, item.fallback)),
+            onerror: () => iconBox.replaceChildren(h('span', null, fb)),
           });
           iconBox.append(img);
         } else {
-          iconBox.append(h('span', null, item.fallback));
+          iconBox.append(h('span', null, fb));
         }
         return h(
           'button',
           {
             class: 'hb-app',
-            title: item.url + ' (Shift+click to open beside)',
+            title: item.url + ' (Shift+click beside · right-click to unpin)',
             onclick: (e) => leaveTo(item.url, e),
+            oncontextmenu: (e) => {
+              if (!onRemoveDock) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onRemoveDock(item.url);
+            },
           },
           iconBox,
           h('span', { class: 'hb-lbl' }, item.name)
@@ -210,5 +219,5 @@
     return wrap;
   }
 
-  window.KaniHomeBento = { create };
+  window.KaniHomeBento = { create, DEFAULT_DOCK: DOCK };
 })();

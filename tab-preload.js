@@ -258,12 +258,7 @@ document.addEventListener('click', (e) => {
 
 // Ctrl and the mouse wheel zooms the page, unless the page used the wheel itself (a map, a drawing tool).
 // A touchpad sends many small moves, so they are added up into steps.
-let wheelSum = 0;
+// Prevent page scroll while Ctrl+wheel zooming (main.js handles the zoom natively via input-event).
 window.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return;
-  e.preventDefault();
-  wheelSum += e.deltaY;
-  if (Math.abs(wheelSum) < 30) return;
-  ipcRenderer.send('page:zoom', wheelSum < 0 ? 1 : -1);
-  wheelSum = 0;
+  if (e.ctrlKey) e.preventDefault();
 }, { passive: false, capture: true });
