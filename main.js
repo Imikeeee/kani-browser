@@ -4872,7 +4872,7 @@ app.whenReady().then(async () => {
     // url: the page being fetched, when the tab does not have its address yet (shield.js topOf)
     paused: (wc, url = wc.getURL()) => settings.paused.includes(hostOf(url)) || signIn(url) || shopping(url),
     // claudeFetch: a picture Claude was asked to save (claude.js picture), fetched by Kani itself, not by a page
-    allow: (u) => claudeFetch.has(u) || antiBot(u) || payment(u),
+    allow: (u) => claudeFetch.has(u) || signIn(u) || antiBot(u) || payment(u),
     light: (wc) => (settings.light || []).includes(hostOf(wc.getURL())),
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
   });
