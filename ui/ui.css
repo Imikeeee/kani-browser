@@ -1127,11 +1127,24 @@ body.clear #scrim { background: rgb(0 0 0 / .3); }
 body.clear #scrim.top.clear { background: transparent; }
 body.clear .dock { background: color-mix(in oklch, var(--a) 16%, transparent); border-color: color-mix(in oklch, var(--b) 12%, transparent); }
 /* no frosting of our own here: over a see-through window Chromium draws a backdrop blur black */
-body.clear #sheet, body.clear #emoji, body.clear .pop {
-  background: color-mix(in oklch, var(--a) 78%, transparent);
-  backdrop-filter: blur(22px) saturate(1.15);
+body.clear #sheet, body.clear #emoji {
+  background: color-mix(in oklch, var(--a) 74%, transparent);
+  backdrop-filter: blur(24px) saturate(1.18);
   border-color: color-mix(in oklch, var(--b) 16%, transparent);
   box-shadow: 0 24px 64px -12px rgb(0 0 0 / .45), inset 0 1px 0 color-mix(in oklch, var(--b) 12%, transparent);
+}
+body.clear #sheet.dock {
+  background: color-mix(in oklch, var(--a) 62%, transparent);
+  backdrop-filter: blur(28px) saturate(1.2);
+}
+body.clear .pop, body.clear .picker, body.clear .plist {
+  background: color-mix(in oklch, var(--a) 93%, var(--b) 2%) !important;
+  backdrop-filter: blur(24px);
+  border: 1px solid color-mix(in oklch, var(--b) 18%, transparent) !important;
+  box-shadow: 0 18px 48px -10px rgb(0 0 0 / .5), inset 0 1px 0 color-mix(in oklch, var(--b) 12%, transparent);
+}
+body.clear .claude .msg, body.clear .claude .tk, body.clear .claude .opt {
+  border-color: color-mix(in oklch, var(--b) 15%, transparent);
 }
 /* the tab you are on is a faint veil of ink, so its words are the ink: in the ground's colour they sank into the glass */
 body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); color: var(--b); }
