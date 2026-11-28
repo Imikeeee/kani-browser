@@ -9,10 +9,10 @@ let ready = null;
 let sfx = () => {}; // main says how a menu makes a sound
 let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y} }
 let test = false;
-let look = { a: '#3a0f15', b: '#f6d6cc', c: '#f3a6a0' };
+let look = { a: '#141615', b: '#e8ece9', c: '#aefb00' };
 
 const ROLES = { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all' };
-const safeColour = (v) => (typeof v === 'string' && v.length < 240 && /^[#a-z0-9 ().,%+*\-]+$/i.test(v) ? v : null);
+const safeColour = (v) => (typeof v === 'string' && v.length < 240 && /^[#a-z0-9 ().,%+*\/\-]+$/i.test(v) ? v : null);
 
 function setLook(l) {
   const next = { a: safeColour(l && l.a), b: safeColour(l && l.b), c: safeColour(l && l.c) };

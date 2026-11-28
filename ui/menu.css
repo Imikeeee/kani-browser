@@ -1,21 +1,24 @@
 /* Kani's menus: the look's two tones. Ground a little lifted so the menu reads against the page behind it,
    and the row under the pointer in the accent, the same way the tab you're on is. */
-:root { --a: #3a0f15; --b: #f6d6cc; --c: #f3a6a0; }
+:root { --a: #141615; --b: #e8ece9; --c: #aefb00; }
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; overflow: hidden; user-select: none; }
 body { font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size: 13px; color: var(--b); }
 #m {
-  position: absolute; left: 0; top: 0; width: max-content; min-width: 190px; max-width: 400px; max-height: 100vh; overflow: hidden auto;
-  padding: 6px; border-radius: 11px;
-  background: color-mix(in oklch, var(--a) 93%, var(--b));
-  border: 1px solid color-mix(in oklch, var(--b) 15%, transparent);
-  box-shadow: 0 14px 36px -8px rgb(0 0 0 / .5), inset 0 1px 0 color-mix(in oklch, var(--b) 9%, transparent);
+  position: absolute; left: 0; top: 0; width: max-content; min-width: 196px; max-width: 380px; max-height: 100vh; overflow: hidden auto;
+  padding: 5px; border-radius: 12px;
+  background: color-mix(in oklch, var(--a) 90%, var(--b));
+  border: 1px solid color-mix(in oklch, var(--b) 16%, transparent);
+  box-shadow: 0 16px 40px -8px rgb(0 0 0 / .55), inset 0 1px 0 color-mix(in oklch, var(--b) 10%, transparent);
 }
-.r { display: flex; align-items: center; gap: 18px; padding: 7px 10px; border-radius: 7px; cursor: default; white-space: nowrap; transition: background .1s, color .1s; }
+.r { display: flex; align-items: center; gap: 18px; padding: 6px 10px; border-radius: 7px; cursor: default; white-space: nowrap; transition: background .1s, color .1s; }
 .r span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.r i { font-style: normal; font-size: 12px; opacity: .55; font-variant-numeric: tabular-nums; }
+.r i {
+  font-style: normal; font-size: 11px; opacity: .6; font-variant-numeric: tabular-nums;
+  padding: 1px 5px; border-radius: 4px; background: color-mix(in oklch, var(--b) 7%, transparent);
+}
 .r.on { background: color-mix(in oklch, var(--c) 18%, transparent); color: var(--c); }
-.r.on i { opacity: .8; }
+.r.on i { opacity: .9; background: color-mix(in oklch, var(--c) 16%, transparent); color: var(--c); }
 .r.off { opacity: .4; }
 .r.head { font-size: 12px; opacity: .6; padding-bottom: 4px; }
 .r.in { padding-left: 24px; }
