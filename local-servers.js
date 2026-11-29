@@ -102,12 +102,15 @@ function start(id) {
   const s = discover().find((x) => x.id === id);
   if (!s || !fs.existsSync(s.dir)) return { ok: false, error: 'Project folder not found' };
   if (procs.has(id)) return { ok: true };
+  let cwd = s.dir;
   let cmd = 'npm';
   let args = ['run', 'dev'];
   try {
-    const pkgPath = path.join(s.dir, 'package.json');
-    if (fs.existsSync(pkgPath)) {
-      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    const candidates = [s.dir, path.join(s.dir, 'app'), path.join(s.dir, 'web')];
+    const hit = candidates.find((d) => fs.existsSync(path.join(d, 'package.json')));
+    if (hit) {
+      cwd = hit;
+      const pkg = JSON.parse(fs.readFileSync(path.join(hit, 'package.json'), 'utf8'));
       const sc = (pkg && pkg.scripts) || {};
       if (sc.dev) args = ['run', 'dev'];
       else if (sc.start) args = ['start'];
@@ -122,7 +125,7 @@ function start(id) {
   } catch {}
   try {
     const child = spawn(cmd, args, {
-      cwd: s.dir,
+      cwd,
       shell: true,
       windowsHide: true,
       stdio: 'ignore',
