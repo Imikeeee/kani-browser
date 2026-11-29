@@ -5007,7 +5007,7 @@ function buildAbout() {
       ['Applications', 'Jobs you applied to and the files each one got.', 'Ctrl+Shift+J', go(() => openSheet('jobs'))],
     ]],
     ['Pages', [
-      ['Link previews', 'Rest on a link for half a second and its page shows in a card beside it, scrollable and muted. Turn off with > Link previews.', ''],
+      ['Link previews', 'Rest on a link to another site for half a second and its page shows in a card beside it, scrollable and muted. Hold Shift for a link on the same site. Turn off with > Link previews.', ''],
       ['Find on page', '', 'Ctrl+F', go(() => openFind())],
       ['Zoom', 'Per site, remembered.', 'Ctrl + and −'],
       ['Translate', 'A page in another language shows Translate; click again for the original.', 'Right-click > Translate'],

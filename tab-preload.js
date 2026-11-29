@@ -110,6 +110,12 @@ document.addEventListener('mouseover', (e) => {
   if (!a || !/^https?:/i.test(a.href) || e.buttons) return;
   const u = new URL(a.href);
   if (u.origin + u.pathname + u.search === location.origin + location.pathname + location.search) return; // the same page
+  // Only links that leave the site (Sean 11-29): a site's own links are its menus, buttons and @mentions, and
+  // many draw their own hover card (X). Shift held while resting on a link previews it anyway.
+  const site = (h) => h.replace(/^www\./, '').split('.').slice(-2).join('.');
+  const own = site(u.hostname) === site(location.hostname);
+  const chrome = a.closest('nav, header, [role=navigation], [role=tab], [role=menuitem], [role=button]') || !a.textContent.trim();
+  if ((own || chrome) && !e.shiftKey) return;
   peekT = setTimeout(() => {
     if (peekA !== a || !a.isConnected) return;
     const r = a.getBoundingClientRect();

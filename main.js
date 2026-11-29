@@ -4152,7 +4152,7 @@ function shotRun() {
       settings.linkPeek = true;
       setTimeout(async () => {
         const wc = tabs.get(order[0]).view.webContents;
-        const at = await wc.executeJavaScript("(() => { const a = [...document.querySelectorAll('#mw-content-text p a[href^=\"/wiki/\"], main a[href], article a[href]')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 100 && r.top < 700 && r.width > 20 && x.href.split('#')[0] !== location.href.split('#')[0]; }); const r = a && a.getBoundingClientRect(); return r ? { x: r.x + 6, y: r.y + r.height / 2, href: a.href } : null })()");
+        const at = await wc.executeJavaScript(`(() => { const a = [...document.querySelectorAll(${JSON.stringify(arg('sel') || '#mw-content-text p a[href^="/wiki/"], main a[href], article a[href]')})].find((x) => { const r = x.getBoundingClientRect(); return r.top > 100 && r.top < 700 && r.width > 20 && x.href.split('#')[0] !== location.href.split('#')[0]; }); const r = a && a.getBoundingClientRect(); return r ? { x: r.x + 6, y: r.y + r.height / 2, href: a.href } : null })()`);
         console.log('PEEK link', JSON.stringify(at));
         if (at) for (const type of ['mouseMove', 'mouseMove']) wc.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y) });
         setTimeout(async () => { console.log('PEEK shown', !!peek, peek && peek.url, JSON.stringify(peek && peek.box)); if (peek) fs.writeFileSync(SHOT.replace(/.png$/, '-peek.png'), (await peek.view.webContents.capturePage()).toPNG()); if (peek) { fs.writeFileSync(SHOT.replace(/.png$/, '-peekframe.png'), (await peek.frame.webContents.capturePage()).toPNG()); console.log('PEEK frame', JSON.stringify(peek.frame.getBounds()), JSON.stringify(peek.view.getBounds())); } }, 3500);
