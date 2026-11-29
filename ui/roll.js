@@ -106,15 +106,10 @@ const Roll = (() => {
     // Sometimes a surface tone (d) a clear step from the ground, and a quiet ink (e): the ink turned towards the
     // ground, not a new colour, so secondary words stay calm.
     const r = Math.random();
-    const n = want >= 2 && want <= 5 ? want : r > 0.72 ? 5 : r > 0.45 ? 4 : 3;
+    const n = want >= 2 && want <= 4 ? want : r > 0.55 ? 4 : r > 0.25 ? 3 : 2;
     if (n >= 4) {
       const d = fit({ L: g.L + (dark ? 0.075 : -0.06), C: Math.min(0.09, g.C + 0.008), H: g.H });
       p.d = hex(d);
-      if (n === 5) {
-        let e = clear({ L: dark ? 0.7 : 0.44, C: Math.min(0.035, b.C + 0.01), H: b.H }, d, 4.6, dark);
-        e = clear(e, g, 4.6, dark);
-        p.e = hex(e);
-      }
     }
     let ga = nameOf(g);
     let ba = nameOf(b);

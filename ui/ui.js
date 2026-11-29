@@ -4801,13 +4801,14 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         // The two sliders stay in view while the looks scroll under them, so you can pick one and tune it at once.
         h('div', { class: 'pin' },
         h('h2', null, 'Colours'),
+        h('div', { class: 'line' }, h('label', null, 'Surface'), seg('material', [['matte', 'Matte'], ['clear', 'Clear']])),
         h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
         strength.seeLine,
         // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
-        h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 a surface, 5 a quiet ink' }, h('label', null, 'Roll'), (() => {
+        h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 adds a surface' }, h('label', null, 'Roll'), (() => {
           const box = h('div', { class: 'seg' });
-          for (const [v, label] of [[0, 'Any'], [2, '2 tones'], [3, '3'], [4, '4'], [5, '5']]) box.append(h('button', { class: 'opt' + ((S.settings.rollTones || 0) === v ? ' sel' : ''), onclick: (e) => {
+          for (const [v, label] of [[0, 'Any'], [2, '2 tones'], [3, '3'], [4, '4']]) box.append(h('button', { class: 'opt' + ((S.settings.rollTones || 0) === v ? ' sel' : ''), onclick: (e) => {
             [...box.children].forEach((b) => b.classList.toggle('sel', b === e.currentTarget));
             S.settings.rollTones = v;
             set({ rollTones: v });
