@@ -1,21 +1,75 @@
 // Localhost dev server manager for Kani Home Bento card.
-// Probes ports asynchronously (non-blocking) and starts/stops local projects cleanly.
+// Auto-discovers web projects in E:\vibecoding, probes ports asynchronously, and starts/stops cleanly.
 
 const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const { spawn, execFile } = require('child_process');
 
-const SERVERS = [
-  { id: 'thegrid2', name: 'The Grid', dir: 'E:\\vibecoding\\thegrid2', port: 4200 },
-  { id: 'daygo', name: 'Daygo City', dir: 'E:\\vibecoding\\isometric-earth', port: 5173 },
-  { id: 'prettierweb', name: 'PrettierWeb', dir: 'E:\\vibecoding\\prettierweb', port: 3000 },
-  { id: 'drive', name: 'Eucalyptus Drive', dir: 'E:\\vibecoding\\drive', port: 5196 },
-  { id: 'skate', name: 'Solstice Skate', dir: 'E:\\vibecoding\\skate', port: 5174 },
-  { id: 'neon-arena', name: 'Neon Arena', dir: 'E:\\vibecoding\\neon-arena', port: 5175 },
-];
+const ROOT = 'E:\\vibecoding';
+const KNOWN = {
+  thegrid2: { name: 'The Grid', port: 4200 },
+  'isometric-earth': { name: 'Daygo City', port: 5173 },
+  prettierweb: { name: 'PrettierWeb', port: 3000 },
+  drive: { name: 'Eucalyptus Drive', port: 5196 },
+  skate: { name: 'Solstice Skate', port: 5174 },
+  'neon-arena': { name: 'Neon Arena', port: 5175 },
+};
+const SKIP = new Set(['kani-browser', 'kani-chats', '_archive', '_logs', '_ops', '_tools', 'node_modules', 'handoffs', 'asset-packs', 'thegrid-data-backups']);
 
 const procs = new Map();
+let discovered = null;
+
+function discover() {
+  if (discovered) return discovered;
+  const out = [];
+  const usedPorts = new Set(Object.values(KNOWN).map((k) => k.port));
+  let nextPort = 5200;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(ROOT, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  for (const ent of entries) {
+    if (!ent.isDirectory() || ent.name.startsWith('.') || SKIP.has(ent.name)) continue;
+    const dir = path.join(ROOT, ent.name);
+    const pkgPath = path.join(dir, 'package.json');
+    const htmlPath = path.join(dir, 'index.html');
+    const k = KNOWN[ent.name];
+    let hasDev = false;
+    let portFromPkg = 0;
+    if (fs.existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+        const sc = (pkg && pkg.scripts) || {};
+        const devStr = sc.dev || sc.start || '';
+        if (devStr && !/electron/i.test(devStr)) {
+          hasDev = true;
+          const m = /(?:--port|-p|PORT=)\s*(\d{4,5})/.exec(devStr);
+          if (m) portFromPkg = +m[1];
+        }
+      } catch {}
+    }
+    if (!k && !hasDev && !fs.existsSync(htmlPath)) continue;
+    let port = (k && k.port) || portFromPkg;
+    if (!port) {
+      while (usedPorts.has(nextPort)) nextPort++;
+      port = nextPort++;
+    }
+    usedPorts.add(port);
+    out.push({
+      id: ent.name,
+      name: (k && k.name) || ent.name,
+      dir,
+      port,
+      pinned: !!k,
+    });
+  }
+  out.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || a.name.localeCompare(b.name));
+  discovered = out;
+  return out;
+}
 
 function probe(port) {
   return new Promise((resolve) => {
@@ -24,27 +78,28 @@ function probe(port) {
       s.destroy();
       resolve(up);
     };
-    s.setTimeout(150, () => done(false));
+    s.setTimeout(120, () => done(false));
     s.on('connect', () => done(true));
     s.on('error', () => done(false));
   });
 }
 
 async function list() {
-  const existing = SERVERS.filter((s) => fs.existsSync(s.dir));
-  const states = await Promise.all(existing.map((s) => probe(s.port)));
-  return existing.map((s, i) => ({
+  const all = discover();
+  const states = await Promise.all(all.map((s) => probe(s.port)));
+  return all.map((s, i) => ({
     id: s.id,
     name: s.name,
     port: s.port,
     url: `http://localhost:${s.port}`,
     on: states[i],
+    pinned: s.pinned,
     owned: procs.has(s.id),
   }));
 }
 
 function start(id) {
-  const s = SERVERS.find((x) => x.id === id);
+  const s = discover().find((x) => x.id === id);
   if (!s || !fs.existsSync(s.dir)) return { ok: false, error: 'Project folder not found' };
   if (procs.has(id)) return { ok: true };
   let cmd = 'npm';
@@ -57,8 +112,8 @@ function start(id) {
       if (sc.dev) args = ['run', 'dev'];
       else if (sc.start) args = ['start'];
       else {
-        cmd = 'npx';
-        args = ['vite', '--port', String(s.port)];
+        cmd = 'python';
+        args = ['-m', 'http.server', String(s.port)];
       }
     } else {
       cmd = 'python';
@@ -87,8 +142,7 @@ function stop(id) {
     procs.delete(id);
     return { ok: true };
   }
-  // Fallback: kill listener on that port
-  const s = SERVERS.find((x) => x.id === id);
+  const s = discover().find((x) => x.id === id);
   if (s) {
     execFile(
       'powershell',

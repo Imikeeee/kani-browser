@@ -96,7 +96,7 @@
       aiBody
     );
 
-    const localBody = h('div', { class: 'hb-list' }, h('div', { class: 'hb-empty' }, 'Checking localhost...'));
+    const localBody = h('div', { class: 'hb-list', style: 'max-height:210px;overflow-y:auto;padding-right:2px' }, h('div', { class: 'hb-empty' }, 'Checking localhost...'));
     let managingLocal = false;
     let localCache = [];
     const loadHidden = () => {
