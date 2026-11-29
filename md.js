@@ -609,12 +609,17 @@ async function serve(req, getTheme) {
   }
 }
 
-function listDocs(roots) {
+let docsCache = null;
+let docsCacheAt = 0;
+
+function listDocs(roots, force) {
+  if (!force && docsCache && Date.now() - docsCacheAt < 60000) return docsCache;
   const seen = new Set();
   const found = [];
-  const skip = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.cache', 'shots']);
+  const skip = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.cache', 'shots', 'venv', '.venv', '__pycache__']);
+  let dirs = 0;
   const walk = (dir, depth) => {
-    if (depth > 3) return;
+    if (depth > 3 || ++dirs > 250) return;
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -661,7 +666,9 @@ function listDocs(roots) {
     }
   }
   found.sort((a, b) => b.mtime - a.mtime);
-  return found.slice(0, 50);
+  docsCache = found.slice(0, 50);
+  docsCacheAt = Date.now();
+  return docsCache;
 }
 
 module.exports = { isMdFileUrl, register, fromFileUrl, serve, listDocs };

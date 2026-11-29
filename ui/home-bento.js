@@ -132,13 +132,10 @@
     const bento = h('div', { class: 'hb-bento' }, mailCard, aiCard, gridCard);
     wrap.append(dock, bento);
 
-    // Hydrate Mail asynchronously using Kani's real mail IPC (accounts + cached inbox)
+    // Hydrate Mail asynchronously using Kani's cached inbox only (never block New Tab with live IMAP)
     Promise.all([
       api.invoke('mail', { do: 'accounts' }).catch(() => []),
-      api
-        .invoke('mail', { do: 'inbox', cached: true })
-        .then((r) => (r && r.messages ? r : api.invoke('mail', { do: 'inbox' })))
-        .catch(() => null),
+      api.invoke('mail', { do: 'inbox', cached: true }).catch(() => null),
     ])
       .then(([accts, res]) => {
         accts = Array.isArray(accts) ? accts : [];
