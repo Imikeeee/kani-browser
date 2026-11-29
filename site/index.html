@@ -2,320 +2,410 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KANI</title>
 <link rel="icon" type="image/png" href="icon.png">
 <style>
+  :root {
+    --accent: #7df9ff;
+    --accent2: #b8ff2c;
+    --glass: rgba(14, 18, 24, 0.42);
+    --border: rgba(255, 255, 255, 0.16);
+    --fg: #f5f8f7;
+    --muted: rgba(235, 244, 240, 0.68);
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%; overflow: hidden;
-    background: #040507; color: #f4f7f5;
-    font-family: 'Segoe UI Variable Display', 'Inter', system-ui, sans-serif;
+    background: #030407; color: var(--fg);
+    font-family: 'Segoe UI Variable Display', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-font-smoothing: antialiased;
-    user-select: none;
+    touch-action: none;
   }
-  canvas#gl {
+  #scene {
     position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; z-index: 0;
   }
-  /* Grain overlay */
-  .grain {
-    position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0.045;
-    background-image: radial-gradient(rgba(255,255,255,0.6) 1px, transparent 0);
-    background-size: 3px 3px;
-  }
 
-  /* Minimal corner HUD (Active Theory / Basement Studio restraint) */
+  /* Minimal corner HUD */
   .hud {
     position: fixed; inset: 0; z-index: 10; pointer-events: none;
-    padding: 28px 34px; display: flex; flex-direction: column; justify-content: space-between;
+    padding: max(18px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    display: flex; flex-direction: column; justify-content: space-between;
   }
-  .hud-top, .hud-bot {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  .hud a, .hud button, .hud input, .hud textarea { pointer-events: auto; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand {
+    display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #fff;
+    font-size: 13px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase;
   }
-  .hud a, .hud button { pointer-events: auto; }
-  .mark {
-    display: flex; align-items: center; gap: 11px; text-decoration: none; color: #fff;
-    font-size: 13px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase;
+  .brand img { width: 28px; height: 28px; border-radius: 8px; box-shadow: 0 0 22px rgba(125,249,255,0.4); }
+  .top-r { display: flex; align-items: center; gap: 8px; }
+  .pill {
+    font: inherit; font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    padding: 7px 13px; border-radius: 99px; text-decoration: none; cursor: pointer;
+    background: rgba(255,255,255,0.07); color: #fff; border: 1px solid var(--border);
+    backdrop-filter: blur(14px); transition: transform .15s, border-color .15s, background .15s;
   }
-  .mark img { width: 28px; height: 28px; border-radius: 8px; box-shadow: 0 0 24px rgba(130, 255, 220, 0.35); }
-  .links { display: flex; align-items: center; gap: 22px; }
-  .links a {
-    text-decoration: none; color: rgba(255,255,255,0.62); font-size: 12px;
-    letter-spacing: 0.14em; text-transform: uppercase; transition: color .2s;
-  }
-  .links a:hover { color: #fff; }
-  .links a.dl {
-    color: #050708; background: #fff; padding: 9px 16px; border-radius: 99px; font-weight: 600;
-    letter-spacing: 0.08em; transition: transform .2s, box-shadow .2s;
-  }
-  .links a.dl:hover { transform: translateY(-1px); box-shadow: 0 0 30px rgba(184, 255, 44, 0.45); }
+  .pill:hover { background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.38); }
+  .pill.pri { background: var(--accent2); color: #050708; border-color: var(--accent2); }
+  .pill.pri:hover { transform: translateY(-1px); box-shadow: 0 0 26px rgba(184,255,44,0.5); }
 
-  /* Center interactive stage */
-  .stage {
-    position: fixed; inset: 0; z-index: 5;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    perspective: 1200px; padding: 24px;
+  /* Floating Glass Card (bottom-left on desktop, bottom sheet on mobile) */
+  .panel {
+    position: fixed; z-index: 8; left: 28px; bottom: 78px;
+    width: min(460px, calc(100vw - 40px));
+    padding: 24px 26px; border-radius: 22px;
+    background: var(--glass);
+    backdrop-filter: blur(26px) saturate(1.35);
+    border: 1px solid var(--border);
+    box-shadow: 0 32px 80px -20px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.28);
+    display: flex; flex-direction: column; gap: 14px;
+    transition: opacity .25s ease, transform .25s ease;
   }
-  .mega {
-    position: absolute; font-size: clamp(110px, 24vw, 340px); font-weight: 800;
-    letter-spacing: -0.06em; line-height: 0.85; color: transparent;
-    -webkit-text-stroke: 1px rgba(255,255,255,0.12);
-    pointer-events: none; transition: transform 0.25s cubic-bezier(.16,1,.3,1);
-    white-space: nowrap;
+  @media (max-width: 680px) {
+    .panel { left: 20px; right: 20px; bottom: 72px; width: auto; padding: 18px 20px; border-radius: 20px; }
+    .top-r .hide-m { display: none; }
   }
-  .lens {
-    position: relative; width: min(680px, 90vw); min-height: 360px;
-    border-radius: 28px; padding: 36px 38px;
-    background: linear-gradient(135deg, rgba(255,255,255,0.09), rgba(255,255,255,0.02));
-    backdrop-filter: blur(28px) saturate(1.4);
-    border: 1px solid rgba(255,255,255,0.18);
-    box-shadow:
-      0 40px 100px -20px rgba(0,0,0,0.85),
-      inset 0 1px 0 rgba(255,255,255,0.35),
-      inset 0 -1px 0 rgba(184,255,44,0.15);
-    display: flex; flex-direction: column; justify-content: space-between; gap: 28px;
-    transform-style: preserve-3d; transition: transform 0.14s ease-out;
-  }
-  .lens-head {
+  .kicker {
     display: flex; align-items: center; justify-content: space-between;
     font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 11px;
-    letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.55);
+    letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent);
   }
-  .lens-head .live { color: #b8ff2c; display: flex; align-items: center; gap: 7px; }
-  .lens-head .live i { width: 6px; height: 6px; border-radius: 50%; background: #b8ff2c; box-shadow: 0 0 10px #b8ff2c; }
-
-  .chapter { display: flex; flex-direction: column; gap: 14px; transform: translateZ(24px); }
-  .chapter h1 {
-    font-size: clamp(30px, 4.6vw, 52px); line-height: 1.03; letter-spacing: -0.04em; font-weight: 650;
-    background: linear-gradient(180deg, #ffffff 30%, rgba(255,255,255,0.62));
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  .panel h1 {
+    font-size: clamp(24px, 4vw, 36px); line-height: 1.06; letter-spacing: -0.035em; font-weight: 650;
   }
-  .chapter p {
-    font-size: 15.5px; line-height: 1.55; color: rgba(240,245,242,0.72); max-width: 500px;
-  }
-  .chapter .code {
-    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 12px;
-    padding: 10px 14px; border-radius: 12px; width: fit-content;
-    background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12); color: #b8ff2c;
-  }
-
-  .lens-foot {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-    padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.1);
-  }
-  .acts { display: flex; gap: 10px; flex-wrap: wrap; }
-  .acts a {
-    text-decoration: none; font-size: 13px; font-weight: 600; padding: 10px 18px; border-radius: 99px;
-    transition: transform .15s, background .15s, border-color .15s;
-  }
-  .acts a.pri { background: #b8ff2c; color: #050708; }
-  .acts a.pri:hover { transform: translateY(-1px); box-shadow: 0 0 28px rgba(184,255,44,0.5); }
-  .acts a.sec { background: rgba(255,255,255,0.06); color: #fff; border: 1px solid rgba(255,255,255,0.16); }
-  .acts a.sec:hover { background: rgba(255,255,255,0.12); }
-
-  /* Chapter Rail */
-  .rail { display: flex; align-items: center; gap: 8px; }
-  .rail button {
-    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 11px; letter-spacing: 0.1em;
-    padding: 6px 11px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.14);
-    background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.55); cursor: pointer;
-    transition: all .2s;
-  }
-  .rail button.on { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.45); }
-  .rail button:hover { color: #fff; }
-
-  .hint {
+  .panel p { font-size: 14px; line-height: 1.55; color: var(--muted); }
+  .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag {
     font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 11px;
-    letter-spacing: 0.12em; color: rgba(255,255,255,0.4); text-transform: uppercase;
+    padding: 4px 9px; border-radius: 8px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: #e4ece9;
+  }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+
+  /* Suggestions form */
+  .sform { display: flex; flex-direction: column; gap: 8px; }
+  .sform textarea {
+    width: 100%; min-height: 72px; padding: 10px 12px; border-radius: 12px; resize: none;
+    background: rgba(0,0,0,0.38); border: 1px solid var(--border); color: #fff;
+    font: inherit; font-size: 13px; outline: none;
+  }
+  .sform textarea:focus { border-color: var(--accent); }
+  .sform-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sform-note { font-size: 11px; color: var(--muted); font-family: 'Cascadia Code', ui-monospace, monospace; }
+
+  /* Bottom chapter rail */
+  .bot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .rail { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+  .rail button {
+    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 10.5px; letter-spacing: 0.1em;
+    padding: 6px 11px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(10,12,16,0.55); color: rgba(255,255,255,0.58); cursor: pointer;
+    backdrop-filter: blur(12px); white-space: nowrap; transition: all .2s;
+  }
+  .rail button.on { background: rgba(255,255,255,0.18); color: #fff; border-color: rgba(255,255,255,0.5); }
+  .roll-btn {
+    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 11px;
+    padding: 6px 12px; border-radius: 99px; border: 1px solid rgba(184,255,44,0.4);
+    background: rgba(184,255,44,0.12); color: var(--accent2); cursor: pointer; white-space: nowrap;
   }
 </style>
 </head>
 <body>
-<canvas id="gl"></canvas>
-<div class="grain"></div>
+<canvas id="scene"></canvas>
 
 <div class="hud">
-  <div class="hud-top">
-    <a class="mark" href="#"><img src="icon.png" alt="Kani"><span>Kani Browser</span></a>
-    <div class="links">
-      <a href="https://github.com/prettierweb/kani" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Ko-fi</a>
-      <a class="dl" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download</a>
+  <div class="top">
+    <a class="brand" href="#"><img src="icon.png" alt="Kani"><span>Kani</span></a>
+    <div class="top-r">
+      <a class="pill hide-m" href="https://github.com/prettierweb/kani" target="_blank" rel="noopener">GitHub</a>
+      <a class="pill" href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Ko-fi</a>
+      <a class="pill pri" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download</a>
     </div>
   </div>
-  <div class="hud-bot">
+  <div class="bot">
     <div class="rail" id="rail">
       <button class="on" data-i="0">01 CLEAR</button>
-      <button data-i="1">02 PEEK</button>
-      <button data-i="2">03 AGENTS</button>
-      <button data-i="3">04 MCP</button>
+      <button data-i="1">02 COLORS</button>
+      <button data-i="2">03 PEEK</button>
+      <button data-i="3">04 AI</button>
+      <button data-i="4">05 IDEAS</button>
     </div>
-    <div class="hint">Scroll or click chapters · Windows Chromium</div>
+    <button class="roll-btn" id="rollBtn">✦ Roll Colors</button>
   </div>
 </div>
 
-<div class="stage">
-  <div class="mega" id="mega">KANI</div>
-  <div class="lens" id="lens">
-    <div class="lens-head">
-      <span id="chNum">01 / 04 · CLEAR GLASS</span>
-      <span class="live"><i></i> LIVE CHROMIUM</span>
-    </div>
-    <div class="chapter" id="chapter">
-      <h1>A living pane of glass over your desktop.</h1>
-      <p>True translucent Windows acrylic through every webpage, custom OKLCH themes, and zero-bloat speed. Built for people who live in their browser.</p>
-      <div class="code">Ctrl+, · Clear / Matte / Roll</div>
-    </div>
-    <div class="lens-foot">
-      <div class="acts">
-        <a class="pri" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download for Windows</a>
-        <a class="sec" href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Fuel the builds</a>
+<div class="panel" id="panel"></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const CHAPTERS = [
+  {
+    kicker: '01 / CLEAR GLASS',
+    title: 'True liquid glass over your desktop.',
+    body: 'Kani turns the entire browser, websites included, into translucent Windows acrylic glass. Fast, zero-bloat Chromium built for daily driving.',
+    tags: ['Clear Material', 'Windows 11', 'Zero Telemetry'],
+    c1: 0x38f9d7, c2: 0x9b5cff, c3: 0xb8ff2c, accent: '#7df9ff',
+    cam: [0, 0.2, 5.2], rot: [0.32, 0.0]
+  },
+  {
+    kicker: '02 / OKLCH COLOR ENGINE',
+    title: 'Every site tinted to your exact palette.',
+    body: 'Roll custom 2 to 5 tone palettes in OKLCH with automatic WCAG contrast checks. Kani re-themes X, GitHub, and the whole web in one frame. Tap Roll Colors below.',
+    tags: ['Ctrl+, Look', '2-5 Tone Roll', 'Live Site Tint'],
+    c1: 0xb8ff2c, c2: 0x00e5ff, c3: 0xff6b9d, accent: '#b8ff2c',
+    cam: [0.9, 0.55, 4.7], rot: [0.48, 0.9]
+  },
+  {
+    kicker: '03 / INSTANT PREVIEWS',
+    title: 'Hover any link to see the live page.',
+    body: 'Rest on any external link for 0.5s to pop a live, scrollable preview right over your feed. Hover tabs for thumbnails, or Shift+Click to tile up to four pages.',
+    tags: ['Hover Peek', 'Tab Thumbnails', '4x Tiling'],
+    c1: 0x64d2ff, c2: 0x5e5ce6, c3: 0x30d158, accent: '#64d2ff',
+    cam: [-0.8, -0.25, 4.8], rot: [0.22, 1.8]
+  },
+  {
+    kicker: '04 / EMBEDDED MULTI-MODEL AI',
+    title: 'Claude and Gemini built right into your tabs.',
+    body: 'Chat with the current page or launch autonomous tasks in isolated tab groups or dedicated AI windows via local MCP. Watch live 7 FPS cursors and hit Pause anytime.',
+    tags: ['Ctrl+E Dashboard', 'Ctrl+Shift+E Tasks', 'Local MCP'],
+    c1: 0xa78bfa, c2: 0x38f9d7, c3: 0xb8ff2c, accent: '#c4b5fd',
+    cam: [0.4, -0.4, 4.6], rot: [0.42, 2.7]
+  },
+  {
+    kicker: '05 / SUGGESTIONS & SUPPORT',
+    title: 'Built in the open. Tell us what to add.',
+    body: 'Suggestions go straight to kani@prettierweb.com. Download the Windows build, star the repo, or fuel the builds on Ko-fi.',
+    tags: [],
+    c1: 0x38f9d7, c2: 0xb8ff2c, c3: 0x818cf8, accent: '#b8ff2c',
+    cam: [0, 0.15, 5.4], rot: [0.28, 3.6],
+    isForm: true
+  }
+];
+
+const panel = document.getElementById('panel');
+const railBtns = [...document.querySelectorAll('#rail button')];
+let idx = 0;
+
+function renderPanel() {
+  const ch = CHAPTERS[idx];
+  document.documentElement.style.setProperty('--accent', ch.accent);
+  railBtns.forEach((b, i) => b.classList.toggle('on', i === idx));
+  if (ch.isForm) {
+    panel.innerHTML = `
+      <div class="kicker"><span>${ch.kicker}</span><span>OPEN SOURCE</span></div>
+      <h1>${ch.title}</h1>
+      <p>${ch.body}</p>
+      <form class="sform" id="sform">
+        <textarea id="smsg" placeholder="Feature idea, bug report, or feedback for Kani..."></textarea>
+        <div class="sform-foot">
+          <span class="sform-note">to: kani@prettierweb.com</span>
+          <button type="submit" class="pill pri">Send Suggestion</button>
+        </div>
+      </form>
+      <div class="cta-row">
+        <a class="pill" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download Windows</a>
+        <a class="pill" href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Fuel on Ko-fi</a>
       </div>
-      <span style="font-size:11.5px;color:rgba(255,255,255,0.45)">Open Source · Zero Telemetry</span>
-    </div>
-  </div>
-</div>
-
-<script>
-  const CHAPTERS = [
-    {
-      num: '01 / 04 · CLEAR GLASS',
-      mega: 'KANI',
-      title: 'A living pane of glass over your desktop.',
-      body: 'True translucent Windows acrylic through every webpage, custom OKLCH themes, and zero-bloat speed. Built for people who live in their browser.',
-      code: 'Ctrl+, · Clear / Matte / OKLCH Roll',
-      hue: [0.46, 0.78, 0.58]
-    },
-    {
-      num: '02 / 04 · HOVER PEEK',
-      mega: 'PEEK',
-      title: 'Hover any link. See the live page instantly.',
-      body: 'Rest your cursor for half a second to pop a live, scrollable, muted preview card right over X or any feed. Hover tabs for instant thumbnails.',
-      code: 'Hover 0.5s · Shift+Click to Tile 4x',
-      hue: [0.72, 0.96, 0.25]
-    },
-    {
-      num: '03 / 04 · LIVE AGENTS',
-      mega: 'AGENTS',
-      title: 'Claude and Gemini browsing beside you.',
-      body: 'Launch autonomous tasks in color-coded tab groups or dedicated AI windows. Watch live 7 FPS agent cursors and hit Pause from any app to stop.',
-      code: 'Ctrl+E Dashboard · Ctrl+Shift+E Task',
-      hue: [0.58, 0.42, 0.96]
-    },
-    {
-      num: '04 / 04 · LOCAL MCP',
-      mega: 'MCP',
-      title: 'One local MCP server. Full browser control.',
-      body: 'Wire Claude Code, Antigravity, or any MCP client straight into Kani with off-limits banking locks, interactive .md playbooks, and a Localhost manager.',
-      code: 'node kani-mcp.js · Local DPAPI Vault',
-      hue: [0.22, 0.92, 0.78]
-    }
-  ];
-
-  let idx = 0;
-  let targetHue = CHAPTERS[0].hue.slice();
-  let curHue = CHAPTERS[0].hue.slice();
-
-  const chNum = document.getElementById('chNum');
-  const mega = document.getElementById('mega');
-  const chapter = document.getElementById('chapter');
-  const railBtns = [...document.querySelectorAll('#rail button')];
-
-  function setChapter(n) {
-    idx = (n + CHAPTERS.length) % CHAPTERS.length;
-    const c = CHAPTERS[idx];
-    chNum.textContent = c.num;
-    mega.textContent = c.mega;
-    chapter.innerHTML = `<h1>${c.title}</h1><p>${c.body}</p><div class="code">${c.code}</div>`;
-    railBtns.forEach((b, i) => b.classList.toggle('on', i === idx));
-    targetHue = c.hue.slice();
-  }
-
-  railBtns.forEach((b) => b.addEventListener('click', () => setChapter(+b.dataset.i)));
-  let wheelLock = 0;
-  window.addEventListener('wheel', (e) => {
-    const now = Date.now();
-    if (now - wheelLock < 420 || Math.abs(e.deltaY) < 20) return;
-    wheelLock = now;
-    setChapter(idx + (e.deltaY > 0 ? 1 : -1));
-  }, { passive: true });
-
-  // 3D Magnetic Tilt on the Glass Lens
-  const lens = document.getElementById('lens');
-  let mx = 0.5, my = 0.5;
-  window.addEventListener('pointermove', (e) => {
-    mx = e.clientX / innerWidth;
-    my = e.clientY / innerHeight;
-    const rx = (my - 0.5) * -10;
-    const ry = (mx - 0.5) * 12;
-    lens.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
-    mega.style.transform = `translate(${(mx - 0.5) * -36}px, ${(my - 0.5) * -22}px)`;
-  });
-
-  // Full-bleed WebGL Liquid-Glass Aurora Shader
-  const canvas = document.getElementById('gl');
-  const gl = canvas.getContext('webgl');
-  const resize = () => {
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    canvas.width = innerWidth * dpr;
-    canvas.height = innerHeight * dpr;
-    if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
-  };
-  resize();
-  window.addEventListener('resize', resize);
-
-  if (gl) {
-    const vs = `attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
-    const fs = `
-      precision highp float;
-      uniform vec2 r; uniform float t; uniform vec2 m; uniform vec3 c;
-      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-      float noise(vec2 p){
-        vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y);
-      }
-      void main(){
-        vec2 uv = gl_FragCoord.xy / r;
-        vec2 p = (gl_FragCoord.xy - 0.5*r) / min(r.x, r.y);
-        vec2 mp = (m - 0.5) * 0.6;
-        float n1 = noise(p * 2.2 + vec2(t*0.18, -t*0.12) + mp);
-        float n2 = noise(p * 4.0 - vec2(t*0.14, t*0.2) - mp*0.8);
-        float orb = exp(-length(p - mp*0.7) * 2.1);
-        float ring = exp(-abs(length(p * vec2(1.0, 1.8) - mp*0.5) - 0.52) * 14.0);
-        vec3 col = vec3(0.016, 0.02, 0.028);
-        col += c * (n1 * 0.24 + orb * 0.34);
-        col += vec3(0.45, 0.92, 0.85) * (n2 * 0.14 + ring * 0.35);
-        col += vec3(0.55, 0.35, 0.95) * (orb * n2 * 0.32);
-        gl_FragColor = vec4(col, 1.0);
-      }
     `;
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-    const prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
-    gl.linkProgram(prog);
-    gl.useProgram(prog);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, 'p');
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const uR = gl.getUniformLocation(prog, 'r');
-    const uT = gl.getUniformLocation(prog, 't');
-    const uM = gl.getUniformLocation(prog, 'm');
-    const uC = gl.getUniformLocation(prog, 'c');
-    const loop = (now) => {
-      for (let i = 0; i < 3; i++) curHue[i] += (targetHue[i] - curHue[i]) * 0.05;
-      gl.uniform2f(uR, canvas.width, canvas.height);
-      gl.uniform1f(uT, now * 0.001);
-      gl.uniform2f(uM, mx, 1.0 - my);
-      gl.uniform3f(uC, curHue[0], curHue[1], curHue[2]);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      requestAnimationFrame(loop);
-    };
-    requestAnimationFrame(loop);
+    document.getElementById('sform').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('smsg').value.trim();
+      if (!msg) return;
+      window.location.href = `mailto:kani@prettierweb.com?subject=${encodeURIComponent('Kani Browser Suggestion')}&body=${encodeURIComponent(msg)}`;
+    });
+  } else {
+    panel.innerHTML = `
+      <div class="kicker"><span>${ch.kicker}</span><span>KANI BROWSER</span></div>
+      <h1>${ch.title}</h1>
+      <p>${ch.body}</p>
+      <div class="tag-row">${ch.tags.map((t) => `<span class="tag">${t}</span>`).join('')}</div>
+      <div class="cta-row">
+        <a class="pill pri" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download for Windows</a>
+        <a class="pill" href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Support on Ko-fi</a>
+      </div>
+    `;
   }
+}
+
+// Three.js 3D Liquid-Glass Ringed Planet
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 0.2, 5.2);
+
+// Procedural glossy studio reflection map
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+envScene.background = new THREE.Color(0x05070c);
+const mkStrip = (col, pos, scale) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+  m.position.set(...pos); m.scale.set(...scale); m.lookAt(0, 0, 0); envScene.add(m);
+};
+mkStrip(0x66fff2, [5, 4, 3], [8, 3, 1]);
+mkStrip(0xb8ff2c, [-5, -3, 4], [7, 2.5, 1]);
+mkStrip(0x9b5cff, [0, 5, -4], [9, 3, 1]);
+mkStrip(0xffffff, [-3, 4, 5], [3, 3, 1]);
+scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+
+// Planet Group
+const planetGroup = new THREE.Group();
+scene.add(planetGroup);
+
+// Inner luminous core (gives the liquid-glass aurora depth)
+const coreMat = new THREE.MeshStandardMaterial({
+  color: 0x0b1220, emissive: 0x226688, emissiveIntensity: 0.9, roughness: 0.35, metalness: 0.2
+});
+const core = new THREE.Mesh(new THREE.SphereGeometry(0.92, 48, 48), coreMat);
+planetGroup.add(core);
+
+// Outer refractive liquid-glass sphere
+const glassMat = new THREE.MeshPhysicalMaterial({
+  color: 0xffffff,
+  transmission: 0.92,
+  opacity: 1,
+  transparent: true,
+  roughness: 0.06,
+  metalness: 0.02,
+  ior: 1.48,
+  thickness: 1.8,
+  iridescence: 1.0,
+  iridescenceIOR: 1.38,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.05
+});
+const sphere = new THREE.Mesh(new THREE.SphereGeometry(1.18, 64, 64), glassMat);
+planetGroup.add(sphere);
+
+// Refractive glass orbital ring
+const ringMat = new THREE.MeshPhysicalMaterial({
+  color: 0xdffcff,
+  transmission: 0.85,
+  transparent: true,
+  roughness: 0.08,
+  metalness: 0.1,
+  ior: 1.45,
+  thickness: 0.4,
+  iridescence: 1.0,
+  iridescenceIOR: 1.5,
+  emissive: 0x38f9d7,
+  emissiveIntensity: 0.22
+});
+const ring = new THREE.Mesh(new THREE.TorusGeometry(1.88, 0.11, 32, 128), ringMat);
+ring.rotation.x = Math.PI * 0.44;
+ring.rotation.y = -0.22;
+planetGroup.add(ring);
+
+// Starfield
+const starCount = 900;
+const posArr = new Float32Array(starCount * 3);
+for (let i = 0; i < starCount; i++) {
+  posArr[i * 3] = (Math.random() - 0.5) * 34;
+  posArr[i * 3 + 1] = (Math.random() - 0.5) * 24;
+  posArr[i * 3 + 2] = -4 - Math.random() * 20;
+}
+const starGeo = new THREE.BufferGeometry();
+starGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xd8f3ff, size: 0.035, transparent: true, opacity: 0.7 }));
+scene.add(stars);
+
+// Dynamic Aurora Lights
+const l1 = new THREE.PointLight(0x38f9d7, 28, 18); l1.position.set(3.2, 2.4, 3.2); scene.add(l1);
+const l2 = new THREE.PointLight(0x9b5cff, 26, 18); l2.position.set(-3.4, -2.0, 2.8); scene.add(l2);
+const l3 = new THREE.PointLight(0xb8ff2c, 18, 16); l3.position.set(0.5, -3.2, -1.5); scene.add(l3);
+scene.add(new THREE.AmbientLight(0x1a2230, 0.7));
+
+const targetC1 = new THREE.Color(CHAPTERS[0].c1);
+const targetC2 = new THREE.Color(CHAPTERS[0].c2);
+const targetC3 = new THREE.Color(CHAPTERS[0].c3);
+
+function goChapter(n) {
+  idx = (n + CHAPTERS.length) % CHAPTERS.length;
+  const ch = CHAPTERS[idx];
+  targetC1.setHex(ch.c1);
+  targetC2.setHex(ch.c2);
+  targetC3.setHex(ch.c3);
+  renderPanel();
+}
+
+railBtns.forEach((b) => b.addEventListener('click', () => goChapter(+b.dataset.i)));
+
+// Live "Roll Colors" button (demonstrates Kani's OKLCH color roll on the 3D planet!)
+document.getElementById('rollBtn').addEventListener('click', () => {
+  const h = Math.random();
+  targetC1.setHSL(h, 0.9, 0.62);
+  targetC2.setHSL((h + 0.35) % 1, 0.85, 0.58);
+  targetC3.setHSL((h + 0.65) % 1, 0.95, 0.56);
+  document.documentElement.style.setProperty('--accent', '#' + targetC1.getHexString());
+});
+
+// Pointer + Touch Drag / Swipe + Wheel
+let mx = 0, my = 0, wheelLock = 0, touchY = 0;
+window.addEventListener('pointermove', (e) => {
+  mx = (e.clientX / innerWidth - 0.5) * 2;
+  my = (e.clientY / innerHeight - 0.5) * 2;
+});
+window.addEventListener('wheel', (e) => {
+  if (e.target.closest('textarea')) return;
+  const now = Date.now();
+  if (now - wheelLock < 420 || Math.abs(e.deltaY) < 20) return;
+  wheelLock = now;
+  goChapter(idx + (e.deltaY > 0 ? 1 : -1));
+}, { passive: true });
+window.addEventListener('touchstart', (e) => { touchY = e.touches[0].clientY; }, { passive: true });
+window.addEventListener('touchend', (e) => {
+  const dy = touchY - e.changedTouches[0].clientY;
+  if (Math.abs(dy) > 48) goChapter(idx + (dy > 0 ? 1 : -1));
+}, { passive: true });
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+renderPanel();
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+  const ch = CHAPTERS[idx];
+  const isMobile = innerWidth < 680;
+  const tx = isMobile ? 0 : ch.cam[0] - 0.65;
+  const ty = isMobile ? -0.55 : ch.cam[1];
+  const tz = isMobile ? 6.2 : ch.cam[2];
+
+  camera.position.x += (tx + mx * 0.35 - camera.position.x) * 0.05;
+  camera.position.y += (ty - my * 0.25 - camera.position.y) * 0.05;
+  camera.position.z += (tz - camera.position.z) * 0.05;
+  camera.lookAt(isMobile ? 0 : -0.4, isMobile ? -0.35 : 0, 0);
+
+  planetGroup.rotation.y += 0.0035;
+  planetGroup.rotation.x += (ch.rot[0] + my * 0.15 - planetGroup.rotation.x) * 0.04;
+  ring.rotation.z = Math.sin(t * 0.45) * 0.08;
+  stars.rotation.y = t * 0.015;
+
+  l1.color.lerp(targetC1, 0.04);
+  l2.color.lerp(targetC2, 0.04);
+  l3.color.lerp(targetC3, 0.04);
+  coreMat.emissive.lerp(targetC1, 0.03);
+  ringMat.emissive.lerp(targetC2, 0.03);
+
+  renderer.render(scene, camera);
+}
+animate();
 </script>
 </body>
 </html>
