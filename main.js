@@ -3386,6 +3386,8 @@ function setupIpc() {
   on('tab:split', ({ id, target, side } = {}) => ['left', 'right', 'top', 'bottom', 'center'].includes(side) && splitTile(id, target, side));
   on('tab:untile-all', () => {
     for (const id of order) tabs.get(id).group = 0;
+    tidyGroups();
+    rects = {};
     layoutViews();
     push();
   });
