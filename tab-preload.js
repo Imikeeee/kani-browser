@@ -97,6 +97,28 @@ window.addEventListener('click', (e) => {
   ipcRenderer.send('page:link', { x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z });
 }, true);
 
+// Link previews (Sean 11-29): resting on a link for half a second asks Kani to show its page in a card beside it.
+// Only the address and where the link sits are sent; Kani closes the card when the pointer leaves both.
+let peekA = null;
+let peekT = 0;
+document.addEventListener('mouseover', (e) => {
+  if (window !== window.top) return;
+  const a = e.target instanceof Element && e.target.closest('a[href]');
+  if (a === peekA) return;
+  clearTimeout(peekT);
+  peekA = a || null;
+  if (!a || !/^https?:/i.test(a.href) || e.buttons) return;
+  const u = new URL(a.href);
+  if (u.origin + u.pathname + u.search === location.origin + location.pathname + location.search) return; // the same page
+  peekT = setTimeout(() => {
+    if (peekA !== a || !a.isConnected) return;
+    const r = a.getBoundingClientRect();
+    const z = webFrame.getZoomFactor();
+    ipcRenderer.send('page:peek', { url: a.href, x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z });
+  }, 550);
+}, true);
+document.addEventListener('mousedown', () => (clearTimeout(peekT), (peekA = null)), true);
+
 // Autofill: Kani's own saved addresses. A field that asks for part of an address (its autocomplete word, else its
 // name, id, placeholder or label) offers them when you click into it; picking one fills every such field of the
 // form. Sending a form with an address in it offers to save it. Only what you pick crosses into the page.

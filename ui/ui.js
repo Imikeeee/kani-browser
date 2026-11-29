@@ -1186,6 +1186,7 @@ function actions() {
   add('Reopen closed tab', 'Ctrl+Shift+T', () => api.send('tab:reopen'));
   PAIRS.forEach((p, i) => add('Colour: ' + p.name, '', () => api.send('settings:set', { pair: i, custom: null, swap: false, hue: 0 }), { pair: p }));
   add('Roll the colours', '', () => rollLook());
+  add(S.settings.linkPeek === false ? 'Link previews: turn on' : 'Link previews: turn off', 'rest on a link to see its page', () => api.send('settings:set', { linkPeek: S.settings.linkPeek === false }));
   add(S.settings.siteAccent ? 'Accent from the look' : 'Accent from the site you are on', '', () => api.send('settings:set', { siteAccent: !S.settings.siteAccent }));
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));
   return a;
@@ -5006,6 +5007,7 @@ function buildAbout() {
       ['Applications', 'Jobs you applied to and the files each one got.', 'Ctrl+Shift+J', go(() => openSheet('jobs'))],
     ]],
     ['Pages', [
+      ['Link previews', 'Rest on a link for half a second and its page shows in a card beside it, scrollable and muted. Turn off with > Link previews.', ''],
       ['Find on page', '', 'Ctrl+F', go(() => openFind())],
       ['Zoom', 'Per site, remembered.', 'Ctrl + and −'],
       ['Translate', 'A page in another language shows Translate; click again for the original.', 'Right-click > Translate'],

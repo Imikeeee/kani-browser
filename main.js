@@ -53,7 +53,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group' };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1278,6 +1278,95 @@ ipcMain.on('page:link', (e, r) => {
   const pic = e.sender.capturePage().then((img) => (img.isEmpty() ? '' : 'data:image/jpeg;base64,' + img.toJPEG(85).toString('base64'))).catch(() => '');
   t.linkHit = { r: { x: r.x, y: r.y, w: r.w, h: r.h }, at: Date.now(), pic };
 });
+// Link previews (Sean 11-29): a link rested on for half a second (tab-preload.js) shows its page, loaded and
+// scrollable, in a card beside the link, muted and drawn at 62% so most of the page fits. One at a time; it closes
+// when the pointer leaves both the link and the card, the tab changes, or anything covers the pages. A link
+// clicked inside the card goes there in the card; one that opens a window opens a tab. Never in private windows or on off-limits sites. Look: settings.linkPeek.
+let peek = null; // { view, w, src (tab id), link: rect in the window, box: rect in the window, poll, out }
+function peekHide() {
+  const p = peek;
+  if (!p) return;
+  peek = null;
+  clearInterval(p.poll);
+  try {
+    for (const v of [p.view, p.frame]) {
+      if (!p.w.win.isDestroyed()) p.w.win.contentView.removeChildView(v);
+      v.webContents.close();
+    }
+  } catch {}
+}
+ipcMain.on('page:peek', (e, r) => {
+  const id = [...tabs.keys()].find((k) => tabs.get(k).view.webContents === e.sender);
+  const t = tabs.get(id);
+  if (!t || settings.linkPeek === false || t.w.private || !r || !isWeb(r.url) || offLimits(r.url) || ![r.x, r.y, r.w, r.h].every(Number.isFinite)) return;
+  if (peek && peek.src === id && peek.url === r.url) return;
+  peekHide();
+  const w = t.w;
+  if (w.win.isDestroyed() || (w === here ? cover : w.cover)) return;
+  const vb = t.view.getBounds();
+  const link = { x: vb.x + r.x, y: vb.y + r.y, width: r.w, height: r.h };
+  const W = Math.round(Math.min(600, vb.width * 0.5));
+  const H = Math.round(Math.min(420, vb.height * 0.6));
+  if (W < 240 || H < 180) return;
+  // below the link when it fits, else above; kept inside the page
+  const HEAD = 26; // the card's line above the page: the site and how to open it
+  const below = link.y + link.height + 10 + HEAD + H <= vb.y + vb.height;
+  const box = {
+    x: Math.round(Math.max(vb.x + 16, Math.min(link.x, vb.x + vb.width - W - 16))),
+    y: Math.round(below ? link.y + link.height + 10 + HEAD : Math.max(vb.y + 16 + HEAD, link.y - H - 12)),
+    width: W,
+    height: H,
+  };
+  const view = new WebContentsView({ webPreferences: { session: t.view.webContents.session, ...(HIDDEN ? { offscreen: true } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true } });
+  const wc = view.webContents;
+  view.setBorderRadius(10);
+  view.setBackgroundColor('#ffffff');
+  wc.setAudioMuted(true);
+  wc.setUserAgent(CHROME_UA());
+  // the page laid out as on a wide window, drawn smaller (zoom would change every tab of that site)
+  const S = 0.62;
+  wc.on('dom-ready', () => wc.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: { width: Math.round(W / S), height: Math.round(H / S) }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: { width: Math.round(W / S), height: Math.round(H / S) }, scale: S }));
+  wc.setWindowOpenHandler(({ url }) => (isWeb(url) && (enter(w), createTab(url, { at: order.indexOf(id) + 1 }), peekHide()), { action: 'deny' }));
+  // the card around it: a frame in the look's colours with the site's name, and a soft shadow (pages draw over
+  // Kani's own UI, so the frame is a small view of its own, under the page)
+  const M = 14;
+  const frame = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, ...(HIDDEN ? { offscreen: true } : {}) } });
+  frame.setBackgroundColor('#00000000');
+  const tn = (uiLook && uiLook.tones) || { a: '#1b1b1f', b: '#f2f2f2', c: '#8ab4ff' };
+  const safe = (v, d) => (/^#[0-9a-f]{3,8}$/i.test(String(v)) ? v : d);
+  const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
+  const host = hostOf(r.url);
+  const html = '<!doctype html><meta charset=utf-8><style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:12px Bahnschrift,Segoe UI,sans-serif}' +
+    '.c{position:absolute;inset:' + M + 'px;border-radius:12px;background:' + safe(tn.a, '#1b1b1f') + ';box-shadow:0 0 0 1px color-mix(in oklch,' + safe(tn.b, '#fff') + ' 16%,transparent),0 18px 40px -12px rgb(0 0 0/.55)}' +
+    '.h{display:flex;gap:8px;align-items:center;height:' + HEAD + 'px;padding:0 12px;color:' + safe(tn.b, '#f2f2f2') + ';white-space:nowrap;overflow:hidden}' +
+    '.h b{font-weight:600}.h i{font-style:normal;opacity:.6;margin-left:auto}.h u{width:6px;height:6px;border-radius:50%;background:' + safe(tn.c, '#8ab4ff') + '}</style>' +
+    '<div class=c><div class=h><u></u><b>' + esc(host) + '</b><i>Preview · click the link to open</i></div></div>';
+  frame.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {});
+  frame.setBounds({ x: box.x - M - 4, y: box.y - M - HEAD, width: W + 2 * M + 8, height: H + 2 * M + HEAD + 4 });
+  view.setBounds(box);
+  w.win.contentView.addChildView(frame);
+  w.win.contentView.addChildView(view);
+  wc.loadURL(r.url).catch(() => {});
+  peek = { view, frame, w, src: id, srcUrl: t.view.webContents.getURL(), url: r.url, link, box: { ...box, y: box.y - HEAD, height: H + HEAD }, out: 0 };
+  // closes once the pointer has been outside the link and the card for a moment
+  peek.poll = setInterval(() => {
+    const p = peek;
+    if (!p || p.w.win.isDestroyed()) return peekHide();
+    const st = tabs.get(p.src);
+    const shown = st && (p.w === here ? activeId : p.w.activeId) === p.src;
+    if (!shown || st.view.webContents.getURL() !== p.srcUrl || (p.w === here ? cover : p.w.cover) || (!SHOT && !p.w.win.isVisible())) return peekHide();
+    const c = screen.getCursorScreenPoint();
+    const cb = p.w.win.getContentBounds();
+    const x = c.x - cb.x;
+    const y = c.y - cb.y;
+    const near = (b, pad) => x >= b.x - pad && x <= b.x + b.width + pad && y >= b.y - pad && y <= b.y + b.height + pad;
+    // the gap between the link and the card counts as inside, so the pointer can travel into the card
+    const gap = { x: Math.min(p.link.x, p.box.x), y: Math.min(p.link.y + p.link.height, p.box.y + p.box.height), width: Math.max(p.link.width, p.box.width), height: Math.abs(p.box.y - (p.link.y + p.link.height)) };
+    if (near(p.link, 6) || near(p.box, 10) || near(gap, 0)) p.out = 0;
+    else if (++p.out >= 3 && !arg('peekhold')) peekHide();
+  }, 100);
+});
+
 // Back: when the page before is the one whose link opened this page, this page shrinks back into that link.
 function back(wc) {
   if (!wc) return;
@@ -4058,6 +4147,17 @@ function shotRun() {
     // --do=probe: runs --js in the first page after --at ms (default 6000) and prints what it gives back
     // --do=gsi --open=<sign-in page>: presses the page's "Continue with Google" (Google's own button frame, or a button
     // by its words) with real input, then prints every page and window that exists, to see whether the sign-in opened
+    // --do=peek [--open=page]: the pointer rests on a link in the page's text (real input), and the preview stays
+    else if (act === 'peek') {
+      settings.linkPeek = true;
+      setTimeout(async () => {
+        const wc = tabs.get(order[0]).view.webContents;
+        const at = await wc.executeJavaScript("(() => { const a = [...document.querySelectorAll('#mw-content-text p a[href^=\"/wiki/\"], main a[href], article a[href]')].find((x) => { const r = x.getBoundingClientRect(); return r.top > 100 && r.top < 700 && r.width > 20 && x.href.split('#')[0] !== location.href.split('#')[0]; }); const r = a && a.getBoundingClientRect(); return r ? { x: r.x + 6, y: r.y + r.height / 2, href: a.href } : null })()");
+        console.log('PEEK link', JSON.stringify(at));
+        if (at) for (const type of ['mouseMove', 'mouseMove']) wc.sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y) });
+        setTimeout(async () => { console.log('PEEK shown', !!peek, peek && peek.url, JSON.stringify(peek && peek.box)); if (peek) fs.writeFileSync(SHOT.replace(/.png$/, '-peek.png'), (await peek.view.webContents.capturePage()).toPNG()); if (peek) { fs.writeFileSync(SHOT.replace(/.png$/, '-peekframe.png'), (await peek.frame.webContents.capturePage()).toPNG()); console.log('PEEK frame', JSON.stringify(peek.frame.getBounds()), JSON.stringify(peek.view.getBounds())); } }, 3500);
+      }, +arg('at') || 6000);
+    }
     else if (act === 'gsi') {
       const wc = () => tabs.get(order[0]).view.webContents;
       setTimeout(() => wc().on('console-message', (e) => console.log('GSI console:', String(e.message || '').slice(0, 200))), 3000);
