@@ -17,6 +17,8 @@ h1, h2, h3, #tabs, #bar, .pane .blank b { font-family: Bahnschrift, 'Segoe UI Va
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; }
 body { background: var(--a); color: var(--b); user-select: none; cursor: default; }
+body.fs #strip { display: none !important; }
+html.theme-snap, html.theme-snap * { transition: none !important; }
 button, input { font: inherit; color: inherit; background: none; border: 0; outline: 0; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }

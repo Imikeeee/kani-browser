@@ -1657,11 +1657,15 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (r === 0) e.preventDefault();
   });
   on('enter-html-full-screen', () => {
+    activeId = id;
     htmlFullscreen = true;
+    if (win && !win.isDestroyed()) win.webContents.executeJavaScript("document.body.classList.add('fs')").catch(() => {});
+    push();
     layoutViews();
   });
   on('leave-html-full-screen', () => {
     htmlFullscreen = false;
+    if (win && !win.isDestroyed()) win.webContents.executeJavaScript("document.body.classList.remove('fs')").catch(() => {});
     layoutViews();
   });
   on('focus', () => {
@@ -3094,9 +3098,15 @@ function createWindow(init = {}) {
   W.on('focus', () => (enter(w), readGlass()));
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, () => readGlass());
   for (const ev of ['blur', 'move', 'resize', 'minimize']) W.on(ev, () => tip.hide());
+  W.on('enter-full-screen', () => {
+    enter(w);
+    if (htmlFullscreen && !W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.add('fs')").catch(() => {});
+    layoutViews();
+  });
   W.on('leave-full-screen', () => {
     enter(w);
     htmlFullscreen = false;
+    if (!W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.remove('fs')").catch(() => {});
     layoutViews();
   });
   W.once('ready-to-show', () => {

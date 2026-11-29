@@ -140,6 +140,8 @@ const swapped = () => {
 function applyLook() {
   const { hue } = S.settings;
   if (onLook) onLook();
+  document.documentElement.classList.add('theme-snap');
+  requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('theme-snap')));
   const p = curPal();
   const swap = swapped();
   const shift = (c) => (hue ? `oklch(from ${c} l c calc(h + ${hue}))` : c);
