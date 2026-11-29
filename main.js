@@ -27,6 +27,10 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // Thin scrollbars that sit over the page and widen when you point at them, instead of the wide grey Windows ones.
 app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
+// "Continue with Google" (Sean 11-29, Pinterest): Google's sign-in button asks the browser's own account chooser
+// (FedCM) first. Electron has the API but no chooser, so it failed with NetworkError and the button did nothing.
+// Without FedCM, Google's button opens its normal sign-in window instead. Check: --do=gsi --open=<login page>.
+app.commandLine.appendSwitch('disable-features', 'FedCm');
 // The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
 app.setAppUserModelId(app.isPackaged ? 'com.seankani.browser' : 'com.seankani.browser.dev');
 
@@ -391,6 +395,7 @@ function popupRules(wc) {
 const isPopup = (w) => !!(w && w.webContents) && ![...tabs.values()].some((t) => t.view.webContents === w.webContents);
 function popupHandler(at, opts = {}) {
   return ({ url: target, disposition, referrer, postBody, features = '' }) => {
+    if (SHOT) console.log('window.open:', disposition, String(target).slice(0, 100), features);
     if (!isWeb(target) && target && target !== 'about:blank') return { action: 'deny' };
     if (disposition === 'new-window' || !target || target === 'about:blank') {
       return {
@@ -4051,6 +4056,26 @@ function shotRun() {
       setTimeout(async () => console.log('FILL filled', await frameVals()), 13500);
     }
     // --do=probe: runs --js in the first page after --at ms (default 6000) and prints what it gives back
+    // --do=gsi --open=<sign-in page>: presses the page's "Continue with Google" (Google's own button frame, or a button
+    // by its words) with real input, then prints every page and window that exists, to see whether the sign-in opened
+    else if (act === 'gsi') {
+      const wc = () => tabs.get(order[0]).view.webContents;
+      setTimeout(() => wc().on('console-message', (e) => console.log('GSI console:', String(e.message || '').slice(0, 200))), 3000);
+      setTimeout(async () => {
+        const at = await wc().executeJavaScript(`(() => {
+          const f = [...document.querySelectorAll('iframe')].find((x) => /accounts\\.google\\.com\\/gsi\\/button/.test(x.src));
+          const b = f || [...document.querySelectorAll('button, [role=button], div')].find((x) => /continue with google/i.test(x.textContent || '') && x.children.length < 6);
+          const r = b && b.getBoundingClientRect();
+          return { fedcm: typeof IdentityCredential, frame: !!f, x: r ? r.x + r.width / 2 : -1, y: r ? r.y + r.height / 2 : -1 };
+        })()`).catch((e) => ({ error: String(e) }));
+        console.log('GSI button', JSON.stringify(at));
+        if (at.x >= 0) for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc().sendInputEvent({ type, x: Math.round(at.x), y: Math.round(at.y), button: 'left', clickCount: 1 });
+        const gf = wc().mainFrame.framesInSubtree.find((f) => /gsi\/button/.test(f.url));
+        console.log('GSI frame', gf && gf.url.slice(0, 80));
+        if (arg('jsclick') && gf) console.log('GSI jsclick', await gf.executeJavaScript("(() => { const b = document.querySelector('[role=button]'); b && b.click(); return !!b })()").catch((e) => String(e)));
+        setTimeout(() => console.log('GSI after', JSON.stringify({ windows: BrowserWindow.getAllWindows().map((w) => w.webContents.getURL().slice(0, 90)), pages: require('electron').webContents.getAllWebContents().map((w) => w.getURL().slice(0, 90)) })), 5000);
+      }, +arg('at') || 9000);
+    }
     else if (act === 'probe') {
       // --look=tint|reader: that look on the first page's site, to measure what it does
       if (arg('look')) settings.looks = { [hostOf(arg('open') || '')]: arg('look') };
