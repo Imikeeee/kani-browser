@@ -311,14 +311,17 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 .pair u + u { width: 12px; }
 .look h3.mine { display: flex; align-items: center; gap: 12px; min-height: 32px; }
 .pair span { font-size: 12px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
-.line { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
-.line label { color: var(--b2); width: 76px; flex: none; }
-input[type=range] { flex: 1; appearance: none; height: 12px; margin: 10px 0; border-radius: 99px; background: var(--a3); outline: none; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 12%, transparent); cursor: pointer; }
-/* The knob is filled with the colour you are on, ringed in ink, so it reads as a swatch you drag. */
-input[type=range]::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; border-radius: 50%; background: var(--a); border: 3px solid var(--b); box-shadow: 0 0 0 2px var(--a), 0 2px 6px rgb(0 0 0 / .35); cursor: grab; transition: transform .18s cubic-bezier(.3, 1.6, .5, 1); }
-input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.08); }
+.line { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.line label { color: var(--b2); width: 68px; font-size: 12.5px; flex: none; }
+input[type=range] { flex: 1; appearance: none; height: 7px; margin: 8px 0; border-radius: 99px; background: var(--a3); outline: none; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 12%, transparent); cursor: pointer; }
+/* Crisp 16px swatch thumb */
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--a); border: 2px solid var(--b); box-shadow: 0 0 0 1.5px var(--a), 0 2px 5px rgb(0 0 0 / .35); cursor: grab; transition: transform .15s cubic-bezier(.3, 1.6, .5, 1); }
+input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.1); }
 input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); cursor: grabbing; }
-.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 9px; background: color-mix(in oklch, var(--b) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 10%, transparent); }
+.seg .opt { height: 26px; padding: 0 10px; font-size: 12.5px; border-radius: 6px; background: transparent; color: var(--b2); }
+.seg .opt:hover { background: color-mix(in oklch, var(--b) 8%, transparent); color: var(--b); }
+.seg .opt.sel { background: var(--c); color: var(--a); font-weight: 600; }
 /* What Kani does: find field and group names, then the groups in as many columns as fit */
 .hbar { flex: none; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 0 28px 14px; }
 .hbar .filter { flex: 1 1 260px; height: 38px; padding: 0 14px; border-radius: 8px; background: var(--a2); user-select: text; }

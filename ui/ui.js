@@ -4629,8 +4629,11 @@ function buildLook() {
     btn.addEventListener('click', () => {
       presets.querySelectorAll('.pair').forEach((b) => b.classList.toggle('sel', b === btn));
       hue.value = 0;
+      const rt = p.d ? 4 : p.c ? 3 : 2;
+      S.settings.rollTones = rt;
+      document.querySelectorAll('[data-rt]').forEach((b) => b.classList.toggle('sel', +b.dataset.rt === rt));
       Sound.play('look', i);
-      set({ pair: i, custom: null, hue: 0, swap: false });
+      set({ pair: i, custom: null, hue: 0, swap: false, rollTones: rt });
     });
     box.append(btn);
   }
@@ -4810,7 +4813,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
         h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 adds a surface' }, h('label', null, 'Roll'), (() => {
           const box = h('div', { class: 'seg' });
-          for (const [v, label] of [[0, 'Any'], [2, '2 tones'], [3, '3'], [4, '4']]) box.append(h('button', { class: 'opt' + ((S.settings.rollTones || 0) === v ? ' sel' : ''), onclick: (e) => {
+          for (const [v, label] of [[0, 'Any'], [2, '2 tones'], [3, '3'], [4, '4']]) box.append(h('button', { class: 'opt' + ((S.settings.rollTones || 0) === v ? ' sel' : ''), 'data-rt': String(v), onclick: (e) => {
             [...box.children].forEach((b) => b.classList.toggle('sel', b === e.currentTarget));
             S.settings.rollTones = v;
             set({ rollTones: v });
