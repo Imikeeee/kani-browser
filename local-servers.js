@@ -84,10 +84,15 @@ function probe(port) {
   });
 }
 
-async function list() {
+let listCache = null;
+let listCacheAt = 0;
+
+async function list(force) {
+  if (!force && listCache && Date.now() - listCacheAt < 10000) return listCache;
   const all = discover();
-  const states = await Promise.all(all.map((s) => probe(s.port)));
-  return all.map((s, i) => ({
+  // Only TCP-probe the 6 pinned servers + any server we started (avoids hammering Windows TCP with 34 closed-port SYN retries on Ctrl+N / Ctrl+T).
+  const states = await Promise.all(all.map((s) => (s.pinned || procs.has(s.id) ? probe(s.port) : Promise.resolve(false))));
+  listCache = all.map((s, i) => ({
     id: s.id,
     name: s.name,
     port: s.port,
@@ -96,6 +101,8 @@ async function list() {
     pinned: s.pinned,
     owned: procs.has(s.id),
   }));
+  listCacheAt = Date.now();
+  return listCache;
 }
 
 function start(id) {
@@ -131,7 +138,8 @@ function start(id) {
       stdio: 'ignore',
     });
     procs.set(id, child);
-    child.on('exit', () => procs.delete(id));
+    listCache = null;
+    child.on('exit', () => { procs.delete(id); listCache = null; });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
@@ -139,6 +147,7 @@ function start(id) {
 }
 
 function stop(id) {
+  listCache = null;
   const child = procs.get(id);
   if (child && child.pid) {
     execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {});
