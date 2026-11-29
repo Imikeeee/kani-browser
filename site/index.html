@@ -3,374 +3,319 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kani Browser. Clear glass, live previews, native AI.</title>
-<meta name="description" content="A translucent Windows desktop browser built for speed, live link previews, and multi-model AI agents via MCP.">
+<title>KANI</title>
 <link rel="icon" type="image/png" href="icon.png">
 <style>
-  :root {
-    --bg: #08090a;
-    --surface: #111315;
-    --surface-2: #171a1d;
-    --border: rgba(255, 255, 255, 0.085);
-    --border-hi: rgba(255, 255, 255, 0.16);
-    --fg: #f3f5f4;
-    --muted: #8b9390;
-    --accent: #b8ff2c;
-    --mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
-    --sans: 'Segoe UI Variable Text', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html { scroll-behavior: smooth; background: var(--bg); color: var(--fg); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
-  body { min-height: 100vh; overflow-x: hidden; background: radial-gradient(900px 420px at 50% -80px, rgba(184, 255, 44, 0.055), transparent 70%), var(--bg); }
-  a { color: inherit; text-decoration: none; }
-
-  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 24px; }
-
-  /* Nav */
-  nav {
-    position: sticky; top: 0; z-index: 40;
-    background: rgba(8, 9, 10, 0.78); backdrop-filter: blur(18px);
-    border-bottom: 1px solid var(--border);
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #040507; color: #f4f7f5;
+    font-family: 'Segoe UI Variable Display', 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
   }
-  .nav-in {
-    height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  canvas#gl {
+    position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; z-index: 0;
   }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
-  .brand img { width: 26px; height: 26px; border-radius: 7px; }
-  .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13.5px; color: var(--muted); }
-  .nav-links a:hover { color: var(--fg); }
-  .nav-cta {
-    display: flex; align-items: center; gap: 8px;
-  }
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-    padding: 8px 14px; border-radius: 9px; font-size: 13px; font-weight: 500;
-    border: 1px solid var(--border); background: var(--surface); color: var(--fg);
-    cursor: pointer; transition: border-color .15s, background .15s, transform .15s;
-  }
-  .btn:hover { border-color: var(--border-hi); background: var(--surface-2); }
-  .btn.primary {
-    background: var(--fg); color: #08090a; border-color: var(--fg); font-weight: 600;
-  }
-  .btn.primary:hover { background: #ffffff; transform: translateY(-1px); }
-  .btn.kofi {
-    border-color: rgba(184, 255, 44, 0.28); background: rgba(184, 255, 44, 0.08); color: var(--accent);
-  }
-  .btn.kofi:hover { border-color: rgba(184, 255, 44, 0.55); background: rgba(184, 255, 44, 0.14); }
-
-  /* Hero */
-  .hero { padding: 84px 0 48px; text-align: center; }
-  .kicker {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 5px 12px; border-radius: 99px; font-size: 12px; color: var(--muted);
-    background: var(--surface); border: 1px solid var(--border); margin-bottom: 24px;
-    font-family: var(--mono);
-  }
-  .kicker i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; }
-  h1 {
-    font-size: clamp(40px, 6.2vw, 68px); line-height: 1.04; letter-spacing: -0.04em; font-weight: 650;
-    max-width: 780px; margin: 0 auto 20px;
-  }
-  .lead {
-    font-size: clamp(16px, 2vw, 19px); line-height: 1.55; color: var(--muted);
-    max-width: 580px; margin: 0 auto 34px;
-  }
-  .hero-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; }
-  .hero-acts .btn { padding: 11px 18px; font-size: 14px; border-radius: 10px; }
-  .meta-note { margin-top: 14px; font-size: 12px; color: var(--muted); font-family: var(--mono); }
-
-  /* Interactive Browser Stage */
-  .stage-wrap { margin: 52px auto 0; max-width: 960px; }
-  .mat-switch {
-    display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px;
-    background: var(--surface); border: 1px solid var(--border); margin-bottom: 16px;
-  }
-  .mat-switch button {
-    font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 7px; border: 0;
-    background: transparent; color: var(--muted); cursor: pointer;
-  }
-  .mat-switch button.on { background: var(--surface-2); color: var(--fg); border: 1px solid var(--border-hi); }
-
-  .win {
-    position: relative; border-radius: 14px; overflow: hidden; text-align: left;
-    border: 1px solid var(--border-hi);
-    box-shadow: 0 36px 90px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    background: #101214; transition: background .25s;
-  }
-  .win.clear {
-    background: linear-gradient(135deg, rgba(22, 42, 38, 0.72), rgba(14, 18, 22, 0.82) 55%, rgba(28, 36, 22, 0.75));
-  }
-  .win.tint {
-    background: #101712;
-  }
-  .strip {
-    height: 42px; padding: 0 12px; display: flex; align-items: center; gap: 6px;
-    border-bottom: 1px solid var(--border); background: rgba(0, 0, 0, 0.25);
-  }
-  .tab {
-    height: 28px; padding: 0 10px; border-radius: 7px; display: flex; align-items: center; gap: 7px;
-    font-size: 12px; color: var(--muted); background: rgba(255,255,255,0.03);
-  }
-  .tab.on {
-    color: var(--fg); background: rgba(184, 255, 44, 0.12);
-    box-shadow: inset 0 -2px 0 var(--accent), inset 0 0 0 1px rgba(184, 255, 44, 0.25);
-  }
-  .tab.ai {
-    box-shadow: inset 0 2px 0 #38f9d7, inset 0 0 0 1px rgba(56, 249, 215, 0.22);
-    color: #d6fff7;
-  }
-  .strip-r { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
-  .win-body { display: grid; grid-template-columns: 1.55fr 1fr; min-height: 360px; }
-  @media (max-width: 760px) { .win-body { grid-template-columns: 1fr; } }
-  .page-pane {
-    padding: 24px; border-right: 1px solid var(--border); position: relative;
-    display: flex; flex-direction: column; gap: 14px;
-  }
-  .post {
-    padding: 14px 16px; border-radius: 10px; background: rgba(255,255,255,0.035);
-    border: 1px solid var(--border); font-size: 13.5px; line-height: 1.55;
-  }
-  .post-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12.5px; }
-  .post-head b { color: var(--fg); }
-  .post-head span { color: var(--muted); }
-  .hover-link {
-    color: var(--accent); border-bottom: 1px dashed rgba(184, 255, 44, 0.45);
-    cursor: pointer; position: relative; display: inline-block;
-  }
-  .peek-card {
-    margin-top: 8px; border-radius: 10px; overflow: hidden;
-    background: #141719; border: 1px solid var(--border-hi);
-    box-shadow: 0 20px 50px -12px rgba(0,0,0,0.75);
-  }
-  .peek-top {
-    height: 26px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between;
-    font-size: 11px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.03);
-  }
-  .peek-top b { color: var(--fg); display: flex; align-items: center; gap: 6px; }
-  .peek-top b i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; }
-  .peek-top span { color: var(--muted); }
-  .peek-body { padding: 14px; font-size: 12.5px; color: #cfd6d2; line-height: 1.5; }
-  .peek-body h4 { font-size: 15px; color: var(--fg); margin-bottom: 4px; }
-
-  .ai-pane { padding: 18px; display: flex; flex-direction: column; gap: 12px; background: rgba(0,0,0,0.22); }
-  .ai-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 600; }
-  .ai-tabs { display: flex; gap: 4px; font-size: 11px; font-weight: 500; }
-  .ai-tabs span { padding: 3px 8px; border-radius: 6px; color: var(--muted); }
-  .ai-tabs span.on { background: rgba(255,255,255,0.08); color: var(--fg); }
-  .ai-card {
-    padding: 12px; border-radius: 10px; background: rgba(255,255,255,0.035);
-    border: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px;
-  }
-  .ai-row { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; }
-  .ai-row .live { color: var(--accent); font-family: var(--mono); font-size: 11px; }
-  .ai-screen {
-    height: 108px; border-radius: 8px; background: #0c0e10; border: 1px solid rgba(184,255,44,0.3);
-    display: flex; flex-direction: column; justify-content: space-between; padding: 9px 10px;
-    font-family: var(--mono); font-size: 10.5px; color: var(--muted);
-  }
-  .cursor-pill {
-    align-self: center; padding: 4px 9px; border-radius: 99px; background: #171a1d;
-    border: 1px solid var(--border-hi); color: var(--fg); font-family: var(--sans); font-size: 11px;
-  }
-  .ai-steps { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; color: var(--muted); }
-  .ai-steps li b { color: var(--fg); font-weight: 500; margin-right: 6px; }
-
-  /* Features */
-  .section { padding: 88px 0 0; }
-  .sec-head { margin-bottom: 32px; }
-  .sec-head h2 { font-size: clamp(26px, 3.6vw, 36px); letter-spacing: -0.03em; font-weight: 600; margin-bottom: 8px; }
-  .sec-head p { color: var(--muted); font-size: 15.5px; max-width: 540px; }
-
-  .bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 720px) { .bento { grid-template-columns: 1fr; } }
-  .fcard {
-    padding: 24px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
-    display: flex; flex-direction: column; gap: 10px;
-  }
-  .fcard .num { font-family: var(--mono); font-size: 11px; color: var(--accent); }
-  .fcard h3 { font-size: 18px; letter-spacing: -0.02em; font-weight: 600; }
-  .fcard p { font-size: 14px; line-height: 1.6; color: var(--muted); }
-  .fcard .keys { margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
-  .kbd {
-    font-family: var(--mono); font-size: 11px; color: #c7cfcb;
-    padding: 3px 7px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border);
+  /* Grain overlay */
+  .grain {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0.045;
+    background-image: radial-gradient(rgba(255,255,255,0.6) 1px, transparent 0);
+    background-size: 3px 3px;
   }
 
-  /* MCP Strip */
-  .code-box {
-    margin-top: 14px; padding: 20px 22px; border-radius: 14px;
-    background: var(--surface); border: 1px solid var(--border);
-    display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: center;
+  /* Minimal corner HUD (Active Theory / Basement Studio restraint) */
+  .hud {
+    position: fixed; inset: 0; z-index: 10; pointer-events: none;
+    padding: 28px 34px; display: flex; flex-direction: column; justify-content: space-between;
   }
-  @media (max-width: 760px) { .code-box { grid-template-columns: 1fr; } }
-  pre {
-    padding: 14px 16px; border-radius: 10px; background: #0a0b0d; border: 1px solid var(--border);
-    font-family: var(--mono); font-size: 12px; line-height: 1.6; color: #d6deda; overflow-x: auto;
+  .hud-top, .hud-bot {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .hud a, .hud button { pointer-events: auto; }
+  .mark {
+    display: flex; align-items: center; gap: 11px; text-decoration: none; color: #fff;
+    font-size: 13px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase;
+  }
+  .mark img { width: 28px; height: 28px; border-radius: 8px; box-shadow: 0 0 24px rgba(130, 255, 220, 0.35); }
+  .links { display: flex; align-items: center; gap: 22px; }
+  .links a {
+    text-decoration: none; color: rgba(255,255,255,0.62); font-size: 12px;
+    letter-spacing: 0.14em; text-transform: uppercase; transition: color .2s;
+  }
+  .links a:hover { color: #fff; }
+  .links a.dl {
+    color: #050708; background: #fff; padding: 9px 16px; border-radius: 99px; font-weight: 600;
+    letter-spacing: 0.08em; transition: transform .2s, box-shadow .2s;
+  }
+  .links a.dl:hover { transform: translateY(-1px); box-shadow: 0 0 30px rgba(184, 255, 44, 0.45); }
+
+  /* Center interactive stage */
+  .stage {
+    position: fixed; inset: 0; z-index: 5;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    perspective: 1200px; padding: 24px;
+  }
+  .mega {
+    position: absolute; font-size: clamp(110px, 24vw, 340px); font-weight: 800;
+    letter-spacing: -0.06em; line-height: 0.85; color: transparent;
+    -webkit-text-stroke: 1px rgba(255,255,255,0.12);
+    pointer-events: none; transition: transform 0.25s cubic-bezier(.16,1,.3,1);
+    white-space: nowrap;
+  }
+  .lens {
+    position: relative; width: min(680px, 90vw); min-height: 360px;
+    border-radius: 28px; padding: 36px 38px;
+    background: linear-gradient(135deg, rgba(255,255,255,0.09), rgba(255,255,255,0.02));
+    backdrop-filter: blur(28px) saturate(1.4);
+    border: 1px solid rgba(255,255,255,0.18);
+    box-shadow:
+      0 40px 100px -20px rgba(0,0,0,0.85),
+      inset 0 1px 0 rgba(255,255,255,0.35),
+      inset 0 -1px 0 rgba(184,255,44,0.15);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 28px;
+    transform-style: preserve-3d; transition: transform 0.14s ease-out;
+  }
+  .lens-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 11px;
+    letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255,255,255,0.55);
+  }
+  .lens-head .live { color: #b8ff2c; display: flex; align-items: center; gap: 7px; }
+  .lens-head .live i { width: 6px; height: 6px; border-radius: 50%; background: #b8ff2c; box-shadow: 0 0 10px #b8ff2c; }
+
+  .chapter { display: flex; flex-direction: column; gap: 14px; transform: translateZ(24px); }
+  .chapter h1 {
+    font-size: clamp(30px, 4.6vw, 52px); line-height: 1.03; letter-spacing: -0.04em; font-weight: 650;
+    background: linear-gradient(180deg, #ffffff 30%, rgba(255,255,255,0.62));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .chapter p {
+    font-size: 15.5px; line-height: 1.55; color: rgba(240,245,242,0.72); max-width: 500px;
+  }
+  .chapter .code {
+    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 12px;
+    padding: 10px 14px; border-radius: 12px; width: fit-content;
+    background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.12); color: #b8ff2c;
   }
 
-  /* Footer */
-  footer {
-    margin-top: 96px; padding: 36px 0 56px; border-top: 1px solid var(--border);
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
-    font-size: 13px; color: var(--muted);
+  .lens-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.1);
   }
-  .foot-links { display: flex; gap: 18px; }
-  .foot-links a:hover { color: var(--fg); }
+  .acts { display: flex; gap: 10px; flex-wrap: wrap; }
+  .acts a {
+    text-decoration: none; font-size: 13px; font-weight: 600; padding: 10px 18px; border-radius: 99px;
+    transition: transform .15s, background .15s, border-color .15s;
+  }
+  .acts a.pri { background: #b8ff2c; color: #050708; }
+  .acts a.pri:hover { transform: translateY(-1px); box-shadow: 0 0 28px rgba(184,255,44,0.5); }
+  .acts a.sec { background: rgba(255,255,255,0.06); color: #fff; border: 1px solid rgba(255,255,255,0.16); }
+  .acts a.sec:hover { background: rgba(255,255,255,0.12); }
+
+  /* Chapter Rail */
+  .rail { display: flex; align-items: center; gap: 8px; }
+  .rail button {
+    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 11px; letter-spacing: 0.1em;
+    padding: 6px 11px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.14);
+    background: rgba(255,255,255,0.04); color: rgba(255,255,255,0.55); cursor: pointer;
+    transition: all .2s;
+  }
+  .rail button.on { background: rgba(255,255,255,0.16); color: #fff; border-color: rgba(255,255,255,0.45); }
+  .rail button:hover { color: #fff; }
+
+  .hint {
+    font-family: 'Cascadia Code', ui-monospace, monospace; font-size: 11px;
+    letter-spacing: 0.12em; color: rgba(255,255,255,0.4); text-transform: uppercase;
+  }
 </style>
 </head>
 <body>
-<nav>
-  <div class="wrap nav-in">
-    <a class="brand" href="#"><img src="icon.png" alt="Kani"><span>Kani</span></a>
-    <div class="nav-links">
-      <a href="#features">Features</a>
-      <a href="#mcp">MCP</a>
-      <a href="https://github.com/prettierweb/kani" target="_blank" rel="noopener">GitHub</a>
-    </div>
-    <div class="nav-cta">
-      <a class="btn kofi" href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Fuel the builds</a>
-      <a class="btn primary" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download</a>
-    </div>
-  </div>
-</nav>
+<canvas id="gl"></canvas>
+<div class="grain"></div>
 
-<main class="wrap">
-  <section class="hero">
-    <div class="kicker"><i></i> Windows Desktop · Open Source · Chromium + MCP</div>
-    <h1>The frosted-glass browser built for humans and live AI agents.</h1>
-    <p class="lead">
-      True translucent Clear glass over your desktop, instant hover link previews, and a native multi-model AI workspace wired directly into your tabs via MCP.
-    </p>
-    <div class="hero-acts">
-      <a class="btn primary" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download for Windows</a>
-      <a class="btn" href="https://github.com/prettierweb/kani" target="_blank" rel="noopener">View on GitHub</a>
-      <a class="btn kofi" href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Support on Ko-fi</a>
-    </div>
-    <div class="meta-note">Zero telemetry · Local DPAPI encryption · Built by @prettierweb</div>
-
-    <div class="stage-wrap">
-      <div class="mat-switch" id="matSwitch">
-        <button class="on" data-m="clear">Clear Glass</button>
-        <button data-m="tint">Tinted</button>
-        <button data-m="matte">Matte</button>
-      </div>
-      <div class="win clear" id="winDemo">
-        <div class="strip">
-          <div class="tab on">x.com/home</div>
-          <div class="tab">github.com</div>
-          <div class="tab ai">✦ Agent · Research</div>
-          <div class="strip-r"><span>Ctrl+E AI</span><span>·</span><span>Ctrl+Shift+E Task</span></div>
-        </div>
-        <div class="win-body">
-          <div class="page-pane">
-            <div class="post">
-              <div class="post-head"><b>@prettierweb</b> <span>· 2m</span></div>
-              <div>Rest on any external link for half a second to preview the live page right over your feed. Try hovering <span class="hover-link">kani.prettierweb.com</span>.</div>
-              <div class="peek-card">
-                <div class="peek-top"><b><i></i> kani.prettierweb.com</b><span>Preview · click link to open</span></div>
-                <div class="peek-body">
-                  <h4>Live, scrollable, muted link preview.</h4>
-                  Loads the real page in a framed card beside the link. Moves out of the way the moment your pointer leaves. Never runs on banking or password sites.
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="ai-pane">
-            <div class="ai-head">
-              <span>AI Dashboard</span>
-              <div class="ai-tabs"><span>This page</span><span class="on">Tasks</span><span>Hub</span></div>
-            </div>
-            <div class="ai-card">
-              <div class="ai-row"><b>Claude + Gemini</b><span class="live">● LIVE · 7 FPS</span></div>
-              <div class="ai-screen">
-                <span>Own window · 2 tabs</span>
-                <div class="cursor-pill">➤ Agent · reading page</div>
-                <span>Pause key stops every model</span>
-              </div>
-              <ul class="ai-steps">
-                <li><b>Opened</b> docs.example.com</li>
-                <li><b>Read</b> pricing &amp; API limits</li>
-                <li><b>Saved</b> summary.md to Hub</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="features">
-    <div class="sec-head">
-      <h2>Built for how you actually work.</h2>
-      <p>No bloated sidebars, no cloud account walls, no telemetry. Just fast Chromium with native Windows craft.</p>
-    </div>
-    <div class="bento">
-      <div class="fcard">
-        <span class="num">01 / MATERIALS</span>
-        <h3>True Clear Glass &amp; OKLCH Themes</h3>
-        <p>Turn the entire window, websites included, into translucent acrylic glass over your desktop. Roll custom 2 to 5 tone palettes in OKLCH with automatic contrast checks.</p>
-        <div class="keys"><span class="kbd">Ctrl+,</span><span class="kbd">Clear</span><span class="kbd">Matte</span><span class="kbd">Roll</span></div>
-      </div>
-      <div class="fcard">
-        <span class="num">02 / PREVIEWS &amp; TILING</span>
-        <h3>Hover Link Previews &amp; Tab Tiling</h3>
-        <p>Rest on external links for a live scrollable preview card. Hover tabs for thumbnails, or Shift+Click up to four tabs to tile them side by side with a 1-click Untile button.</p>
-        <div class="keys"><span class="kbd">Hover 0.5s</span><span class="kbd">Shift+Click</span><span class="kbd">Ctrl+Space</span></div>
-      </div>
-      <div class="fcard">
-        <span class="num">03 / MULTI-MODEL AI</span>
-        <h3>Native AI Dashboard &amp; Live Cursors</h3>
-        <p>Chat with the current page or launch autonomous tasks on Claude or Gemini in isolated tab groups or dedicated AI windows. Watch at 7 FPS and hit Pause anytime to stop every model.</p>
-        <div class="keys"><span class="kbd">Ctrl+E</span><span class="kbd">Ctrl+Shift+E</span><span class="kbd">Pause</span></div>
-      </div>
-      <div class="fcard">
-        <span class="num">04 / WORKSPACE</span>
-        <h3>Bento Homebase, Localhost &amp; Markdown</h3>
-        <p>New Tab brings your pinned dock, Mail inbox, AI playbooks, and a 1-click Localhost dev-server manager together. Drop any .md file onto Kani for live checkboxes, tables, and inline editing.</p>
-        <div class="keys"><span class="kbd">Ctrl+T</span><span class="kbd">Ctrl+M</span><span class="kbd">Ctrl+F</span></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="mcp">
-    <div class="code-box">
-      <div>
-        <span class="num" style="font-family:var(--mono);font-size:11px;color:var(--accent)">LOCAL MCP SERVER</span>
-        <h3 style="font-size:22px;letter-spacing:-0.02em;margin:8px 0 10px">Wire any AI agent into your browser in 60 seconds.</h3>
-        <p style="font-size:14px;line-height:1.6;color:var(--muted)">
-          Kani ships with a local Model Context Protocol server (<code>kani-mcp.js</code>). Connect Claude Code, Antigravity, or any MCP client so agents can read, click, type, and save images with built-in off-limits site locks.
-        </p>
-      </div>
-      <pre>{
-  "mcpServers": {
-    "kani": {
-      "command": "node",
-      "args": ["/path/to/kani-browser/kani-mcp.js"]
-    }
-  }
-}</pre>
-    </div>
-  </section>
-
-  <footer>
-    <div class="brand"><img src="icon.png" alt="Kani"><span>Kani Browser</span></div>
-    <div class="foot-links">
+<div class="hud">
+  <div class="hud-top">
+    <a class="mark" href="#"><img src="icon.png" alt="Kani"><span>Kani Browser</span></a>
+    <div class="links">
       <a href="https://github.com/prettierweb/kani" target="_blank" rel="noopener">GitHub</a>
       <a href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Ko-fi</a>
-      <a href="https://x.com/prettierweb" target="_blank" rel="noopener">@prettierweb</a>
+      <a class="dl" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download</a>
     </div>
-  </footer>
-</main>
+  </div>
+  <div class="hud-bot">
+    <div class="rail" id="rail">
+      <button class="on" data-i="0">01 CLEAR</button>
+      <button data-i="1">02 PEEK</button>
+      <button data-i="2">03 AGENTS</button>
+      <button data-i="3">04 MCP</button>
+    </div>
+    <div class="hint">Scroll or click chapters · Windows Chromium</div>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="mega" id="mega">KANI</div>
+  <div class="lens" id="lens">
+    <div class="lens-head">
+      <span id="chNum">01 / 04 · CLEAR GLASS</span>
+      <span class="live"><i></i> LIVE CHROMIUM</span>
+    </div>
+    <div class="chapter" id="chapter">
+      <h1>A living pane of glass over your desktop.</h1>
+      <p>True translucent Windows acrylic through every webpage, custom OKLCH themes, and zero-bloat speed. Built for people who live in their browser.</p>
+      <div class="code">Ctrl+, · Clear / Matte / Roll</div>
+    </div>
+    <div class="lens-foot">
+      <div class="acts">
+        <a class="pri" href="https://github.com/prettierweb/kani/releases" target="_blank" rel="noopener">Download for Windows</a>
+        <a class="sec" href="https://ko-fi.com/prettierweb" target="_blank" rel="noopener">Fuel the builds</a>
+      </div>
+      <span style="font-size:11.5px;color:rgba(255,255,255,0.45)">Open Source · Zero Telemetry</span>
+    </div>
+  </div>
+</div>
 
 <script>
-  const win = document.getElementById('winDemo');
-  document.getElementById('matSwitch').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-m]');
-    if (!btn) return;
-    document.querySelectorAll('#matSwitch button').forEach((b) => b.classList.remove('on'));
-    btn.classList.add('on');
-    win.className = 'win ' + btn.dataset.m;
+  const CHAPTERS = [
+    {
+      num: '01 / 04 · CLEAR GLASS',
+      mega: 'KANI',
+      title: 'A living pane of glass over your desktop.',
+      body: 'True translucent Windows acrylic through every webpage, custom OKLCH themes, and zero-bloat speed. Built for people who live in their browser.',
+      code: 'Ctrl+, · Clear / Matte / OKLCH Roll',
+      hue: [0.46, 0.78, 0.58]
+    },
+    {
+      num: '02 / 04 · HOVER PEEK',
+      mega: 'PEEK',
+      title: 'Hover any link. See the live page instantly.',
+      body: 'Rest your cursor for half a second to pop a live, scrollable, muted preview card right over X or any feed. Hover tabs for instant thumbnails.',
+      code: 'Hover 0.5s · Shift+Click to Tile 4x',
+      hue: [0.72, 0.96, 0.25]
+    },
+    {
+      num: '03 / 04 · LIVE AGENTS',
+      mega: 'AGENTS',
+      title: 'Claude and Gemini browsing beside you.',
+      body: 'Launch autonomous tasks in color-coded tab groups or dedicated AI windows. Watch live 7 FPS agent cursors and hit Pause from any app to stop.',
+      code: 'Ctrl+E Dashboard · Ctrl+Shift+E Task',
+      hue: [0.58, 0.42, 0.96]
+    },
+    {
+      num: '04 / 04 · LOCAL MCP',
+      mega: 'MCP',
+      title: 'One local MCP server. Full browser control.',
+      body: 'Wire Claude Code, Antigravity, or any MCP client straight into Kani with off-limits banking locks, interactive .md playbooks, and a Localhost manager.',
+      code: 'node kani-mcp.js · Local DPAPI Vault',
+      hue: [0.22, 0.92, 0.78]
+    }
+  ];
+
+  let idx = 0;
+  let targetHue = CHAPTERS[0].hue.slice();
+  let curHue = CHAPTERS[0].hue.slice();
+
+  const chNum = document.getElementById('chNum');
+  const mega = document.getElementById('mega');
+  const chapter = document.getElementById('chapter');
+  const railBtns = [...document.querySelectorAll('#rail button')];
+
+  function setChapter(n) {
+    idx = (n + CHAPTERS.length) % CHAPTERS.length;
+    const c = CHAPTERS[idx];
+    chNum.textContent = c.num;
+    mega.textContent = c.mega;
+    chapter.innerHTML = `<h1>${c.title}</h1><p>${c.body}</p><div class="code">${c.code}</div>`;
+    railBtns.forEach((b, i) => b.classList.toggle('on', i === idx));
+    targetHue = c.hue.slice();
+  }
+
+  railBtns.forEach((b) => b.addEventListener('click', () => setChapter(+b.dataset.i)));
+  let wheelLock = 0;
+  window.addEventListener('wheel', (e) => {
+    const now = Date.now();
+    if (now - wheelLock < 420 || Math.abs(e.deltaY) < 20) return;
+    wheelLock = now;
+    setChapter(idx + (e.deltaY > 0 ? 1 : -1));
+  }, { passive: true });
+
+  // 3D Magnetic Tilt on the Glass Lens
+  const lens = document.getElementById('lens');
+  let mx = 0.5, my = 0.5;
+  window.addEventListener('pointermove', (e) => {
+    mx = e.clientX / innerWidth;
+    my = e.clientY / innerHeight;
+    const rx = (my - 0.5) * -10;
+    const ry = (mx - 0.5) * 12;
+    lens.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+    mega.style.transform = `translate(${(mx - 0.5) * -36}px, ${(my - 0.5) * -22}px)`;
   });
+
+  // Full-bleed WebGL Liquid-Glass Aurora Shader
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl');
+  const resize = () => {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    canvas.width = innerWidth * dpr;
+    canvas.height = innerHeight * dpr;
+    if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
+  };
+  resize();
+  window.addEventListener('resize', resize);
+
+  if (gl) {
+    const vs = `attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
+    const fs = `
+      precision highp float;
+      uniform vec2 r; uniform float t; uniform vec2 m; uniform vec3 c;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float noise(vec2 p){
+        vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y);
+      }
+      void main(){
+        vec2 uv = gl_FragCoord.xy / r;
+        vec2 p = (gl_FragCoord.xy - 0.5*r) / min(r.x, r.y);
+        vec2 mp = (m - 0.5) * 0.6;
+        float n1 = noise(p * 2.2 + vec2(t*0.18, -t*0.12) + mp);
+        float n2 = noise(p * 4.0 - vec2(t*0.14, t*0.2) - mp*0.8);
+        float orb = exp(-length(p - mp*0.7) * 2.1);
+        float ring = exp(-abs(length(p * vec2(1.0, 1.8) - mp*0.5) - 0.52) * 14.0);
+        vec3 col = vec3(0.016, 0.02, 0.028);
+        col += c * (n1 * 0.24 + orb * 0.34);
+        col += vec3(0.45, 0.92, 0.85) * (n2 * 0.14 + ring * 0.35);
+        col += vec3(0.55, 0.35, 0.95) * (orb * n2 * 0.32);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `;
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const uR = gl.getUniformLocation(prog, 'r');
+    const uT = gl.getUniformLocation(prog, 't');
+    const uM = gl.getUniformLocation(prog, 'm');
+    const uC = gl.getUniformLocation(prog, 'c');
+    const loop = (now) => {
+      for (let i = 0; i < 3; i++) curHue[i] += (targetHue[i] - curHue[i]) * 0.05;
+      gl.uniform2f(uR, canvas.width, canvas.height);
+      gl.uniform1f(uT, now * 0.001);
+      gl.uniform2f(uM, mx, 1.0 - my);
+      gl.uniform3f(uC, curHue[0], curHue[1], curHue[2]);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
 </script>
 </body>
 </html>
