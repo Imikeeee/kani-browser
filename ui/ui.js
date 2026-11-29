@@ -4422,9 +4422,10 @@ function buildClaude(root) {
                   style: 'padding:2px 8px;font-size:11px',
                   onclick: () => {
                     const keep = (S.settings.claudeTasks || []).filter(working);
+                    for (let i = tasks.length - 1; i >= 0; i--) if (!working(tasks[i])) tasks.splice(i, 1);
                     S.settings.claudeTasks = keep;
                     api.send('settings:set', { claudeTasks: keep });
-                    taskShown = keep[0] || null;
+                    taskShown = tasksAll()[0] || null;
                     tasksDraw();
                   },
                 },

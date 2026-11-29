@@ -1,86 +1,74 @@
-# Kani
+<p align="center">
+  <img src="build/icon.png" width="96" height="96" alt="Kani Browser Icon" />
+</p>
 
-A personal desktop browser for Windows, made for one person. Chromium inside (Electron 45), every part of the
-interface its own. "Kani" is a working name.
+<h1 align="center">Kani Browser</h1>
 
-![GitHub in Kani, tinted Navy and orange, with the Look panel docked on the right](docs/tint-github.webp)
+<p align="center">
+  <strong>A frosted-glass, AI-native Chromium browser built for power users and live multi-model agents.</strong><br/>
+  Clear Windows acrylic glass · Live hover link previews · Multi-model AI Dashboard &amp; MCP · Bento Homebase · Interactive Markdown Reader
+</p>
 
-## Looks
+---
 
-- A look is two to five colours: ten pairs to start from, Roll for new ones (pick 2 to 5 tones), or change any
-  colour yourself by light, colour, hue or hex. Hue and strength sliders, Swap, Reset.
-- **Tint** gives websites the look's colours. Each part of a page (ground, cards, bars, lines, menus, words by
-  strength, accents) is sorted once and coloured by one style sheet, so switching looks repaints a page in one frame
-  and a site that resets its own colours can't undo it. A tinted page starts tinted in its first frame, so it shows
-  as fast as an untinted one, with no white flash.
-- Per site: Off, Tint or Reader. Rest on one in the menu to preview it, click to keep it.
-- **Materials** change the whole window:
-  - **Clear** is a pane of Windows' blurred glass, with a Clarity slider. Pages lose their own ground, and bars
-    pinned at the top of a page take the colour of the glass behind them.
-  - **Glass** and **Planet**.
-  - **Wild** puts a moving scene behind home: night garden, deep sea, coral reef, night desert or northern lights,
-    or always changing.
+## Why Kani?
 
-![Hacker News in Butter and wine](docs/tint-hackernews.webp)
+Kani is a custom Electron/Chromium desktop browser built from scratch with zero bloat, native Windows translucent materials, and first-class integration for AI agents (Claude, Gemini, and any MCP client) working alongside you in real time.
 
-## Tabs, tiles and windows
+### Highlights
 
-- One strip at the top. The tab you're on is also the address field, and one bar goes anywhere (Ctrl+L, Ctrl+T).
-- Tiling: drop a tab on a page's edge to split it, or on its middle to replace it. Drag the gap to resize.
-- Step back to see every open page at once (Ctrl+Space). Unused tabs sleep, keep their picture, and wake on click.
-- More than one window (Ctrl+N). A tab dragged out of the window becomes its own window.
-- **Phone view** (Ctrl+Shift+M) opens the page as a phone beside itself. With **Sync** on, a tap or drag on either
-  side plays on the other at the same spot.
-- App windows: any site as its own app, with its own taskbar icon.
+- **Clear & Custom Materials (`Ctrl+,`)** — Turn the entire browser (websites included) into translucent frosted glass over your desktop, or switch between **Matte**, **Glass**, **Clear**, **Planet**, and **Wild**, with a built-in OKLCH **Roll** palette generator across 2–5 tones.
+- **Live Hover Link Previews** — Rest your cursor on any external link for half a second to pop a live, scrollable, muted preview card right over the page (hold `Shift` to preview same-site links too).
+- **Tab Hover Thumbnail Previews & Tiling** — Hover any tab to see its live thumbnail preview; `Shift+Click` any tab to tile up to 4 pages side-by-side, with a 1-click **Untile** button in the top bar.
+- **Multi-Model AI Dashboard (`Ctrl+E` / `Ctrl+Shift+E`)** — Ask about the current page, launch autonomous browser tasks in color-coded **Tab Groups** or a **Dedicated AI Window**, watch live **7 FPS** agent previews with visible cursors, and hit `Pause` / `Scroll Lock` from any app to stop every model instantly.
+- **Built-in MCP Server (`kani-mcp.js`)** — Wire Claude Code, Gemini/Antigravity, or any MCP client directly into Kani (`tabs`, `open`, `read`, `look`, `controls`, `click`, `type`, `scroll`, `save_image`) with built-in off-limits site protection and human-in-the-loop approvals.
+- **Bento Command Center (`Ctrl+T`)** — Frosted glass search bar, customizable Quick-Launch Logo Dock (pin any bookmark with 1 click), live **Mail** pulse, **AI & Playbooks** feed, and an interactive **Localhost** dev-server manager (auto-discovers local web projects with 1-click Start/Stop).
+- **Native Interactive Markdown Reader (`kani-md://`)** — Open any local `.md` file in Kani (or drag-and-drop it onto the window) for full copy/paste, one-click Copy buttons on code/DM blocks, Markdown tables, collapsible sections, live checkboxes that save back to disk, inline **Edit (`Ctrl+S`)**, and live auto-reload.
+- **Built-in Mail (`Ctrl+M`), Find & Replace (`Ctrl+F`), Ad/Tracker Shield & Spellcheck** — Everything you need in one fast, private, local-first browser with zero telemetry.
 
-## Mail, panels and Claude
+---
 
-- **Mail:** accounts side by side, each with a nickname and a colour. Compose with formatting, Cc/Bcc and
-  attachments. Star, unread and snooze. Passwords are encrypted by Windows.
-- Bookmarks, History, Downloads, Mail, Look and Claude are **panels**: dock them left or right, float them, or let
-  them fill the page.
-- **Claude** (Ctrl+E) is a panel beside the page that talks through T3 Code. Claude can see, point at, open and
-  scroll tabs through a door that only this PC can reach.
-- Also: ad and tracker blocking, Proton Pass, autofill for addresses and cards (cards after Windows Hello),
-  Translate, picture in picture, and sounds made in code.
+## Quick Start (Windows)
 
-## Security
+```bash
+git clone https://github.com/prettierweb/kani-browser.git
+cd kani-browser
+npm install
+npm start
+```
 
-- Every page runs sandboxed with context isolation, and no page has Node. Webviews are blocked.
-- Sites get no camera, microphone, location or notifications unless you allow them for that site, and only secure
-  pages may ask.
-- Kani's own interface only takes messages from itself. Web pages reach Kani through a few checked channels, and a
-  box raised by an embedded frame names that frame, so an ad can't ask for a password in the page's name.
-- Claude's door listens on 127.0.0.1 only, needs a random key, and refuses anything sent from a web page.
-- The built app is locked with Electron fuses: no ELECTRON_RUN_AS_NODE, NODE_OPTIONS or --inspect, code only from
-  app.asar, and cookies encrypted with Windows' key store. The package carries only the app.
-- Cookies and passwords are never imported from other browsers, only bookmarks.
-- **Known gaps:** there's no Safe Browsing (Electron has none), and Chromium security fixes arrive only when
-  Electron is updated here.
+### Build the Standalone Windows App (`Kani.exe`)
 
-## Run it
+```bash
+npm run app
+```
 
-    npm install
-    npm start
+This builds `dist/Kani-win32-x64/Kani.exe` and creates a Start Menu shortcut.
 
-## Build the app
+### Connect Claude Code / Antigravity / MCP
 
-    npm run app
+Add Kani's local MCP server to your AI client config:
 
-This makes `dist/Kani-win32-x64/Kani.exe` with its own name, icon and app ID, and adds one Start Menu shortcut.
-`node tools/build-app.js --out=<folder>` builds somewhere else while Kani stays open, and `--unlink` removes the
-shortcut. Nothing else in Windows is touched.
+```json
+{
+  "mcpServers": {
+    "kani": {
+      "command": "node",
+      "args": ["/absolute/path/to/kani-browser/kani-mcp.js"]
+    }
+  }
+}
+```
 
-`tools/default-browser-on.ps1` lets Windows offer Kani as a browser under Default apps, where you pick it yourself.
-`tools/default-browser-off.ps1` undoes it.
+### Optional Environment Variables
 
-## Checking it without a window
+- `KANI_PROJECTS_DIR` — Root folder for the New Tab **Localhost** manager and **AI Hub** `.md` playbooks (defaults to the parent directory of `kani-browser`).
 
-Sean games on this PC, so tests never show a window or make a sound:
+---
 
-- `npx electron . --shot=out.png --hidden=1 [--do=lookpair --tint=1 --open=<url>]` draws Kani and its pages off
-  screen. Then `python tools/split-shot.py out.png` lays the pages over the window.
-- `npx electron tools/tint-shot.js --url=<url>` pictures Tint on a site in several looks.
-- `npx electron tools/tint-time.js` times page loads with Tint against without it.
+## Privacy & Security
 
-More detail in [NOTES.md](NOTES.md). The plan, with what is done and what is next, is in [PLANS.md](PLANS.md).
+- Sandboxed `WebContentsView` tabs with context isolation and strict UI CSP.
+- Deny-by-default site permissions (camera, mic, location, notifications).
+- Off-limits sites (banks, brokerages, payments, password managers) are blocked from AI agents by default.
+- Zero telemetry, zero cloud sync—all bookmarks, mail passwords, and autofill identities stay encrypted locally via Windows DPAPI (`%APPDATA%\Kani`).
