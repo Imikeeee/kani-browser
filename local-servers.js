@@ -2,11 +2,12 @@
 // Auto-discovers web projects in E:\vibecoding, probes ports asynchronously, and starts/stops cleanly.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const net = require('net');
 const { spawn, execFile } = require('child_process');
 
-const ROOT = 'E:\\vibecoding';
+const ROOT = process.env.KANI_PROJECTS_DIR || path.dirname(__dirname);
 const KNOWN = {
   thegrid2: { name: 'The Grid', port: 4200 },
   'isometric-earth': { name: 'Daygo City', port: 5173 },

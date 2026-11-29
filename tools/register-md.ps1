@@ -1,5 +1,6 @@
 # Register Kani.exe as a Windows "Open with" & right-click "Open in Kani" handler for .md / .markdown files (HKCU, no admin required).
-$exe = "E:\vibecoding\kani-browser\dist\Kani-win32-x64\Kani.exe"
+$root = Split-Path $PSScriptRoot -Parent
+$exe = Join-Path $root "dist\Kani-win32-x64\Kani.exe"
 $cmd = "`"$exe`" `"%1`""
 
 # 1. Applications\Kani.exe (shows Kani in Windows "Open with" list)
