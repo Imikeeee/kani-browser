@@ -26,15 +26,15 @@ function make(parent) {
   ready = tw.loadFile(path.join(__dirname, 'ui', 'tip.html'));
 }
 
-// box: the thing being pointed at, in screen points { x, y, w, h }. look: { a, b } colours.
-async function show(parent, text, box, look) {
+// box: the thing being pointed at, in screen points { x, y, w, h }. look: { a, b } colours. img: optional data:image URL.
+async function show(parent, text, box, look, img) {
   if (!parent || parent.isDestroyed() || !text) return;
   const mine = ++turn;
   if (!tw || tw.isDestroyed()) make(parent);
   else if (tw.getParentWindow() !== parent) tw.setParentWindow(parent);
   await ready;
   if (mine !== turn || !tw || tw.isDestroyed()) return;
-  const size = await tw.webContents.executeJavaScript(`set(${JSON.stringify({ text: String(text).slice(0, 400), look })})`).catch(() => null);
+  const size = await tw.webContents.executeJavaScript(`set(${JSON.stringify({ text: String(text).slice(0, 400), look, img: img || null })})`).catch(() => null);
   if (mine !== turn || !size || !tw || tw.isDestroyed()) return;
   const area = screen.getDisplayNearestPoint({ x: Math.round(box.x), y: Math.round(box.y) }).workArea;
   const w = Math.ceil(size.w);

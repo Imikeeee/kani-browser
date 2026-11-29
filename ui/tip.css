@@ -9,3 +9,9 @@ html, body { background: transparent; overflow: hidden; user-select: none; }
   box-shadow: 0 10px 28px -6px rgb(0 0 0 / .45), inset 0 1px 0 color-mix(in oklch, var(--b) 10%, transparent);
   font: 12.5px/1.4 'Segoe UI Variable Text', 'Segoe UI', sans-serif; white-space: pre-line; overflow-wrap: anywhere;
 }
+#img {
+  display: block; width: 260px; height: 162px; object-fit: cover; object-position: top left;
+  margin-top: 7px; border-radius: 6px; border: 1px solid color-mix(in oklch, var(--b) 14%, transparent);
+  background: var(--a);
+}
+#img[hidden] { display: none; }

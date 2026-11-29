@@ -6217,7 +6217,8 @@ document.addEventListener('mouseover', (e) => {
   tipT = setTimeout(() => {
     if (tipFor !== el || !el.isConnected) return;
     const r = el.getBoundingClientRect();
-    api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height });
+    const tabEl = el.closest && el.closest('.tab[data-id]');
+    api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height, tabId: tabEl ? +tabEl.dataset.id : 0 });
   }, 600);
 }, true);
 for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);

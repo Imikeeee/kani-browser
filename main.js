@@ -3452,10 +3452,26 @@ function setupIpc() {
     if (l && l.tones && JSON.stringify(l.tones) !== was) ((glass = glassMap = null), glassGen++, applyLook(), retint());
   });
   // A hover hint for something in the UI: where the thing is comes in window points, the hint goes on the screen.
-  on('tip:show', (o) => {
-    if (!o || typeof o.text !== 'string' || !win.isFocused() && !SHOT) return;
+  on('tip:show', async (o) => {
+    if (!o || typeof o.text !== 'string' || (!win.isFocused() && !SHOT)) return;
     const b = win.getContentBounds();
-    tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook);
+    let img = null;
+    if (o.tabId) {
+      const t = tabs.get(+o.tabId);
+      if (t) {
+        img = t.shot || null;
+        if (!img && t.view && !t.view.webContents.isDestroyed() && t.url && !t.lazy) {
+          try {
+            const pic = await t.view.webContents.capturePage();
+            if (pic && !pic.isEmpty()) {
+              img = 'data:image/jpeg;base64,' + pic.resize({ width: 280 }).toJPEG(78).toString('base64');
+              t.shot = img;
+            }
+          } catch {}
+        }
+      }
+    }
+    tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook, img);
   });
   on('tip:hide', () => tip.hide());
   on('site:lookmenu', (at) => lookMenu(at));
