@@ -4410,9 +4410,31 @@ function buildClaude(root) {
             ? h('p', null, h('b', null, `${running.length} active`), ' · ', run.text)
             : h('p', null, h('b', null, 'Agents idle'))
         ),
-        run
-          ? h('button', { class: 'opt', style: 'padding:2px 8px;font-size:11px', onclick: () => api.send('settings:set', { claudeHands: false }) }, 'Stop all')
-          : null
+        h(
+          'div',
+          { style: 'display:flex;gap:5px;flex:none' },
+          h('button', { class: 'opt', style: 'padding:2px 8px;font-size:11px', onclick: () => openBar('claude') }, '+ New task'),
+          all.some((x) => !working(x))
+            ? h(
+                'button',
+                {
+                  class: 'opt',
+                  style: 'padding:2px 8px;font-size:11px',
+                  onclick: () => {
+                    const keep = (S.settings.claudeTasks || []).filter(working);
+                    S.settings.claudeTasks = keep;
+                    api.send('settings:set', { claudeTasks: keep });
+                    taskShown = keep[0] || null;
+                    tasksDraw();
+                  },
+                },
+                'Clear history'
+              )
+            : null,
+          run
+            ? h('button', { class: 'opt', style: 'padding:2px 8px;font-size:11px', onclick: () => api.send('settings:set', { claudeHands: false }) }, 'Stop all')
+            : null
+        )
       ),
       h(
         'div',
