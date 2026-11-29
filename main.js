@@ -15,6 +15,7 @@ const chat = require('./chat.js');
 const t3 = require('./t3.js');
 const usage = require('./usage.js');
 const md = require('./md.js');
+const localServers = require('./local-servers.js');
 const { pathToFileURL } = require('url');
 
 app.setName('Kani');
@@ -3672,6 +3673,11 @@ function setupIpc() {
     chat.send(text.slice(0, 20000), pics);
   });
   // Files dropped or pasted into the Claude panel: kept in the profile folder, and the message names where they are.
+  handle('local:servers', async (op = {}) => {
+    if (op.do === 'start') return localServers.start(op.id);
+    if (op.do === 'stop') return localServers.stop(op.id);
+    return localServers.list();
+  });
   handle('md:list', () => {
     const roots = [
       path.join(os.homedir(), '.t3', 'projects'),
