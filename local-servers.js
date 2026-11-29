@@ -119,9 +119,12 @@ function start(id) {
       cwd = hit;
       const pkg = JSON.parse(fs.readFileSync(path.join(hit, 'package.json'), 'utf8'));
       const sc = (pkg && pkg.scripts) || {};
-      if (sc.dev) args = ['run', 'dev'];
-      else if (sc.start) args = ['start'];
-      else {
+      const devStr = sc.dev || '';
+      if (devStr) {
+        args = /\bvite\b/i.test(devStr) && !/--port/i.test(devStr) ? ['run', 'dev', '--', '--port', String(s.port), '--strictPort'] : ['run', 'dev'];
+      } else if (sc.start) {
+        args = ['start'];
+      } else {
         cmd = 'python';
         args = ['-m', 'http.server', String(s.port)];
       }
