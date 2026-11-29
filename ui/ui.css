@@ -71,6 +71,11 @@ svg .fill { fill: currentColor; stroke: none; }
   color: var(--b);
   box-shadow: inset 0 -2px 0 var(--c), inset 0 0 0 1px color-mix(in oklch, var(--c) 30%, transparent);
 }
+.tab.msel {
+  background: color-mix(in oklch, var(--c) 14%, var(--a2));
+  color: var(--b);
+  box-shadow: inset 0 0 0 1.5px var(--c);
+}
 .tab .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab .name { white-space: nowrap; }
 .tab .name .rest { opacity: .6; }

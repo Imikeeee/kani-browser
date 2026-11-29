@@ -648,6 +648,14 @@ tabsEl.addEventListener('pointerleave', () => {
   renderTabs();
 });
 
+const selTabs = new Set();
+let selAnchor = null;
+function syncSelTabs() {
+  const live = new Set(S.tabs.map((x) => x.id));
+  for (const id of [...selTabs]) if (!live.has(id)) selTabs.delete(id);
+  for (const [id, el] of tabEls) el.classList.toggle('msel', selTabs.has(id));
+}
+
 function makeTab(t) {
   const el = h(
     'div',
@@ -668,6 +676,26 @@ function makeTab(t) {
     if (e.target.closest('.snd')) return api.send('tab:mute', id);
     if (e.target.closest('.x')) return mouseClose(id);
     const me = S.tabs.find((x) => x.id === id);
+    if (e.ctrlKey && e.shiftKey) {
+      const ids = S.tabs.map((x) => x.id);
+      const from = ids.indexOf(selAnchor && ids.includes(selAnchor) ? selAnchor : S.activeId);
+      const to = ids.indexOf(id);
+      if (from >= 0 && to >= 0) {
+        const [a, b] = from < to ? [from, to] : [to, from];
+        for (let k = a; k <= b; k++) selTabs.add(ids[k]);
+        syncSelTabs();
+      }
+      return;
+    }
+    if (e.ctrlKey) {
+      if (!selTabs.size && S.activeId && S.activeId !== id) selTabs.add(S.activeId);
+      if (selTabs.has(id)) selTabs.delete(id);
+      else selTabs.add(id);
+      selAnchor = id;
+      syncSelTabs();
+      return;
+    }
+    if (selTabs.size) { selTabs.clear(); selAnchor = null; syncSelTabs(); }
     if (e.shiftKey) {
       if (ui) await closeUi();
       return retile(S.shown.includes(id) && me.group ? 'untile' : 'tile', id);
@@ -897,6 +925,19 @@ async function tabDragMove(e) {
     if (set) return;
     if (Date.now() - d.at < 140) return;
     const ids = S.tabs.map((t) => t.id);
+    if (selTabs.size > 1 && selTabs.has(d.id)) {
+      const group = ids.filter((id) => selTabs.has(id));
+      const rest = ids.filter((id) => !selTabs.has(id));
+      const to = rest.filter((id) => {
+        const r = tabEls.get(id).getBoundingClientRect();
+        return r.left + r.width / 2 < e.clientX;
+      }).length;
+      if (to !== ids.indexOf(group[0])) {
+        d.at = Date.now();
+        group.forEach((gid, k) => api.send('tab:move', { id: gid, to: to + k }));
+      }
+      return;
+    }
     const to = ids.filter((id) => {
       if (id === d.id) return false;
       const r = tabEls.get(id).getBoundingClientRect();
