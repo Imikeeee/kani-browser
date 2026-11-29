@@ -4957,7 +4957,7 @@ app.whenReady().then(async () => {
   };
   const ses = session.defaultSession;
   setupSes(ses);
-  await pass.init(ses, {
+  const passReady = pass.init(ses, {
     createTab: (url, active) => {
       const id = createTab(isWeb(url) || /^chrome-extension:/.test(url || '') ? url : '', { activate: active !== false });
       return tabs.get(id).view.webContents;
@@ -4969,7 +4969,7 @@ app.whenReady().then(async () => {
       for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), closeTab(id));
     },
     getWindow: () => win,
-  });
+  }).catch(() => {});
   loadData();
   try {
     ses.setSpellCheckerEnabled(true);

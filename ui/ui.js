@@ -6226,22 +6226,6 @@ document.addEventListener('mouseover', (e) => {
 for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);
 document.documentElement.addEventListener('mouseleave', tipOff);
 
-// 1-second Liquid-Glass startup splash on fresh window launch (skippable on click/key).
-(() => {
-  const sp = $('#splash');
-  if (!sp || sessionStorage.getItem('kani-splashed')) return;
-  sessionStorage.setItem('kani-splashed', '1');
-  sp.hidden = false;
-  const finish = () => {
-    if (sp.classList.contains('out')) return;
-    sp.classList.add('out');
-    setTimeout(() => { sp.hidden = true; }, 360);
-  };
-  sp.addEventListener('mousedown', finish, { once: true });
-  window.addEventListener('keydown', finish, { once: true });
-  setTimeout(finish, 900);
-})();
-
 /* ---------- the Claude panel bigger and smaller: Ctrl + / - / 0 and Ctrl with the wheel ---------- */
 
 // The panel is ours while the keyboard is in it or the pointer is over it; otherwise the keys go to the page.
