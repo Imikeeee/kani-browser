@@ -4957,19 +4957,21 @@ app.whenReady().then(async () => {
   };
   const ses = session.defaultSession;
   setupSes(ses);
-  const passReady = pass.init(ses, {
-    createTab: (url, active) => {
-      const id = createTab(isWeb(url) || /^chrome-extension:/.test(url || '') ? url : '', { activate: active !== false });
-      return tabs.get(id).view.webContents;
-    },
-    selectTab: (wc) => {
-      for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), activate_(id));
-    },
-    removeTab: (wc) => {
-      for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), closeTab(id));
-    },
-    getWindow: () => win,
-  }).catch(() => {});
+  setTimeout(() => {
+    pass.init(ses, {
+      createTab: (url, active) => {
+        const id = createTab(isWeb(url) || /^chrome-extension:/.test(url || '') ? url : '', { activate: active !== false });
+        return tabs.get(id).view.webContents;
+      },
+      selectTab: (wc) => {
+        for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), activate_(id));
+      },
+      removeTab: (wc) => {
+        for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), closeTab(id));
+      },
+      getWindow: () => win,
+    }).catch(() => {});
+  }, 800);
   loadData();
   try {
     ses.setSpellCheckerEnabled(true);
