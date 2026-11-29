@@ -3095,7 +3095,13 @@ function createWindow(init = {}) {
   });
   W.on('closed', () => dropWindow(w));
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, saveState);
-  W.on('focus', () => (enter(w), readGlass()));
+  W.on('focus', () => {
+    enter(w);
+    if (process.platform === 'win32' && settings.material === 'clear' && !W.isDestroyed()) {
+      try { W.setBackgroundMaterial('acrylic'); } catch {}
+    }
+    readGlass();
+  });
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, () => readGlass());
   for (const ev of ['blur', 'move', 'resize', 'minimize']) W.on(ev, () => tip.hide());
   W.on('enter-full-screen', () => {
