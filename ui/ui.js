@@ -1730,7 +1730,8 @@ function liveCard(card, url, always) {
   const key = 'c' + ++liveN;
   card.dataset.live = key;
   const start = () => api.send('live:start', { key, url, width: Math.round($('.shot', card).clientWidth * devicePixelRatio) });
-  if (always) return void setTimeout(() => card.isConnected && !homeEl.hidden && start(), 400);
+  // Disabled auto 10-fps background Chromium capture on New Tab (caused Ctrl+T lag spikes); static thumbnails are instant.
+  if (always) return;
   let t = 0;
   card.addEventListener('mouseenter', () => (t = setTimeout(start, 300)));
   card.addEventListener('mouseleave', () => {
