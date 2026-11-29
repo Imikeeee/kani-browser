@@ -3,6 +3,7 @@
 const { BrowserWindow, app } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const ID = 'ghmbeldphafepmbegfdlkpapadhbakde';
 let api = null;
@@ -23,7 +24,9 @@ const newest = (dir) => {
 
 function localCopy() {
   const home = path.join(app.getPath('userData'), 'extensions', ID);
-  const source = path.join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'User Data', 'Default', 'Extensions', ID);
+  const source = process.platform === 'win32'
+    ? path.join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'User Data', 'Default', 'Extensions', ID)
+    : path.join(os.homedir(), '.config', 'vivaldi', 'Default', 'Extensions', ID);
   const have = newest(home);
   const theirs = newest(source);
   if (theirs && (!have || numeric(theirs, have) > 0)) {

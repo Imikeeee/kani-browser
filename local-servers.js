@@ -126,11 +126,11 @@ function start(id) {
       } else if (sc.start) {
         args = ['start'];
       } else {
-        cmd = 'python';
+        cmd = process.platform === 'win32' ? 'python' : 'python3';
         args = ['-m', 'http.server', String(s.port)];
       }
     } else {
-      cmd = 'python';
+      cmd = process.platform === 'win32' ? 'python' : 'python3';
       args = ['-m', 'http.server', String(s.port)];
     }
   } catch {}
@@ -138,6 +138,7 @@ function start(id) {
     const child = spawn(cmd, args, {
       cwd,
       shell: true,
+      detached: process.platform !== 'win32',
       windowsHide: true,
       stdio: 'ignore',
     });
@@ -154,18 +155,26 @@ function stop(id) {
   listCache = null;
   const child = procs.get(id);
   if (child && child.pid) {
-    execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {});
+    if (process.platform === 'win32') {
+      execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {});
+    } else {
+      try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch {} }
+    }
     procs.delete(id);
     return { ok: true };
   }
   const s = discover().find((x) => x.id === id);
   if (s) {
-    execFile(
-      'powershell',
-      ['-NoProfile', '-Command', `Get-NetTCPConnection -LocalPort ${s.port} -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`],
-      { windowsHide: true },
-      () => {}
-    );
+    if (process.platform === 'win32') {
+      execFile(
+        'powershell',
+        ['-NoProfile', '-Command', `Get-NetTCPConnection -LocalPort ${s.port} -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`],
+        { windowsHide: true },
+        () => {}
+      );
+    } else {
+      execFile('fuser', ['-k', `${s.port}/tcp`], () => {});
+    }
   }
   return { ok: true };
 }

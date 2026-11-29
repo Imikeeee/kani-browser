@@ -26,13 +26,19 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'kani-md', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 // Thin scrollbars that sit over the page and widen when you point at them, instead of the wide grey Windows ones.
-app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
+// On Linux (Wayland/Hyprland, e.g. Omarchy), opt into native Ozone/Wayland automatically.
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  app.commandLine.appendSwitch('enable-features', 'UseOzonePlatform,WaylandWindowDecorations,FluentOverlayScrollbar,FluentScrollbar');
+} else {
+  app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
+}
 // "Continue with Google" (Sean 11-29, Pinterest): Google's sign-in button asks the browser's own account chooser
 // (FedCM) first. Electron has the API but no chooser, so it failed with NetworkError and the button did nothing.
 // Without FedCM, Google's button opens its normal sign-in window instead. Check: --do=gsi --open=<login page>.
 app.commandLine.appendSwitch('disable-features', 'FedCm');
 // The dev run gets its own ID, so a taskbar pin made from electron.exe can never swallow the real app.
-app.setAppUserModelId(app.isPackaged ? 'com.seankani.browser' : 'com.seankani.browser.dev');
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'com.seankani.browser' : 'com.seankani.browser.dev');
 
 const arg = (name) => {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -483,7 +489,9 @@ function flatMarks() {
 
 // Reads Vivaldi's bookmark file. It is plain JSON: titles and addresses, no passwords or cookies.
 function importVivaldi() {
-  const src = path.join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'User Data', 'Default', 'Bookmarks');
+  const src = process.platform === 'win32'
+    ? path.join(process.env.LOCALAPPDATA || '', 'Vivaldi', 'User Data', 'Default', 'Bookmarks')
+    : path.join(os.homedir(), '.config', 'vivaldi', 'Default', 'Bookmarks');
   let raw;
   try {
     raw = JSON.parse(fs.readFileSync(src, 'utf8'));
@@ -1184,7 +1192,7 @@ ipcMain.on('fill:offer', async (e, a) => {
 // minutes. Windows' own box, through PowerShell, since Electron has no way to ask for it.
 let helloAt = 0;
 function hello(reason) {
-  if (SHOT || Date.now() - helloAt < 5 * 60e3) return Promise.resolve(true);
+  if (SHOT || process.platform !== 'win32' || Date.now() - helloAt < 5 * 60e3) return Promise.resolve(true);
   const ps = `
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 [Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null
@@ -4480,7 +4488,7 @@ function shotRun() {
       } catch (err) {
         console.error('shot failed', err);
       }
-      if (ONSCREEN) {
+      if (ONSCREEN && process.platform === 'win32') {
         const b = win.getBounds();
         const to = SHOT.split('\\').join('/').replace(/\.png$/, '-screen.png');
         const ps = `Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap(${b.width},${b.height}); $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(${b.x},${b.y},0,0,$b.Size); $b.Save('${to}');`;
@@ -4500,7 +4508,7 @@ function handed(argv) {
     if (a.startsWith('--')) continue;
     if (isWeb(a)) return a;
     try {
-      if (/^[a-z]:[\\/]/i.test(a) && /\.(html?|xhtml|pdf|svg|png|jpe?g|gif|webp|avif|bmp|ico|txt|md|json|mp4|webm|mp3|wav|ogg)$/i.test(a) && fs.statSync(a).isFile()) return pathToFileURL(a).href;
+      if (path.isAbsolute(a) && /\.(html?|xhtml|pdf|svg|png|jpe?g|gif|webp|avif|bmp|ico|txt|md|json|mp4|webm|mp3|wav|ogg)$/i.test(a) && fs.statSync(a).isFile()) return pathToFileURL(a).href;
     } catch {}
   }
   return null;
@@ -4557,7 +4565,10 @@ const portAt = (host, x) =>
 const stopServer = (origin) => {
   const p = appServers.get(origin);
   appServers.delete(origin);
-  if (p && p.exitCode === null) require('child_process').execFile('taskkill.exe', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  if (p && p.exitCode === null) {
+    if (process.platform === 'win32') require('child_process').execFile('taskkill.exe', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {});
+    else try { p.kill('SIGTERM'); } catch {}
+  }
 };
 app.on('will-quit', () => [...appServers.keys()].forEach(stopServer));
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
