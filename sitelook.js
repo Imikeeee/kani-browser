@@ -131,7 +131,7 @@ function tint(pal) {
       // landing page. Its ground is what keeps the picture behind from showing through, so it never opens up, even
       // when it is the page's own colour (reception.sh's phone showed the $100 bill through its screen, 11-25).
       // Not inside a part that sticks or is fixed: that is a side column or a bar (YouTube's side menu went solid).
-      front: cs.position === 'absolute' && !up.stuck && el.offsetWidth < innerWidth * 0.8,
+      front: cs.position === 'absolute' && !up.stuck && el.offsetWidth >= 120 && el.offsetHeight >= 120 && el.offsetWidth < innerWidth * 0.8,
       // menus and dialogs that open over the page
       over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || ''),
       // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
@@ -375,7 +375,12 @@ function tint(pal) {
     ];
     // Clear: no frosting anywhere on the page. Over a see-through page Chromium draws a site's frosting black (X's top
     // bar), and draws no blur at all for ours.
-    if (P.see === 'clear') r.push(`*${X},*${X}::before,*${X}::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}`);
+    if (P.see === 'clear') {
+      r.push(`*${X},*${X}::before,*${X}::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}`);
+      // Shadow DOM components (e.g. Reddit shreddit-comment threadlines) inherit CSS variables from html;
+      // clearing neutral page-ground tokens prevents opaque dark cutouts over Clear glass.
+      r.push(`html${X}{--color-neutral-background:transparent!important;--color-neutral-background-weak:transparent!important;--color-neutral-background-strong:transparent!important}`);
+    }
     if (K.lp ? light(P.a) < 0.4 : light(P.a) > 0.6) r.push(`img[data-ksv]${X}{filter:invert(1) hue-rotate(180deg)!important}`);
     for (const k of K.kinds) r.push(rule(k));
     // Words on a ground the look's ink can't be read on (lit() above) take ink checked against that ground, not the
