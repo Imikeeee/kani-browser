@@ -1,9 +1,8 @@
 // Blocking: ads and trackers, with Ghostery's engine and its prebuilt lists (the same uBlock-style lists,
 // compiled). Lists are kept in the profile and fetched again once a week. Any site can be let through.
-const { net } = require('electron');
+const { net, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 
 const pages = new Map(); // webContents id -> { n, hosts: Map(host -> count) }
 let total = 0;
@@ -52,13 +51,44 @@ const SCRIPTED = /^(youtube.com|youtube-nocookie.com|twitch.tv)$/;
 
 // paused(wc): true when that page's site is let through. skip(wc): never touch it (Kani's own UI).
 let engineNow = null; // kept so a private window's own session can be covered too
-async function init(ses, { dir, paused, skip, changed, allow = () => false, light = () => false }) {
+// Start-up: the engine (its library and its lists, ~70 ms of main-thread work) loads after the window's first
+// paint (start). Until then a page's requests wait here and are let go, checked, the moment it is ready, so
+// nothing gets through unblocked. Never held: a page itself (the engine never blocks those), Kani's own UI,
+// and Kani's own fetches (they have no page; the lists' own download is one of them).
+let held = [];
+let skipNow = () => false;
+const holds = (d) => d.resourceType !== 'mainFrame' && !!d.webContents && /^(https?|wss?):/.test(d.url) && !skipNow(d.webContents);
+const onBefore = (d, cb) => {
+  if (engineNow) return engineNow.onBeforeRequest(d, cb);
+  if (d.resourceType === 'mainFrame') topOf(d);
+  if (state === 'loading' && holds(d)) return held.push([d, cb]);
+  cb({});
+};
+const onHeaders = (d, cb) => (engineNow ? engineNow.onHeadersReceived(d, cb) : cb({}));
+const letGo = () => {
+  const list = held;
+  held = [];
+  for (const [d, cb] of list) onBefore(d, cb);
+};
+let readyNow;
+const ready = new Promise((res) => (readyNow = res));
+
+async function init(ses, { dir, paused, skip, changed, allow = () => false, light = () => false, start = Promise.resolve() }) {
+  skipNow = skip;
+  // What the library's enableBlockingInSession does, set up now with stand-ins that wait for the engine.
+  ses.registerPreloadScript({ type: 'frame', filePath: require.resolve('@ghostery/adblocker-electron-preload') });
+  ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', async (e, url, msg) => (await ready, engineNow ? engineNow.onInjectCosmeticFilters(e, url, msg) : undefined));
+  ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', async (e) => (await ready, engineNow ? engineNow.onIsMutationObserverEnabled(e) : false));
+  ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeaders);
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBefore);
+  await start;
   const file = path.join(dir, 'blocklists.bin');
   try {
     const age = Date.now() - fs.statSync(file).mtimeMs;
     if (age > 7 * 864e5) fs.unlinkSync(file);
   } catch {}
   try {
+    const { ElectronBlocker } = require('@ghostery/adblocker-electron');
     const engine = await ElectronBlocker.fromPrebuiltAdsAndTracking((u, o) => net.fetch(u, o), {
       path: file,
       read: fs.promises.readFile,
@@ -87,13 +117,14 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false, ligh
       }
       changed();
     });
-    engine.enableBlockingInSession(ses);
     engineNow = engine;
     state = 'ready';
   } catch (err) {
     state = 'error';
     error = String((err && err.message) || err);
   }
+  readyNow();
+  letGo();
   changed();
 }
 
@@ -109,8 +140,7 @@ function stats(id) {
 // A second session (a private window) gets the request blocking only: the library's page-side part can be
 // switched on for one session.
 const also = (ses) => {
-  if (!engineNow) return;
-  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (d, cb) => engineNow.onBeforeRequest(d, cb));
-  ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (d, cb) => engineNow.onHeadersReceived(d, cb));
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBefore);
+  ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeaders);
 };
 module.exports = { init, also, reset, count, stats };

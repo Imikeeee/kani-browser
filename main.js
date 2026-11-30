@@ -135,6 +135,10 @@ const reopenLast = () => reopen(closed.pop());
 let dls = [];
 const dlLive = new Map();
 let saved = {}; // state.json as it was at start-up
+// The first window has painted (or 1.5 s went by with none, e.g. only an app's window opened): heavy start-up work
+// that the window does not need, the ad-block engine's lists first, waits for this.
+let painted;
+const firstPaint = new Promise((res) => (painted = res));
 let uiLook = null; // the look's colours as the UI last reported them, for hints
 let spaces = []; // workspaces: named sets of tabs with their tiling, kept in spaces.json
 let setupSes = null; // gives a session Kani's rules (permissions, downloads); set once the app is ready
@@ -3156,6 +3160,7 @@ function createWindow(init = {}) {
   });
   W.once('ready-to-show', () => {
     if (BENCH) console.log('BENCH ready-to-show ' + Math.round(process.uptime() * 1000));
+    setImmediate(painted);
     if (SHOT) {
       // --hidden=1: never shown at all (Sean may be gaming); logs only, pages and the UI still load
       if (!arg('hidden')) W.showInactive();
@@ -5112,8 +5117,10 @@ app.whenReady().then(async () => {
   ses.webRequest.onCompleted((d) => (BENCH && benchSeen(d), d.statusCode >= 400 && note(d, String(d.statusCode))));
   ses.webRequest.onErrorOccurred((d) => (BENCH && benchSeen(d, d.error), note(d, d.error)));
 
+  setTimeout(painted, 1500);
   shield.init(ses, {
     dir: app.getPath('userData'),
+    start: firstPaint,
     skip: (wc) => !!ctxOf(wc),
     // url: the page being fetched, when the tab does not have its address yet (shield.js topOf)
     paused: (wc, url = wc.getURL()) => settings.paused.includes(hostOf(url)) || signIn(url) || shopping(url),
