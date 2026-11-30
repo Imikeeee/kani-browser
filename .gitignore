@@ -11,3 +11,6 @@ bookmarks*.json
 Cookies*
 Login Data*
 shots/
+
+site-app/node_modules/
+site-app/dist/

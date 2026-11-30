@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Kani Browser</title>
+  <meta name="description" content="Kani Browser. Built for colour, clarity, and speed. Clear glass, instant AI, unified mail and split tiling on Windows and Omarchy Linux." />
+  <meta name="theme-color" content="#060709" />
+  <link rel="icon" type="image/png" href="/kani-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-in">
+      <a class="brand" href="#top" aria-label="Kani, back to top">
+        <img src="/kani-icon.png" width="22" height="22" alt="" />
+        <span>Kani</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#try">Try it</a>
+        <a href="#more">Features</a>
+        <a href="#suggest">Ideas</a>
+      </nav>
+      <a class="nav-suggest" href="#suggest">Suggest</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero" aria-label="Kani Browser">
+      <div class="hero-copy">
+        <h1 class="hero-title">Kani Browser</h1>
+        <p class="hero-sub">Built for colour, clarity, and speed.</p>
+        <div class="hero-actions">
+          <a class="btn btn-solid" href="https://vip.kani.prettierweb.com">Download <span class="sep">/</span> VIP</a>
+          <a class="btn btn-ghost" href="#try">Try it live</a>
+        </div>
+        <p class="hero-meta">Windows and Omarchy Linux</p>
+      </div>
+      <div class="hero-stage">
+        <canvas id="gl" aria-hidden="true"></canvas>
+        <img class="hero-fallback" src="/kani-hero.jpg" alt="" aria-hidden="true" />
+      </div>
+    </section>
+
+    <!-- PLAYGROUND -->
+    <section class="block block-play" id="try">
+      <div class="block-head">
+        <h2>Try Kani right here</h2>
+        <p>This is the real Kani window, running in the page. Roll a look, turn the glass on, ask the AI about the page, open mail, tile up to four tabs, step back to the tab grid. The colours come from the same engine the browser uses.</p>
+      </div>
+
+      <div class="pg-try" role="toolbar" aria-label="Things to try">
+        <button type="button" data-do="roll">Roll a look</button>
+        <button type="button" data-do="clear">Clear glass</button>
+        <button type="button" data-do="ai">Ask the AI <span class="keys"><kbd>Ctrl</kbd><kbd>E</kbd></span></button>
+        <button type="button" data-do="mail">Open mail <span class="keys"><kbd>Ctrl</kbd><kbd>M</kbd></span></button>
+        <button type="button" data-do="tile">Tile tabs <span class="keys"><kbd>Shift</kbd><kbd>Click</kbd></span></button>
+        <button type="button" data-do="grid">Tab grid <span class="keys"><kbd>Ctrl</kbd><kbd>G</kbd></span></button>
+      </div>
+
+      <div class="pg-fit" id="pgFit">
+        <div class="desk" id="desk" data-lenis-prevent></div>
+      </div>
+
+      <ol class="facts facts-row" id="colour">
+        <li id="ai">
+          <h3>Colour that reaches the page</h3>
+          <p>Two, three or four tones colour the tabs, the panels and the website underneath. Clear turns all of it to glass.</p>
+        </li>
+        <li>
+          <h3>AI on the tab you are on</h3>
+          <p>Ask about the page, or hand off a task and watch it open, click and type in tabs of its own.</p>
+        </li>
+        <li>
+          <h3>Mail and tiling</h3>
+          <p>Every inbox in one sheet. Shift and click a tab to set it beside the one you are reading.</p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- EVERYTHING ELSE -->
+    <section class="block block-more" id="more">
+      <div class="block-head">
+        <h2>The rest of the day</h2>
+        <p>Pick one and the Kani window above runs it for you.</p>
+      </div>
+
+      <div class="band" aria-label="Kani features, each runs in the window above">
+        <button type="button" class="feat" data-feature="mail" style="--hue:#26d6c4">
+          <span class="feat-top"><svg class="feat-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m4 7.5 8 6 8-6"/></svg><span class="keys"><kbd>Ctrl</kbd><kbd>M</kbd></span></span>
+          <b>Unified mail</b>
+          <span class="feat-say">Every inbox in one sheet, over the tab you are on.</span>
+          <span class="feat-go">Run it above</span>
+        </button>
+        <button type="button" class="feat" data-feature="tile" style="--hue:#7a5cff">
+          <span class="feat-top"><svg class="feat-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1.6"/><rect x="13" y="4" width="8" height="7" rx="1.6"/><rect x="3" y="13" width="8" height="7" rx="1.6"/><rect x="13" y="13" width="8" height="7" rx="1.6"/></svg><span class="keys"><kbd>Shift</kbd><kbd>Click</kbd></span></span>
+          <b>4-tab tiling</b>
+          <span class="feat-say">Up to four tabs side by side. Untile puts them back.</span>
+          <span class="feat-go">Run it above</span>
+        </button>
+        <button type="button" class="feat" data-feature="grid" style="--hue:#2f7bff">
+          <span class="feat-top"><svg class="feat-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="4" rx="1"/><rect x="9.5" y="4" width="5" height="4" rx="1"/><rect x="16" y="4" width="5" height="4" rx="1"/><rect x="3" y="10" width="5" height="4" rx="1"/><rect x="9.5" y="10" width="5" height="4" rx="1"/><rect x="16" y="10" width="5" height="4" rx="1"/><path d="M3 18h18"/></svg><span class="keys"><kbd>Ctrl</kbd><kbd>G</kbd></span></span>
+          <b>Tab grid</b>
+          <span class="feat-say">Step back and see every tab as a card.</span>
+          <span class="feat-go">Run it above</span>
+        </button>
+        <button type="button" class="feat" data-feature="md" style="--hue:#ff5ca0">
+          <span class="feat-top"><svg class="feat-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M6.5 15.5v-7l2.5 3 2.5-3v7"/><path d="M16.5 8.5v7M14 13l2.5 2.5L19 13"/></svg><span class="keys"></span></span>
+          <b>Native Markdown</b>
+          <span class="feat-say">Any .md file opens as a clean page you can edit.</span>
+          <span class="feat-go">Run it above</span>
+        </button>
+        <button type="button" class="feat" data-feature="peek" style="--hue:#ffb048">
+          <span class="feat-top"><svg class="feat-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span class="keys"></span></span>
+          <b>Link Peek</b>
+          <span class="feat-say">Rest on a link and a live preview opens over the page.</span>
+          <span class="feat-go">Run it above</span>
+        </button>
+        <button type="button" class="feat" data-feature="os" style="--hue:#1fe0a0">
+          <span class="feat-top"><svg class="feat-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 17v3.5"/><path d="M6 8h5M6 11h3"/></svg><span class="keys"></span></span>
+          <b>Windows and Omarchy</b>
+          <span class="feat-say">Acrylic on Windows 11, native on Hyprland. One Look.</span>
+          <span class="feat-go">Run it above</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- SUGGEST -->
+    <section class="block block-suggest" id="suggest">
+      <div class="block-head">
+        <h2>What should Kani do next?</h2>
+        <p>Every message goes to <span class="addr">kani@prettierweb.com</span> and is read by the person building it.</p>
+      </div>
+      <form class="suggest" id="suggestForm" novalidate>
+        <input id="suggestInput" type="text" placeholder="A feature, a bug, a workflow" aria-label="Your suggestion" autocomplete="off" />
+        <button type="submit" class="btn btn-solid">Send</button>
+      </form>
+      <p class="suggest-status" id="suggestStatus" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-in">
+      <span class="brand brand-sm"><img src="/kani-icon.png" width="16" height="16" alt="" />Kani Browser</span>
+      <a href="https://vip.kani.prettierweb.com">vip.kani.prettierweb.com</a>
+    </div>
+  </footer>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
