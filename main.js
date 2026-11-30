@@ -1491,7 +1491,13 @@ function layoutViews() {
       else t.view.webContents.loadURL(t.url).catch(() => {});
     }
     if (wanted) t.usedAt = Date.now();
-    // A page goes on screen once it has something to show. Until then the UI shows its last picture, not white.
+    // A page goes on screen once it has something to show, or after 1.2s max so heavy sites (YouTube) never stall hidden.
+    if (wanted && !t.painted && !t._paintTimer) {
+      t._paintTimer = setTimeout(() => {
+        t._paintTimer = null;
+        if (!t.painted) { t.painted = true; enter(t.w); layoutViews(); push(); }
+      }, 1200);
+    }
     const visible = wanted && t.painted;
     t.view.setVisible(visible);
     const fs_ = htmlFullscreen && id === activeId;
