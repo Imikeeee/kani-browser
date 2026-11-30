@@ -2360,9 +2360,22 @@ function buildMail(root) {
   let cur = 'all';
   let open = null;
   const status = h('p', null, '');
-  const flip = h('div', { class: 'flip' });
   const list = h('div', { class: 'mlist' });
   const pane = h('div', { class: 'mpane' });
+  // Three ways to lay Mail out, picked from the pill in its header and kept: Stream (one full-width list; a
+  // message opens over it with Back), Split (list beside the reader) and Command (a dense list by day, for keys).
+  // Until one is picked, a narrow panel gets Stream and a wide one Split.
+  const LAY_KEY = 'kani_mail_layout';
+  const LAYS = [['stream', 'Stream'], ['split', 'Split'], ['command', 'Command']];
+  let layPick = null;
+  try {
+    layPick = localStorage.getItem(LAY_KEY);
+  } catch {}
+  if (!LAYS.some(([k]) => k === layPick)) layPick = null;
+  let lay = layPick || 'stream';
+  const acctBar = h('div', { class: 'macct' });
+  const folderBtn = h('button', { class: 'mfold', title: 'Inbox, Gmail tabs, folders and labels', onclick: () => menu(catItems) });
+  const laySeg = h('div', { class: 'seg mlay', title: 'How Mail is laid out' });
   // An account's nickname if you gave it one, else its address.
   const show = (a) => (a && (a.label || a.email)) || '';
   const nameOf = (id) => show(accts.find((a) => a.id === id));
@@ -2476,46 +2489,72 @@ function buildMail(root) {
   };
   const field = (label, props) => h('label', { class: 'field' }, h('span', null, label), h(props.rows ? 'textarea' : 'input', { spellcheck: 'false', autocomplete: 'off', ...props }));
 
+  // What can be done to an account: from a right-click on its pill, or the dropdown in Split. `b` is the button
+  // that turns into a text field for renaming.
+  const manageItems = (a, b) => {
+    const rename = async () => {
+      const v = await editText(b, a.label || '');
+      if (v == null) return drawFlip();
+      await mail({ do: 'rename', id: a.id, label: v });
+      load();
+    };
+    return [
+      ['Compose from this account', () => write({ from: a.id })],
+      ['Rename (shown instead of the address)', rename],
+      a.label && ['Show the address again', async () => (await mail({ do: 'rename', id: a.id, label: '' }), load())],
+      ['Colour', () => pickColor(b, a)],
+      ['Add an address it can send as (you@yourdomain.com)', async () => {
+        const v = await editText(b, '');
+        if (!v) return load();
+        const r = await mail({ do: 'alias', id: a.id, email: v });
+        if (r && r.error) status.textContent = r.error;
+        load();
+      }],
+      ...(a.aliases || []).map((x) => ['Stop sending as ' + x.email, async () => (await mail({ do: 'alias', id: a.id, email: x.email, remove: true }), load())]),
+      '-',
+      ['Remove this account from Kani', async () => {
+        await mail({ do: 'remove', id: a.id });
+        cur = 'all';
+        load();
+      }],
+    ];
+  };
+  const pickAcct = (id) => ((cur = id), drawFlip(), drawList());
+  const caret = () => h('span', { class: 'caret', 'aria-hidden': 'true' }, '▾');
+  // The accounts: pills in Stream and Command, one dropdown in Split. Each pill shows the account's colour and
+  // how much in it is unread; right-click one to rename, colour or remove it, double-click to rename.
   const drawFlip = () => {
     drawCats();
-    const tab = (id, label, n) => h('button', { class: 'srow' + (cur === id ? ' sel' : ''), onclick: () => ((cur = id), drawFlip(), drawList()) }, h('span', null, label), n > 0 && h('i', null, String(n)));
     const unread = (id) => msgs.filter((m) => !m.seen && (id === 'all' || m.acct === id)).length;
-    flip.replaceChildren(
-      ...(accts.length > 1 ? [tab('all', 'All accounts', unread('all'))] : []),
-      ...accts.map((a) => {
-        const b = tab(a.id, show(a), unread(a.id));
+    const dot = (a) => h('i', { class: 'dot', style: a && a.color ? `--acct:${a.color}` : null });
+    if (lay === 'split') {
+      const a = accts.find((x) => x.id === cur);
+      const n = unread(cur);
+      const b = h('button', { class: 'mdrop', title: a ? a.email + ' (right-click for more)' : 'Pick an account' }, dot(a), h('span', null, a ? show(a) : accts.length ? 'All accounts' : 'No accounts'), n > 0 && h('em', null, String(n)), caret());
+      b.onclick = () => menu([
+        accts.length > 1 && [(cur === 'all' ? '✓ ' : '') + 'All accounts' + (unread('all') ? '  ' + unread('all') : ''), () => pickAcct('all')],
+        ...accts.map((x) => [(cur === x.id ? '✓ ' : '') + show(x) + (unread(x.id) ? '  ' + unread(x.id) : ''), () => pickAcct(x.id)]),
+        accts.length > 0 && '-',
+        ...accts.map((x) => ['Manage ' + show(x), manageItems(x, b)]),
+        ['Add account', () => addForm()],
+      ]);
+      if (a) onMenu(b, () => manageItems(a, b));
+      return acctBar.replaceChildren(b);
+    }
+    const pill = (id, label, a) => {
+      const n = unread(id);
+      const b = h('button', { class: 'mpill' + (cur === id ? ' sel' : ''), onclick: () => pickAcct(id) }, id !== 'all' && dot(a), h('span', null, label), n > 0 && h('em', null, String(n)));
+      if (a) {
         b.title = a.email;
-        if (a.color) b.style.setProperty('--acct', a.color);
-        const rename = async () => {
-          const v = await editText(b, a.label || '');
-          if (v == null) return drawFlip();
-          await mail({ do: 'rename', id: a.id, label: v });
-          load();
-        };
-        b.addEventListener('dblclick', rename);
-        onMenu(b, () => [
-          ['Compose from this account', () => write({ from: a.id })],
-          ['Rename (shown instead of the address)', rename],
-          a.label && ['Show the address again', async () => (await mail({ do: 'rename', id: a.id, label: '' }), load())],
-          ['Colour', () => pickColor(b, a)],
-          ['Add an address it can send as (you@yourdomain.com)', async () => {
-            const v = await editText(b, '');
-            if (!v) return load();
-            const r = await mail({ do: 'alias', id: a.id, email: v });
-            if (r && r.error) status.textContent = r.error;
-            load();
-          }],
-          ...(a.aliases || []).map((x) => ['Stop sending as ' + x.email, async () => (await mail({ do: 'alias', id: a.id, email: x.email, remove: true }), load())]),
-          '-',
-          ['Remove this account from Kani', async () => {
-            await mail({ do: 'remove', id: a.id });
-            cur = 'all';
-            load();
-          }],
-        ]);
-        return b;
-      }),
-      h('button', { class: 'srow add', onclick: () => addForm() }, h('span', null, 'Add account')),
+        b.addEventListener('dblclick', () => manageItems(a, b)[1][1]());
+        onMenu(b, () => manageItems(a, b));
+      }
+      return b;
+    };
+    acctBar.replaceChildren(
+      ...(accts.length > 1 ? [pill('all', 'All')] : []),
+      ...accts.map((a) => pill(a.id, show(a), a)),
+      h('button', { class: 'mpill add', title: 'Add account', onclick: () => addForm() }, '+'),
     );
   };
   // A row of colours under the account's button; picking one marks that account's mail everywhere.
@@ -2525,7 +2564,7 @@ function buildMail(root) {
       ...ACCT_COLORS.map((c) => h('button', { class: c === a.color ? 'sel' : '', title: c, style: `background:${c}`, onclick: async () => (await mail({ do: 'color', id: a.id, color: c }), load()) })),
       h('button', { class: 'none' + (a.color ? '' : ' sel'), title: 'No colour', onclick: async () => (await mail({ do: 'color', id: a.id, color: '' }), load()) }),
     );
-    flip.querySelector('.swatches')?.remove();
+    root.querySelector('.swatches')?.remove();
     b.after(row);
   };
   // What the list shows: the inbox, another folder or label, or what a search found.
@@ -2580,6 +2619,7 @@ function buildMail(root) {
     if (open === m) {
       open = null;
       openDo = {};
+      setShow(false);
       pane.classList.remove('reading');
       pane.replaceChildren(h('p', { class: 'none' }, 'Snoozed until ' + untilText(t) + '.'));
     }
@@ -2615,18 +2655,21 @@ function buildMail(root) {
     snzKeep();
     if (root.isConnected) (drawFlip(), drawList());
   }, 60000);
-  const cats = h('div', { class: 'mcats' });
+  let catItems = [];
   const go = (p) => {
     place = p;
     found = null;
     find.value = '';
     open = null;
+    openDo = {};
+    setShow(false);
     if (p && p.acct) cur = p.acct;
     msgs = [];
     drawList();
     load();
   };
-  // The side column's lower part: the inbox and, on Gmail, the tabs it is sorted into; the other folders; labels.
+  // Where to look, behind the one folder button: the inbox and, on Gmail, the tabs it is sorted into; the other
+  // folders; labels. The button names where you are and how much there is unread.
   const drawCats = () => {
     const mine = cur === 'all' ? accts : accts.filter((a) => a.id === cur);
     const all = ofAcct().filter((m) => !sleeping(m));
@@ -2634,7 +2677,7 @@ function buildMail(root) {
     const gm = mine.some((a) => a.kind === 'gmail');
     if (!gm) cat = '';
     const inbox = !place && !found;
-    const row = (label, on, fn, n, cls) => h('button', { class: 'srow' + (cls ? ' ' + cls : '') + (on ? ' sel' : ''), title: label, onclick: fn }, h('span', null, label), n > 0 && h('i', null, String(n)));
+    const row = (label, on, fn, n, cls) => [(on ? '✓ ' : '') + (cls ? '    ' : '') + label + (n > 0 ? '  ' + n : ''), fn];
     const unread = (k) => (inbox ? all.filter((m) => !m.seen && (!k || (m.cat || 'primary') === k)).length : 0);
     const toInbox = (k) => () => {
       cat = k;
@@ -2644,16 +2687,19 @@ function buildMail(root) {
     };
     const has = (u) => mine.some((a) => (boxes[a.id] || []).some((b) => b.use === u));
     const labelled = mine.map((a) => [a, (boxes[a.id] || []).filter((b) => !b.use)]).filter((x) => x[1].length);
-    cats.replaceChildren(
+    catItems = [
       row('Inbox', inbox && !cat, toInbox(''), unread('')),
       ...(gm ? Object.keys(CAT).map((k) => row(CAT[k], inbox && cat === k, toInbox(k), unread(k), 'in')) : []),
       ...(napping > 0 || snoozedView() ? [row('Snoozed', snoozedView(), () => go({ name: 'Snoozed', snoozed: true }), napping)] : []),
       ...USES.slice(1).filter(([u]) => has(u)).map(([u, n]) => row(n, !found && !!place && place.use === u, () => go({ name: n, use: u }))),
-      ...labelled.flatMap(([a, list]) => [
-        h('h3', null, (labelled.length > 1 || (cur === 'all' && accts.length > 1) ? show(a) + ' ' : '') + (a.kind === 'gmail' ? 'labels' : 'folders')),
-        ...list.map((b) => row(b.path, !found && !!place && place.acct === a.id && place.path === b.path, () => go({ name: b.path, acct: a.id, path: b.path }))),
+      labelled.length > 0 && '-',
+      ...labelled.map(([a, list]) => [
+        (labelled.length > 1 || (cur === 'all' && accts.length > 1) ? show(a) + ' ' : '') + (a.kind === 'gmail' ? 'labels' : 'folders'),
+        list.map((b) => row(b.path, !found && !!place && place.acct === a.id && place.path === b.path, () => go({ name: b.path, acct: a.id, path: b.path }))),
       ]),
-    );
+    ];
+    const n = unread(cat);
+    folderBtn.replaceChildren(...[h('span', null, found ? 'Search' : place ? place.name : cat ? CAT[cat] : 'Inbox'), n > 0 && h('em', null, String(n)), caret()].filter(Boolean));
   };
   const starIcon = () => {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -2705,10 +2751,21 @@ function buildMail(root) {
   };
   const size = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
   const tags = (m) => [m.to || (cur === 'all' && accts.length > 1 ? nameOf(m.acct) : ''), ...(m.labels || []).filter((l) => !place || l !== place.path)].filter(Boolean).join(', ');
+  // Command groups the list by day: Today, Yesterday, Earlier.
+  const dayOf = (t) => {
+    const d = new Date(t);
+    const now = new Date();
+    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier';
+  };
   const drawList = () => {
     const shown = shownList();
+    let day = null;
     list.replaceChildren(
-      ...shown.map((m) => {
+      ...shown.flatMap((m) => {
+        const g = lay === 'command' && !snoozedView() ? dayOf(m.date) : null;
+        const head = g && g !== day ? h('h4', { class: 'mday' }, g) : null;
+        day = g || day;
         // what can be done to a message without opening it, shown over the time while the pointer is on the row
         const act = (icon, title, fn) => h('button', { title, onclick: (e) => (e.stopPropagation(), fn()) }, ico(icon));
         const acts = h('div', { class: 'acts' },
@@ -2722,7 +2779,7 @@ function buildMail(root) {
           // who it is from at a glance: their first letter on a colour of their own (the same one every time)
           h('span', { class: 'av', style: `--t:${[...(m.from || '?')].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 360, 7)}` }, (m.from || '?').replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase() || '?'),
           acts,
-          h('div', { class: 'top' }, h('b', null, m.from), m.star && starIcon(), m.clip && clipIcon(), snz[skey(m)] && !place && !found
+          h('div', { class: 'top' }, h('i', { class: 'dot', title: nameOf(m.acct) }), h('b', null, m.from), m.star && starIcon(), m.clip && clipIcon(), snz[skey(m)] && !place && !found
             ? h('time', { title: 'Snoozed until ' + new Date(snz[skey(m)]).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, (woke(m) ? 'Back ' : '') + when(snz[skey(m)]))
             : snoozedView() ? h('time', { title: 'Comes back then' }, untilText(snz[skey(m)])) : h('time', { title: new Date(m.date).toLocaleString([], { dateStyle: 'full', timeStyle: 'short' }) }, when(m.date))),
           // who it came to (always when it is one of your other addresses, the account when All mixes several), then its labels
@@ -2746,7 +2803,7 @@ function buildMail(root) {
           '-',
           ['Copy sender address', () => api.invoke('marks:edit', { do: 'copy', url: m.addr })],
         ]);
-        return row;
+        return head ? [head, row] : [row];
       }),
     );
     if (!shown.length && accts.length) list.append(h('p', { class: 'none' }, 'Nothing here.'));
@@ -2798,6 +2855,7 @@ function buildMail(root) {
     if (open === m) {
       open = null;
       openDo = {};
+      setShow(false);
       pane.classList.remove('reading');
       pane.replaceChildren(h('p', { class: 'none' }, to ? 'Moved to ' + name + '.' : where === 'trash' ? 'Deleted.' : 'Archived.'));
     }
@@ -2901,6 +2959,7 @@ function buildMail(root) {
     open = m;
     openDo = {};
     m.seen = true;
+    setShow(true);
     drawFlip();
     drawList();
     pane.classList.remove('reading');
@@ -3014,6 +3073,7 @@ function buildMail(root) {
     if (!accts.length) return addForm();
     open = null;
     openDo = {};
+    setShow(true);
     pane.classList.remove('reading');
     drawList();
     let from = d.from || (cur !== 'all' ? cur : accts[0].id);
@@ -3202,6 +3262,8 @@ function buildMail(root) {
       Sound.play('sent');
       loadPeople();
       pane.replaceChildren(h('p', { class: 'none' }, 'Sent from ' + (as || nameOf(from)) + '.'));
+      status.textContent = 'Sent from ' + (as || nameOf(from)) + '.';
+      setShow(false);
     };
     const go = h('button', { class: 'opt sel', onclick: send }, 'Send');
     const keys = (e) => {
@@ -3229,6 +3291,7 @@ function buildMail(root) {
 
   const addForm = () => {
     open = null;
+    setShow(true);
     let kind = 'gmail';
     const seg = h('div', { class: 'seg' });
     const drawSeg = () => seg.replaceChildren(...[['gmail', 'Gmail'], ['icloud', 'iCloud'], ['yahoo', 'Yahoo'], ['fastmail', 'Fastmail']].map(([k, l]) => h('button', { class: 'opt' + (k === kind ? ' sel' : ''), onclick: () => ((kind = k), drawSeg()) }, l)));
@@ -3264,6 +3327,7 @@ function buildMail(root) {
       go.disabled = false;
       if (r.error) return (note.textContent = r.error);
       pane.replaceChildren();
+      setShow(false);
       load();
     } }, 'Add account');
     pane.replaceChildren(
@@ -3283,10 +3347,48 @@ function buildMail(root) {
     );
   };
 
+  // The layout. Stream and Command show the list full width and a message (or a reply) over it with Back; Split
+  // keeps both side by side.
+  const back = h('button', { class: 'opt quiet mback', title: 'Back to the list', onclick: () => {
+    open = null;
+    openDo = {};
+    setShow(false);
+    drawList();
+  } }, '← Back');
+  const reader = h('div', { class: 'mread' }, h('div', { class: 'mbackbar' }, back), pane);
+  const hint = h('p', { class: 'mhint' }, ...[['J', 'K', 'move'], ['R', 'reply'], ['C', 'compose'], ['E', 'archive'], ['/', 'search']].map((x) => h('span', null, ...x.slice(0, -1).map((k) => h('kbd', null, k)), ' ' + x[x.length - 1])));
+  const box = h('div', { class: 'mailbox' }, h('div', { class: 'left' }, list, hint), reader);
+  const bar = h('div', { class: 'mbar' }, acctBar, folderBtn, find);
+  function setShow(on) {
+    box.classList.toggle('showing', !!on);
+  }
+  const drawLay = () => laySeg.replaceChildren(...LAYS.map(([k, label]) => h('button', { class: 'opt' + (k === lay ? ' sel' : ''), title: label + ' layout', onclick: () => {
+    try {
+      localStorage.setItem(LAY_KEY, k);
+    } catch {}
+    layPick = k;
+    setLay(k);
+  } }, label)));
+  const setLay = (k) => {
+    lay = k;
+    box.dataset.lay = bar.dataset.lay = k;
+    drawLay();
+    drawFlip();
+    drawList();
+    if (k === 'split' && !pane.firstChild) pane.replaceChildren(h('p', { class: 'none' }, 'Pick a message, or write one.'));
+  };
+  // Not picked yet: follow the panel's width.
+  new ResizeObserver(() => {
+    if (layPick || !root.isConnected || !box.offsetWidth) return;
+    const k = box.offsetWidth < 760 ? 'stream' : 'split';
+    if (k !== lay) setLay(k);
+  }).observe(box);
   root.replaceChildren(
-    h('header', null, h('h1', null, 'Mail'), status, h('button', { class: 'opt', title: 'Fetch new mail', onclick: () => load() }, 'Refresh'), h('button', { class: 'opt sel', title: 'New message', onclick: () => write() }, 'Compose')),
-    h('div', { class: 'mailbox' }, h('div', { class: 'mside' }, flip, cats), h('div', { class: 'left' }, find, list), pane),
+    h('header', { class: 'mhead' }, h('h1', null, 'Mail'), laySeg, status, h('button', { class: 'opt', title: 'Fetch new mail', onclick: () => load() }, 'Refresh'), h('button', { class: 'opt sel', title: 'New message (C)', onclick: () => write() }, 'Compose')),
+    bar,
+    box,
   );
+  setLay(lay);
   load();
 }
 
@@ -4688,17 +4790,23 @@ function buildLook() {
   const drawMine = () => {
     const { custom: cur, pair } = S.settings;
     const kept = S.settings.kept || [];
-    const rolls = (S.settings.rolls || []).filter((p) => !kept.some((k) => k.id === p.id));
+    // One button per name: a roll that came out the same as an earlier one shows once (the one in use, if it is).
+    const rolls = [];
+    for (const p of (S.settings.rolls || []).filter((p) => !kept.some((k) => k.id === p.id))) {
+      const i = rolls.findIndex((x) => x.name === p.name);
+      if (i < 0) rolls.push(p);
+      else if (cur && cur.id === p.id) rolls[i] = p;
+    }
     const sig = JSON.stringify([cur && cur.id, pair, rolls.map((p) => p.id), kept.map((p) => p.id)]);
     if (sig === mineSig) return;
     if (mineSig) hue.value = S.settings.hue;
     mineSig = sig;
     const isKept = cur && kept.some((p) => p.id === cur.id);
-    const group = (title, items, act) => (items.length ? [h('h3', { class: 'mine' }, title, act), h('div', { class: 'pairs' }, items.map((p) =>
+    const group = (title, items, ...act) => (items.length ? [h('h3', { class: 'mine' }, title, ...act), h('div', { class: 'pairs' }, items.map((p) =>
       h('button', { class: 'pair' + (cur && cur.id === p.id ? ' sel' : ''), title: p.name + ', ' + p.how, style: `background:${stripOf(p)};color:${nameInk(p)}`, onclick: () => (Sound.play('look', p.name.length), set({ custom: p, hue: 0, swap: false })) },
         h('span', null, p.name))))] : []);
     mine.replaceChildren(
-      ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep')),
+      ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep'), h('button', { class: 'opt quiet', title: 'Forget the rolled looks (kept ones stay; the look in use stays on)', onclick: () => set({ rolls: [] }) }, 'Clear')),
       ...group('Kept', kept, isKept && h('button', { class: 'opt', title: 'Puts it back among the rolled', onclick: () => set({ kept: kept.filter((p) => p.id !== cur.id), rolls: [cur, ...(S.settings.rolls || []).filter((p) => p.id !== cur.id)].slice(0, 8) }) }, 'Remove')),
     );
     presets.querySelectorAll('.pair[data-i]').forEach((b) => b.classList.toggle('sel', !cur && +b.dataset.i === pair));
