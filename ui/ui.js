@@ -4955,6 +4955,21 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         clearBtn('Cookies and site data', 'Signs you out of every site and Proton Pass.', 'sites'),
         clearBtn('Cached files', 'Sites load a little slower once.', 'cache'),
       ),
+      h('h2', null, 'Updates & Feedback'),
+      h('div', { class: 'clear' },
+        h('button', { class: 'opt', onclick: async (e) => {
+          const b = e.currentTarget;
+          b.textContent = 'Checking…';
+          try {
+            const res = await fetch('https://api.github.com/repos/prettierweb/kani-browser/releases/latest');
+            if (!res.ok) { b.textContent = 'Up to date (0.2.0)'; return; }
+            const j = await res.json();
+            const tag = String(j.tag_name || '').replace(/^v/i, '');
+            b.textContent = tag && tag !== '0.2.0' ? `Update available: v${tag}` : 'Up to date (0.2.0)';
+          } catch { b.textContent = 'Check failed'; }
+        } }, 'Check for updates'),
+        h('button', { class: 'opt', onclick: () => api.send('nav:go', { text: 'https://github.com/prettierweb/kani-browser/issues/new?title=Bug%20report&body=OS%3A%20%0AKani%20version%3A%200.2.0%0A%0ASteps%20to%20reproduce%3A%0A', newTab: true }) }, 'Report a bug'),
+      ),
       h('h2', null, 'Keys'),
       h('div', { class: 'keys' }, keys.flatMap(([a, b]) => [h('span', null, a), h('span', null, b)])),
       ),
