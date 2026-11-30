@@ -379,12 +379,11 @@ form.suggest .btn { border-radius: 999px; }
 .row { display: grid; grid-template-columns: 118px minmax(0, 1fr) 132px; align-items: center; gap: 14px; }
 .who { font-size: 13px; color: var(--ink-2); }
 .is-kani .who { color: var(--ink); font-weight: 500; }
-.track { position: relative; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.06); box-shadow: inset 0 1px 1px rgba(0,0,0,0.25); }
-.track i { position: absolute; top: 0; bottom: 0; left: var(--from, 0%); width: calc(var(--v) - var(--from, 0%)); border-radius: inherit; }
+.track { position: relative; height: 7px; border-radius: 999px; background: rgba(255,255,255,0.07); }
+.track i { position: absolute; top: 0; bottom: 0; left: var(--from, 0%); width: calc(var(--v) - var(--from, 0%)); border-radius: 999px; }
 .is-kani .track i {
   background: linear-gradient(90deg, var(--bg-a), var(--bg-c));
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.45);
-  min-width: 10px;
+  box-shadow: 0 0 12px color-mix(in oklch, var(--bg-c) 35%, transparent);
 }
 .is-ref .track i { background: rgba(255,255,255,0.22); }
 .is-ref .track i.range { background: repeating-linear-gradient(135deg, rgba(255,255,255,0.30) 0 4px, rgba(255,255,255,0.10) 4px 8px); }
