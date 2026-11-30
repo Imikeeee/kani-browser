@@ -96,6 +96,9 @@ svg .fill { fill: currentColor; stroke: none; }
 .fav { flex: none; width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 11px; font-weight: 700; text-transform: uppercase; }
 img.fav { object-fit: contain; }
 span.fav { background: color-mix(in oklch, currentColor 22%, transparent); }
+/* Kani's own tabs (kani://mail, kani://look...) wear their panel's icon */
+span.fav.app { background: none; }
+span.fav.app svg { width: 15px; height: 15px; }
 
 #find {
   display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 10px; border-radius: 9px;
@@ -264,7 +267,7 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 .pane .app { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--a); container-type: inline-size; }
 .pane.app .blank { display: none; }
 .pane.card .app { pointer-events: none; }
-#sheet .scroll { flex: 1; overflow: hidden auto; padding: 0 28px 28px; }
+#sheet .scroll, .pane .app .scroll { flex: 1; overflow: hidden auto; padding: 0 28px 28px; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--a3); border-radius: 5px; border: 3px solid var(--a); }
 
@@ -722,12 +725,12 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 .dock .board { columns: 1; padding: 0 18px 18px; }
 .dock .hist { padding: 0 18px 18px; }
 .claude { display: flex; flex-direction: column; --pad: 18px; --side: max(var(--pad), calc((100% - 760px) / 2)); }
-#sheet.claude { --pad: 28px; }
+#sheet.claude, .pane .app.claude { --pad: 28px; }
 .claude > :not(header) { zoom: var(--cz, 1); }
 /* wide (floating, full page): the talk stays a reading column in the middle, header and pickers lined up with it */
 /* the header is never zoomed (Ctrl and the wheel), so its edges follow the zoomed column: margins and the 760px
    column both grow with the zoom */
-#sheet.claude > header, .dock.claude > header { padding-inline: max(calc(var(--pad) * var(--cz, 1)), calc((100% - 760px * var(--cz, 1)) / 2)); align-items: center; }
+#sheet.claude > header, .dock.claude > header, .pane .app.claude > header { padding-inline: max(calc(var(--pad) * var(--cz, 1)), calc((100% - 760px * var(--cz, 1)) / 2)); align-items: center; }
 .claude header .opt { margin-left: 0; }
 /* Claude's header (11-27, aligned at every width): one line when wide (title, This page / Tasks, New, place buttons at
    the right), and when narrow the title with the place buttons, then This page / Tasks with New at the right */
@@ -1087,7 +1090,7 @@ body.clear .gs.flow .gs-aura { opacity: .75; }
 @keyframes spPop { from { opacity: 0; transform: scale(.9) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
 @keyframes spSheen { to { transform: translateX(120%); } }
 
-#sheet.full .hub-wrap { max-width: 1160px !important; width: 100%; margin-inline: auto; padding: 0 32px 24px !important; }
+#sheet.full .hub-wrap, .pane .app .hub-wrap { max-width: 1160px !important; width: 100%; margin-inline: auto; padding: 0 32px 24px !important; }
 
 /* ---------- tiles setting as pictures ---------- */
 

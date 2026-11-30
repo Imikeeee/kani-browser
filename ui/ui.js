@@ -477,26 +477,44 @@ function makePane(id) {
   return el;
 }
 
-// Kani's own tabs (Mail) are drawn here, inside their pane, so they tile and step back like any page.
+// Kani's own tabs (Mail, Bookmarks, Look, Downloads, History, Applications, AI Dashboard) are drawn here, inside
+// their pane, so they tile and step back like any page. A panel's Full button opens it as one of these.
 // Each keeps its element while hidden, so a half-written mail survives switching tabs.
-const appEls = new Map();
-async function openMail() {
-  if (placeOf('mail') !== 'tab') return openSheet('mail');
-  // Mail is a tab and you are on it: the same key or button goes back to the tab you were on (Mail stays open).
+const appEls = new Map(); // tab id -> { kind, el }
+const APP_KINDS = ['mail', 'marks', 'history', 'downloads', 'jobs', 'claude', 'look'];
+const APP_ICO = { mail: 'mail', marks: 'marks', history: 'clock', downloads: 'down', jobs: 'jobs', claude: 'claude', look: 'look' };
+const appUrlOf = (kind) => 'kani://' + kind;
+const appKind = (url) => {
+  const m = /^kani:\/\/([a-z]+)$/.exec(String(url || ''));
+  return m && APP_KINDS.includes(m[1]) ? m[1] : '';
+};
+const appTab = (kind) => S && S.tabs.find((t) => t.url === appUrlOf(kind));
+const inTab = (kind) => [...appEls.values()].some((a) => a.kind === kind);
+const isOpen = (kind) => ui === kind || isDocked(kind) || inTab(kind);
+// A tab's icon: Kani's own tabs show their panel's icon.
+const tabFav = (t) => (appKind(t.url) ? h('span', { class: 'fav app' }, ico(APP_ICO[appKind(t.url)])) : fav(t.favicon, hostOf(t.url) || t.title));
+async function openAppTab(kind) {
+  // It is a tab and you are on it: the same key or button goes back to the tab you were on (the tab stays open).
   const here = active();
-  if (here && here.url === 'kani://mail' && !ui) return api.send('tab:back');
+  if (here && here.url === appUrlOf(kind) && !ui) return api.send('tab:back');
   if (ui) await closeUi();
-  api.send('nav:go', { text: 'kani://mail' });
+  // Lists come back fresh when their tab is brought forward (History may have been asked for its Trash).
+  const have = appTab(kind);
+  const a = have && appEls.get(have.id);
+  if (a && kind !== 'mail' && kind !== 'claude' && kind !== 'look') buildPanel(kind, a.el);
+  api.send('nav:go', { text: appUrlOf(kind) });
 }
+const openMail = () => (placeOf('mail') === 'tab' ? openAppTab('mail') : openSheet('mail'));
 function appEl(id, url) {
   let a = appEls.get(id);
-  if (!a && url === 'kani://mail') {
-    a = h('div', { class: 'app mail' });
-    buildMail(a);
-    placeButtons('mail', a);
+  const kind = appKind(url);
+  if (a && a.kind !== kind) (appEls.delete(id), (a = null));
+  if (!a && kind) {
+    a = { kind, el: h('div', { class: 'app ' + kind }) };
     appEls.set(id, a);
+    buildPanel(kind, a.el);
   }
-  return a;
+  return a && a.el;
 }
 
 // Drag the gap between two tiles to share their room differently; double-click it to make them equal again.
@@ -597,9 +615,9 @@ function layoutPanes(anim) {
     $('.blank span', el).textContent = tab.title;
     $('.cap .name', el).textContent = tab.title;
     $('.cap .host', el).textContent = host;
-    if (el.dataset.fav !== (tab.favicon || host)) {
-      el.dataset.fav = tab.favicon || host;
-      $('.cap .fav', el).replaceWith(fav(tab.favicon, host || tab.title));
+    if (el.dataset.fav !== (tab.favicon || host || tab.url)) {
+      el.dataset.fav = tab.favicon || host || tab.url;
+      $('.cap .fav', el).replaceWith(tabFav(tab));
     }
     el.classList.toggle('card', mode === 'over');
     if (tab.wait && !el.classList.contains('has') && !el.dataset.asked) {
@@ -797,9 +815,9 @@ function renderTabs(anim) {
     prev = el;
     const shown = S.shown.includes(t.id);
     const host = hostOf(t.url);
-    if (el.dataset.fav !== (t.favicon || host)) {
-      el.dataset.fav = t.favicon || host;
-      $('.fav', el).replaceWith(fav(t.favicon, host || t.title));
+    if (el.dataset.fav !== (t.favicon || host || t.url)) {
+      el.dataset.fav = t.favicon || host || t.url;
+      $('.fav', el).replaceWith(tabFav(t));
     }
     // The tab you're on says where you are; the others keep their titles.
     const at = t.id === S.activeId ? addr(t.url) : null;
@@ -857,10 +875,11 @@ function renderTabs(anim) {
   tb.classList.toggle('live', !!(a && a.translated));
   tb.title = a && a.translated ? (a.translated === 'working' ? 'Translating' : 'Translated' + (a.lang ? ' from ' + a.lang : '') + ': click for the original') : 'This page is in ' + ((a && a.lang) || 'another language') + ': translate it to English';
   $('#b-over').classList.toggle('live', ui === 'over');
-  $('#b-marks').classList.toggle('live', ui === 'marks' || isDocked('marks'));
-  $('#b-look').classList.toggle('live', ui === 'look' || isDocked('look'));
-  $('#b-claude').classList.toggle('live', ui === 'claude' || isDocked('claude'));
-  $('#b-mail').classList.toggle('live', (!!a && a.url === 'kani://mail') || ui === 'mail' || isDocked('mail'));
+  const here = (kind) => (!!a && a.url === appUrlOf(kind)) || ui === kind || isDocked(kind);
+  $('#b-marks').classList.toggle('live', here('marks'));
+  $('#b-look').classList.toggle('live', here('look'));
+  $('#b-claude').classList.toggle('live', here('claude'));
+  $('#b-mail').classList.toggle('live', here('mail'));
 }
 
 /* ---------- dragging a tab: along the strip to move it, down onto a page to tile it ---------- */
@@ -1722,7 +1741,7 @@ async function showHome(quiet) {
         date,
         seedDock: S.settings.homeDock,
         onOpenMail: () => openSheet('mail'),
-        onOpenHub: () => (ui === 'claude' || isDocked('claude') ? claudeShow('page') : claudeOpen()),
+        onOpenHub: () => (isOpen('claude') ? claudeShow('page') : claudeOpen()),
         onOpenTasks: () => taskPanel(),
         onSearch: () => openBar('new'),
         onAsk: (mode, model) => homeAsk(mode, model),
@@ -1812,7 +1831,7 @@ async function homeAsk(mode, pick) {
     return openBar('claude');
   }
   claudeView = 'page';
-  if (ui === 'claude' || isDocked('claude')) claudeShow('page');
+  if (isOpen('claude')) claudeShow('page');
   else await openSheet('claude');
   if (text) claudeAsk(text);
 }
@@ -1900,12 +1919,16 @@ const docks = { left: null, right: null }; // which panel is docked on each side
 const dockSide = (kind) => (!kind ? '' : docks.left === kind ? 'left' : docks.right === kind ? 'right' : '');
 const isDocked = (kind) => !!dockSide(kind);
 const isDockEl = (el) => el === dockEls.left || el === dockEls.right;
-const placeOf = (kind) => ((S.settings.places || {})[kind]) || (kind === 'mail' ? 'tab' : kind === 'claude' ? 'right' : 'float');
+// Full page is a tab of its own (kani://look and so on); 'full' is what older settings call it.
+const placeOf = (kind) => {
+  const p = ((S.settings.places || {})[kind]) || (kind === 'mail' ? 'tab' : kind === 'claude' ? 'right' : 'float');
+  return p === 'full' && PLACEABLE[kind] ? 'tab' : p;
+};
 let paneRoot = null; // where a panel's builder draws: the floating sheet, or the dock
 
 async function buildPanel(kind, root, arg) {
   paneRoot = root;
-  root.className = (isDockEl(root) ? 'dock ' : '') + kind + (root === sheet && placeOf(kind) === 'full' ? ' full' : '');
+  root.className = (isDockEl(root) ? 'dock ' : root.classList.contains('app') ? 'app ' : '') + kind;
   if (kind === 'marks') await buildMarks(arg);
   else if (kind === 'history') await buildHistory();
   else if (kind === 'downloads') await buildDownloads();
@@ -1920,7 +1943,7 @@ async function buildPanel(kind, root, arg) {
 function placeButtons(kind, root) {
   const head = $('header', root);
   if (!head || $('.places', head)) return;
-  const now = isDockEl(root) ? root.dataset.side : root.closest && root.closest('.pane') ? 'tab' : placeOf(kind);
+  const now = isDockEl(root) ? root.dataset.side : root.classList.contains('app') ? 'tab' : placeOf(kind);
   const btn = (where, icon, say) => {
     const b = h('button', { class: 'place' + (where === now ? ' on' : ''), title: say }, ico(icon));
     b.onclick = () => movePanel(kind, where);
@@ -1932,23 +1955,26 @@ function placeButtons(kind, root) {
       { class: 'places' },
       btn('left', 'dockl', 'Dock on the left'),
       btn('float', 'float', 'Floating'),
-      btn('full', 'full', 'Full page'),
+      btn('tab', 'full', 'Full page, in its own tab'),
       btn('right', 'dockr', 'Dock on the right'),
-      kind === 'mail' && btn('tab', 'tabicon', 'As a tab'),
       isDockEl(root) && h('button', { class: 'place', title: 'Close', onclick: () => closeDock(root.dataset.side) }, ico('close')),
     ),
   );
 }
 
 async function movePanel(kind, where) {
+  if (where === 'full') where = 'tab';
   api.send('settings:set', { places: { ...(S.settings.places || {}), [kind]: where } });
   S.settings.places = { ...(S.settings.places || {}), [kind]: where };
   if (isDocked(kind)) closeDock(dockSide(kind));
   if (ui === kind) await closeUi(true);
-  // Mail moving out of its tab closes the tab; moving into one opens it.
-  const mailTab = kind === 'mail' && S.tabs.find((t) => t.url === 'kani://mail');
-  if (mailTab && where !== 'tab') api.send('tab:close', mailTab.id);
-  if (kind === 'mail' && where === 'tab') return api.send('nav:go', { text: 'kani://mail' });
+  // Moving out of its tab closes the tab; moving into one opens it (or brings the one there is forward).
+  const tab = appTab(kind);
+  if (tab && where !== 'tab') {
+    appEls.delete(tab.id);
+    api.send('tab:close', tab.id);
+  }
+  if (where === 'tab') return api.send('nav:go', { text: appUrlOf(kind) });
   openSheet(kind);
 }
 
@@ -2017,6 +2043,10 @@ function fromButton(kind) {
 }
 
 async function openSheet(kind, arg) {
+  if (PLACEABLE[kind] && placeOf(kind) === 'tab') {
+    if (isDocked(kind)) closeDock(dockSide(kind), true);
+    return openAppTab(kind);
+  }
   if (isDocked(kind)) return closeDock(dockSide(kind));
   if (PLACEABLE[kind] && (placeOf(kind) === 'left' || placeOf(kind) === 'right')) {
     if (ui === kind) await closeUi(true);
@@ -2036,7 +2066,7 @@ async function openSheet(kind, arg) {
   else if (kind === 'about') buildAbout();
   else if (kind === 'shield') await buildShield();
   else buildLook();
-  if (kind === 'shield' || ((kind === 'downloads' || kind === 'jobs') && placeOf(kind) === 'float') || placeOf(kind) === 'full') sheet.removeAttribute('style');
+  if (kind === 'shield' || ((kind === 'downloads' || kind === 'jobs') && placeOf(kind) === 'float')) sheet.removeAttribute('style');
   else placeSheet();
   // Home stays fully in view and usable under the panel (the loop pad, the shelves); Esc or the button closes it.
   scrim.classList.toggle('through', homeUnder);
@@ -3398,6 +3428,7 @@ function buildMail(root) {
 // deleted from history and bookmarks in the last 30 days; each one can be put back).
 let histView = 'day';
 async function buildHistory(view) {
+  const into = paneRoot || sheet; // where it was asked for, even if another panel opens while this one loads
   if (view) histView = view;
   const filter = h('input', { id: 'filter', placeholder: 'Find a page by its name, or by anything it said', spellcheck: 'false' });
   const list = h('div', { class: 'hist' });
@@ -3531,7 +3562,7 @@ async function buildHistory(view) {
   };
   filter.addEventListener('input', draw);
   filter.addEventListener('keydown', (e) => e.key === 'Enter' && rows[0] && leaveTo(rows[0].url, e));
-  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'History'), tabs), h('div', { class: 'bm' }, filter, list));
+  into.replaceChildren(h('header', null, h('h1', null, 'History'), tabs), h('div', { class: 'bm' }, filter, list));
   await draw();
   setTimeout(() => filter.focus(), 60);
 }
@@ -3544,6 +3575,7 @@ let jobsDraw = null;
 let jobsKind = 'all';
 let jobsOn = 0; // the row the arrow keys are on
 async function buildJobs() {
+  const into = paneRoot || sheet; // where it was asked for, even if another panel opens while this one loads
   const list = h('div', { class: 'dl jb' });
   const act = (id, what, text) => api.send('jobs:do', { id, act: what, text });
   const day = (t) => {
@@ -3573,7 +3605,7 @@ async function buildJobs() {
     busy = true;
     const r = (await api.invoke('jobs')) || { list: [] };
     busy = false;
-    if (ui !== 'jobs' && !isDocked('jobs')) return;
+    if (!isOpen('jobs')) return;
     const all = r.list;
     const n = (k) => all.filter((j) => j.state === k).length;
     shown = all.filter((j) => jobsKind === 'all' || j.state === jobsKind);
@@ -3641,7 +3673,7 @@ async function buildJobs() {
   };
   const scroll = h('div', { class: 'scroll', tabindex: '0' }, list);
   scroll.addEventListener('keydown', keys);
-  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'Applications')), scroll);
+  into.replaceChildren(h('header', null, h('h1', null, 'Applications')), scroll);
   await jobsDraw();
   scroll.focus({ preventScroll: true });
 }
@@ -3650,6 +3682,7 @@ async function buildJobs() {
 
 let downDraw = null;
 async function buildDownloads() {
+  const into = paneRoot || sheet; // where it was asked for, even if another panel opens while this one loads
   const list = h('div', { class: 'dl' });
   const size = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
   const act = (id, what) => api.send('download:do', { id, act: what });
@@ -3660,7 +3693,7 @@ async function buildDownloads() {
     busy = true;
     const all = (await api.invoke('downloads')) || [];
     busy = false;
-    if (ui !== 'downloads' && !isDocked('downloads')) return;
+    if (!isOpen('downloads')) return;
     clear.hidden = !all.some((d) => d.state !== 'going');
     if (!all.length) return list.replaceChildren(h('p', null, 'Nothing downloaded yet. Files go to your Downloads folder.'));
     list.replaceChildren(
@@ -3703,7 +3736,7 @@ async function buildDownloads() {
       }),
     );
   };
-  (paneRoot || sheet).replaceChildren(h('header', null, h('h1', null, 'Downloads')), h('div', { class: 'scroll' }, list, clear));
+  into.replaceChildren(h('header', null, h('h1', null, 'Downloads')), h('div', { class: 'scroll' }, list, clear));
   await downDraw();
 }
 
@@ -3830,13 +3863,13 @@ async function claudeTask(text) {
 // The Claude panel docked beside the page (on the side it was put, or the right) on the Tasks view.
 async function taskPanel() {
   claudeView = 'tasks';
-  if (ui === 'claude' || isDocked('claude')) return claudeShow('tasks');
+  if (isOpen('claude')) return claudeShow('tasks');
   const side = ['left', 'right'].includes(placeOf('claude')) ? placeOf('claude') : 'right';
   await openDock('claude', side);
 }
 // Ctrl+E and the Claude button: page chats. On the Tasks view they switch to This page instead of closing.
 function claudeOpen() {
-  if (claudeView === 'tasks' && (ui === 'claude' || isDocked('claude'))) return claudeShow('page');
+  if (claudeView === 'tasks' && isOpen('claude')) return claudeShow('page');
   claudeView = 'page';
   openSheet('claude');
 }
@@ -5623,7 +5656,7 @@ for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b
   onMenu($(sel), () => {
     const now = placeOf(kind);
     const row = (where, label) => [(now === where ? '✓  ' : '    ') + label, () => movePanel(kind, where)];
-    return [kind === 'mail' && row('tab', 'As a tab'), row('float', 'Floating'), row('left', 'Docked on the left'), row('right', 'Docked on the right'), row('full', 'Full page'), '-', ['History, the same way', [row2('float', 'Floating'), row2('left', 'Docked on the left'), row2('right', 'Docked on the right'), row2('full', 'Full page')]]];
+    return [row('float', 'Floating'), row('left', 'Docked on the left'), row('right', 'Docked on the right'), row('tab', 'Full page, in its own tab'), '-', ['History, the same way', [row2('float', 'Floating'), row2('left', 'Docked on the left'), row2('right', 'Docked on the right'), row2('tab', 'Full page, in its own tab')]]];
   });
 }
 const row2 = (where, label) => [(placeOf('history') === where ? '✓  ' : '    ') + label, () => movePanel('history', where)];
@@ -5759,8 +5792,8 @@ api.on('state', (s) => {
   else if (!blankActive() && ui === 'bar' && bar.mode === 'new' && bar.blank && S.tabs.length) closeUi();
   if (ui === 'over') markPick();
   if (ui === 'shield' && shieldDraw) shieldDraw();
-  if ((ui === 'downloads' || isDocked('downloads')) && downDraw) downDraw();
-  if ((ui === 'jobs' || isDocked('jobs')) && jobsDraw) jobsDraw();
+  if (isOpen('downloads') && downDraw) downDraw();
+  if (isOpen('jobs') && jobsDraw) jobsDraw();
   const jb = $('#b-jobs');
   const jbs = S.jobs || { n: 0, open: 0 };
   jb.hidden = !jbs.n;

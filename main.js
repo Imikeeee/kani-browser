@@ -467,8 +467,15 @@ function popupHandler(at, opts = {}) {
   };
 }
 
-// Kani's own tabs (Mail). The UI draws them, so their page view never loads anything and no site can reach them.
-const APPS = { 'kani://mail': 'Mail' };
+// Kani's own tabs (Mail, Bookmarks, Look...). The UI draws them, so their page view never loads anything and no
+// site can reach them. A panel's Full button opens it as one of these.
+const APPS = { 'kani://mail': 'Mail', 'kani://marks': 'Bookmarks', 'kani://history': 'History', 'kani://downloads': 'Downloads', 'kani://jobs': 'Applications', 'kani://claude': 'AI Dashboard', 'kani://look': 'Look' };
+// Other names people type for the same tabs.
+const APP_ALIAS = { 'kani://bookmarks': 'kani://marks', 'kani://settings': 'kani://look', 'kani://down': 'kani://downloads', 'kani://ai': 'kani://claude', 'kani://applications': 'kani://jobs' };
+const appUrl = (u) => {
+  const k = String(u || '').trim().toLowerCase().replace(/\/+$/, '');
+  return APP_ALIAS[k] || k;
+};
 const isApp = (u) => Object.hasOwn(APPS, String(u || ''));
 const hostOf = (u) => {
   try {
@@ -481,7 +488,7 @@ const hostOf = (u) => {
 function resolveInput(text) {
   const s = String(text || '').trim().replace(/^"(.*)"$/, '$1');
   if (!s) return null;
-  if (isApp(s.toLowerCase())) return s.toLowerCase();
+  if (isApp(appUrl(s))) return appUrl(s);
   if (/^[a-z]:[\\/]/i.test(s) || /^\\\\/.test(s)) {
     const i = s.indexOf('#');
     const u = i < 0 ? pathToFileURL(s).href : pathToFileURL(s.slice(0, i)).href + s.slice(i);
@@ -1708,7 +1715,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   on('leave-html-full-screen', () => {
     htmlFullscreen = false;
-    if (win && !win.isDestroyed()) win.webContents.executeJavaScript("document.body.classList.remove('fs')").catch(() => {});
+    if (win && !win.isDestroyed()) win.webContents.executeJavaScript("document.body.classList.remove('fs');window.dispatchEvent(new Event('resize'))").catch(() => {});
     layoutViews();
   });
   on('focus', () => {
@@ -1939,7 +1946,7 @@ function go({ text, newTab, beside, bg }) {
   // A new tab that has not been used yet is where the page goes.
   const cur = tabs.get(activeId);
   const blank = !!cur && !cur.url && !cur.app;
-  // One Mail tab: asking again brings it forward.
+  // One tab per Kani panel: asking again brings it forward.
   if (isApp(url)) {
     const have = order.find((id) => tabs.get(id).url === url);
     const unused = blank ? activeId : null;
@@ -3171,7 +3178,7 @@ function createWindow(init = {}) {
   W.on('leave-full-screen', () => {
     enter(w);
     htmlFullscreen = false;
-    if (!W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.remove('fs')").catch(() => {});
+    if (!W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.remove('fs');window.dispatchEvent(new Event('resize'))").catch(() => {});
     layoutViews();
   });
   W.once('ready-to-show', () => {
