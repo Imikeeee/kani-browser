@@ -19,18 +19,6 @@
   <button id="plus" data-i="plus" title="New tab (Ctrl+T)"></button>
   <button id="b-untile" hidden title="Untile all tiled tabs">Untile</button>
   <div id="drag"></div>
-  <form id="find" hidden>
-    <input id="findq" placeholder="Find on page" spellcheck="false" autocomplete="off">
-    <span id="count"></span>
-    <button type="button" id="find-case" class="fbtn" title="Match case">Aa</button>
-    <button type="button" id="find-prev" class="fbtn" title="Previous match (Shift+Enter)">↑</button>
-    <button type="button" id="find-next" class="fbtn" title="Next match (Enter)">↓</button>
-    <button type="button" id="find-rep-tog" class="fbtn" title="Toggle Find & Replace">⇄</button>
-    <input id="findr" placeholder="Replace" spellcheck="false" autocomplete="off" hidden>
-    <button type="button" id="find-rep1" class="fbtn" title="Replace next in editable fields" hidden>1</button>
-    <button type="button" id="find-repall" class="fbtn" title="Replace all in editable fields" hidden>All</button>
-    <button type="button" id="find-close" class="fbtn" title="Close (Esc)">✕</button>
-  </form>
   <span id="priv" hidden title="Nothing you do in this window is kept: no history, and its cookies go when it closes">Private</span>
   <div id="tools">
     <button id="b-about" data-i="about" title="What Kani does"></button>
@@ -55,6 +43,24 @@
   </div>
 </header>
 <main id="stage">
+  <!-- Find: in a row of its own between the strip and the page, which moves down while it is open (ui.css #find) -->
+  <form id="find" hidden>
+    <span class="fico" data-i="search"></span>
+    <input id="findq" placeholder="Find on page" spellcheck="false" autocomplete="off">
+    <span id="count"></span>
+    <button type="button" id="find-case" class="fbtn" title="Match case">Aa</button>
+    <button type="button" id="find-prev" class="fbtn" data-i="chev" title="Previous match (Shift+Enter)"></button>
+    <button type="button" id="find-next" class="fbtn" data-i="chev" title="Next match (Enter)"></button>
+    <span id="find-rep" hidden>
+      <i class="fsep"></i>
+      <input id="findr" placeholder="Replace with" spellcheck="false" autocomplete="off">
+      <button type="button" id="find-rep1" class="fbtn word" title="Replace the next match in a text field you can type in (Enter)">Replace</button>
+      <button type="button" id="find-repall" class="fbtn word" title="Replace every match in text fields you can type in (Ctrl+Enter)">All</button>
+    </span>
+    <i class="fsep"></i>
+    <button type="button" id="find-rep-tog" class="fbtn" title="Replace: change the matches in text fields you can type in">⇄</button>
+    <button type="button" id="find-close" class="fbtn" data-i="close" title="Close (Esc)"></button>
+  </form>
   <div id="panes"></div>
   <div id="scrim" hidden></div>
   <section id="home" hidden></section>

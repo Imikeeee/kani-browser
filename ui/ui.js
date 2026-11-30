@@ -786,7 +786,7 @@ function renderTabs(anim) {
   renderWs();
   const untileBtn = $('#b-untile');
   if (untileBtn) untileBtn.hidden = !S.tabs.some((t) => t.group);
-  const used = ['#ws', '#nav', '#plus', '#b-untile', '#tools', '#win'].reduce((a, s) => a + ($(s) && !$(s).hidden ? $(s).offsetWidth : 0), 0) + (findEl.hidden ? 0 : 240) + (pins.length ? pins.length * 35 + 10 : 0);
+  const used = ['#ws', '#nav', '#plus', '#b-untile', '#tools', '#win'].reduce((a, s) => a + ($(s) && !$(s).hidden ? $(s).offsetWidth : 0), 0) + (pins.length ? pins.length * 35 + 10 : 0);
   // a task group's label sits before its first tab (Claude in Kani, any model): its width comes off the tabs'
   const groupKeys = strip.filter((t, i) => t.task && (!strip[i - 1] || strip[i - 1].task !== t.task)).map((t) => t.task);
   const labelsW = groupKeys.reduce((a, k) => a + ((groupEls.get(k) && groupEls.get(k).offsetWidth) || 110) + 4, 0);
@@ -957,8 +957,8 @@ wsBtn.addEventListener('wheel', (e) => {
 
 // Compact (Ctrl+Shift+S): the page takes the whole window and the strip lies over it, frosted, only while the
 // pointer is at the strip's edge or the bar is open. Pages are native views that sit above the UI, so the strip can
-// only lie over a picture of them: the same cover every panel uses. Find lives in the strip and needs the live page,
-// and home has nothing to make room for, so with either of those the strip stands where it always does.
+// only lie over a picture of them: the same cover every panel uses. Find hangs under the strip and needs the live
+// page, and home has nothing to make room for, so with either of those the strip stands where it always does.
 let stripUp = false;
 let stripHover = false;
 let stripT = 0;
@@ -5998,9 +5998,13 @@ async function emojiPut(ch) {
 
 /* ---------- find ---------- */
 
+// Find sits in a row of its own between the strip and the page (ui.css #find): html.finding moves the stage down
+// 40px, and the stage's size watcher (end of this file) then tells main where the pages are now.
 let findCase = false;
 let findRepOpen = false;
+let replacing = false;
 const findr = $('#findr');
+const findRepBox = $('#find-rep');
 const findRep1 = $('#find-rep1');
 const findRepAll = $('#find-repall');
 const findCaseBtn = $('#find-case');
@@ -6008,25 +6012,27 @@ const findRepTog = $('#find-rep-tog');
 const doFind = (fwd = true) => (findq.value ? api.send('find', findq.value, fwd, findCase) : api.send('find:stop'));
 const setFindRep = (on) => {
   findRepOpen = !!on;
-  findr.hidden = findRep1.hidden = findRepAll.hidden = !findRepOpen;
+  findRepBox.hidden = !findRepOpen;
   findRepTog.classList.toggle('on', findRepOpen);
-  renderTabs();
   if (findRepOpen) findr.focus();
 };
+// Replace changes text you can type in (fields and editors, in any frame or shadow root of the page): main.js find:replace.
 const doReplace = async (all) => {
-  if (!findq.value) return;
+  if (!findq.value || replacing) return;
+  replacing = true;
   const r = await api.invoke('find:replace', { find: findq.value, replace: findr.value, all, matchCase: findCase }).catch(() => ({ count: 0 }));
-  say(r && r.count ? `Replaced ${r.count}` : 'No editable matches');
-  doFind(true);
+  replacing = false;
+  say(r && r.count ? `Replaced ${r.count}` : 'No match in a text field');
+  if (!findEl.hidden) doFind(true);
 };
 function openFind() {
   if (!active()) return;
   if (findEl.hidden) {
     Sound.play('findOpen');
     findEl.hidden = false;
+    document.documentElement.classList.add('finding');
     chromeSync();
-    M.animate(findEl, { opacity: [0, 1] }, SP);
-    renderTabs();
+    M.animate(findEl, { opacity: [0, 1], y: [-6, 0] }, SP);
   }
   findq.focus();
   findq.select();
@@ -6035,10 +6041,10 @@ function closeFind() {
   if (findEl.hidden) return;
   api.send('find:stop');
   findEl.hidden = true;
+  document.documentElement.classList.remove('finding');
   setFindRep(false);
   $('#count').textContent = '';
   chromeSync();
-  renderTabs();
 }
 findq.addEventListener('input', () => doFind(true));
 findEl.addEventListener('submit', (e) => e.preventDefault());
@@ -6241,6 +6247,8 @@ api.on('state', (s) => {
     else if (a0 && a1 && a0.url === a1.url && !a0.marked !== !a1.marked) Sound.play(a1.marked ? 'saved' : 'unsaved');
   }
   applyLook();
+  // on home there is no page to find in, and Find's row would only push home down
+  if (!findEl.hidden && (!active() || blankActive())) closeFind();
   renderTabs(first ? false : undefined);
   // Another workspace: its tabs come in from the side it lies on in the list.
   if (was && was.ws !== S.ws) {

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, globalShortcut, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage } = require('electron');
+const { app, BrowserWindow, WebContentsView, globalShortcut, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage, webFrameMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -1905,6 +1905,12 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   // page's from the moment it is asked for (going from an untinted site to a tinted one flashed white).
   on('did-start-navigation', (d) => d && d.isMainFrame && !d.isSameDocument && !t.app && isWeb(d.url) && viewGround(t, lookOf(d.url)));
   on('dom-ready', () => lookOn(wc));
+  // dom-ready speaks for the tab's own page only: a frame the page made or filled after it (an embed, a chat pane)
+  // is tinted when it has loaded, not at the next look switch.
+  on('did-frame-finish-load', (_e, isMain, pid, rid) => {
+    if (isMain || t.app || lookOf(wc.getURL()) !== 'tint') return;
+    sitelook.frame(wc, webFrameMain.fromId(pid, rid), lookPal());
+  });
   on('dom-ready', () => wc.insertCSS(SCROLLBAR, { cssOrigin: 'user' }).catch(() => {}));
   on('did-stop-loading', () => {
     t.loading = false;
@@ -2393,6 +2399,183 @@ const activeWc = () => {
   const t = tabs.get(activeId);
   return t && t.url ? t.view.webContents : null;
 };
+// Runs inside a page, once in each of its frames: Find's Replace. o: { find, replace, all, matchCase }.
+// It looks in the page and in every open shadow root (X's chat is drawn in one, so nothing asked of the document
+// found its message box: "No editable matches", 11-30), at text fields and at text editors (contenteditable).
+// A field takes its new text the way typing gives it, so the site's own code (React and the like) hears of it.
+// An editor (Draft, Lexical, Slate, ProseMirror) keeps the text in a state of its own: the match is selected and the
+// replacement typed over it (insertText), so the editor makes the change itself. Text written straight into its
+// parts is only the fallback, for a plain contenteditable that takes no typing from a script.
+// One Replace: the next match from the caret in the field being typed in, else the first match on the page.
+async function replaceInPage(o) {
+  const q = String(o.find || '');
+  const r = String(o.replace == null ? '' : o.replace);
+  if (!q) return { count: 0 };
+  const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hits = (s) => [...String(s).matchAll(new RegExp(esc, 'g' + (o.matchCase ? '' : 'i')))].map((m) => [m.index, m.index + m[0].length]);
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const scopes = [document];
+  for (let i = 0; i < scopes.length && scopes.length < 400; i++) for (const el of scopes[i].querySelectorAll('*')) if (el.shadowRoot) scopes.push(el.shadowRoot);
+  let act = document.activeElement;
+  while (act && act.shadowRoot && act.shadowRoot.activeElement) act = act.shadowRoot.activeElement;
+  const fields = [];
+  for (const s of scopes) {
+    for (const el of s.querySelectorAll('textarea, input, [contenteditable]')) {
+      if (!el.getClientRects().length) continue; // not on the page (a site's hidden copy of a field)
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+        if ((el.tagName === 'TEXTAREA' || /^(text|search|url|email|tel)$/.test(el.type)) && !el.disabled && !el.readOnly) fields.push(el);
+      } else if (el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable)) fields.push(el);
+    }
+  }
+  const mine = fields.findIndex((f) => f === act || (act && f.contains(act)));
+  if (mine > 0) fields.unshift(fields.splice(mine, 1)[0]);
+
+  const plain = (el) => {
+    const v = el.value || '';
+    const hs = hits(v);
+    if (!hs.length) return 0;
+    let use = hs;
+    if (!o.all) {
+      let from = 0;
+      try {
+        if (el === act && el.selectionStart != null) from = Math.min(el.selectionStart, el.selectionEnd);
+      } catch (e) {}
+      use = [hs.find((h) => h[0] >= from) || hs[0]];
+    }
+    let nv = v;
+    for (const [a, b] of use.slice().reverse()) nv = nv.slice(0, a) + r + nv.slice(b);
+    if (nv === v) return 0;
+    const set = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set;
+    set.call(el, nv);
+    // the caret after what was put in, so the next Replace goes on from there
+    try {
+      if (!o.all) el.setSelectionRange(use[0][0] + r.length, use[0][0] + r.length);
+    } catch (e) {}
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: r }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return use.length;
+  };
+
+  // An editor's text as runs: the text nodes of one line joined, so a match may cross a bold word's edge but never
+  // a line's. Parts the editor marks as not editable (a mention drawn as a block) are left out.
+  const runsOf = (host) => {
+    const runs = [];
+    const blocks = new Map();
+    const inline = (p) => {
+      if (!blocks.has(p)) blocks.set(p, /^(inline|contents)/.test(getComputedStyle(p).display));
+      return blocks.get(p);
+    };
+    const blockOf = (n) => {
+      for (let p = n.parentElement; p && p !== host; p = p.parentElement) if (!inline(p)) return p;
+      return host;
+    };
+    const tw = document.createTreeWalker(host, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (n) => (n.nodeType === 1 && n.contentEditable === 'false' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    let run = null;
+    let last = null;
+    let br = false;
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (n.nodeType === 1) {
+        if (n.tagName === 'BR') br = true;
+        continue;
+      }
+      if (!n.data) continue;
+      const b = blockOf(n);
+      if (!run || br || b !== last) runs.push((run = { text: '', parts: [] }));
+      run.parts.push([n, run.text.length]);
+      run.text += n.data;
+      last = b;
+      br = false;
+    }
+    return runs;
+  };
+  // every match in an editor, in reading order; at: how many characters of the editor's text come before it
+  const matchesOf = (host) => {
+    const out = [];
+    let base = 0;
+    for (const run of runsOf(host)) {
+      for (const [a, b] of hits(run.text)) out.push({ run, a, b, at: base + a });
+      base += run.text.length;
+    }
+    return out;
+  };
+  // where in which text node a place in a run is: a match starts in the node holding its first letter and ends in
+  // the node holding its last
+  const point = (run, off, end) => {
+    let pick = run.parts[0];
+    for (const p of run.parts) if (end ? p[1] < off : p[1] <= off) pick = p;
+    return [pick[0], off - pick[1]];
+  };
+  // where the caret is in an editor, counted as matchesOf counts; 0 when it is somewhere else
+  const caretIn = (host) => {
+    try {
+      const sel = getSelection();
+      const roots = scopes.filter((s) => s !== document);
+      const cr = sel.getComposedRanges ? sel.getComposedRanges({ shadowRoots: roots })[0] : null;
+      const node = cr ? cr.endContainer : sel.focusNode;
+      const off = cr ? cr.endOffset : sel.focusOffset;
+      let base = 0;
+      for (const run of runsOf(host)) {
+        for (const [n, at] of run.parts) if (n === node) return base + at + off;
+        base += run.text.length;
+      }
+    } catch (e) {}
+    return 0;
+  };
+  const rich = async (host) => {
+    if (!matchesOf(host).length) return 0;
+    let n = 0;
+    let from = o.all ? 0 : caretIn(host);
+    const sel = getSelection();
+    for (let guard = 0; guard < 400; guard++) {
+      const ms = matchesOf(host);
+      const m = ms.find((x) => x.at >= from) || (!o.all && !n ? ms[0] : null);
+      if (!m) break;
+      const [sn, so] = point(m.run, m.a, false);
+      const [en, eo] = point(m.run, m.b, true);
+      const was = host.textContent;
+      const changed = () => host.textContent !== was;
+      if (act !== host && !host.contains(act)) {
+        host.focus({ preventScroll: true });
+        act = host;
+      }
+      sel.setBaseAndExtent(sn, so, en, eo);
+      await sleep(30); // an editor hears of the selection a moment later (Draft keeps its own copy of it)
+      try {
+        r ? document.execCommand('insertText', false, r) : document.execCommand('delete');
+      } catch (e) {}
+      for (let i = 0; i < 6 && !changed(); i++) await sleep(15); // or makes the change a moment later
+      if (!changed() && sn.isConnected && en.isConnected) {
+        // nothing took the typing: the text itself is written, and the page told as for typing
+        if (sn === en) sn.replaceData(so, eo - so, r);
+        else {
+          const range = document.createRange();
+          range.setStart(sn, so);
+          range.setEnd(en, eo);
+          range.deleteContents();
+          sn.insertData(so, r);
+        }
+        host.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: r }));
+        await sleep(15);
+      }
+      if (!changed()) break; // the editor refused it (or the two texts are the same)
+      n++;
+      from = m.at + r.length;
+      if (!o.all) break;
+    }
+    return n;
+  };
+
+  let count = 0;
+  for (const f of fields) {
+    let n = 0;
+    try {
+      n = f.tagName === 'TEXTAREA' || f.tagName === 'INPUT' ? plain(f) : await rich(f);
+    } catch (e) {}
+    count += n;
+    if (n && !o.all) break;
+  }
+  return { count };
+}
 
 /* ---------- keys and menus ---------- */
 
@@ -3951,36 +4134,29 @@ function setupIpc() {
     const wc = activeWc();
     if (wc && text) wc.findInPage(String(text), { forward: forward !== false, findNext: true, matchCase: !!matchCase });
   });
+  // Replace reaches every frame of the page and every open shadow root in each (replaceInPage). The page has the
+  // keyboard while it runs, since a text editor only takes a change into its own state while it is the one being
+  // typed in; then Find has it back, so Enter replaces the next one.
   handle('find:replace', async ({ find, replace, all, matchCase } = {}) => {
     const wc = activeWc();
     if (!wc || !find) return { count: 0 };
-    const js = `(() => {
-      const q = ${JSON.stringify(String(find))};
-      const r = ${JSON.stringify(String(replace ?? ''))};
-      const all = ${!!all};
-      const mc = ${!!matchCase};
-      const esc = q.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
-      const re = new RegExp(esc, (all ? 'g' : '') + (mc ? '' : 'i'));
-      let count = 0;
-      const els = [...document.querySelectorAll('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=file]):not([type=password])')];
-      for (const el of els) {
-        const v = el.value || '';
-        const matches = v.match(new RegExp(esc, 'g' + (mc ? '' : 'i')));
-        if (!matches) continue;
-        const nv = v.replace(re, r);
-        if (nv !== v) {
-          const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const set = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-          if (set) set.call(el, nv); else el.value = nv;
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-          count += all ? matches.length : 1;
-          if (!all) break;
-        }
-      }
-      return { count };
-    })()`;
-    return wc.executeJavaScript(js).catch(() => ({ count: 0 }));
+    const ui = win.webContents;
+    const code = `(${replaceInPage.toString()})(${JSON.stringify({ find: String(find), replace: String(replace ?? ''), all: !!all, matchCase: !!matchCase })})`;
+    let frames = [];
+    try {
+      frames = wc.mainFrame.framesInSubtree.slice();
+      // the frame being typed in first: one Replace goes to the field the caret is in
+      const at = frames.indexOf(wc.focusedFrame);
+      if (at > 0) frames.unshift(frames.splice(at, 1)[0]);
+    } catch {}
+    let count = 0;
+    wc.focus();
+    // a frame that never answers (still loading, gone) is given up on, not waited for
+    const run = (f, ms) => inTime(Promise.resolve().then(() => f.executeJavaScript(code, true)).catch(() => null), ms).then((r) => (r && r.count) || 0);
+    if (all) count = (await Promise.all(frames.map((f) => run(f, 30000)))).reduce((a, b) => a + b, 0);
+    else for (const f of frames) if ((count = await run(f, 4000))) break;
+    if (!ui.isDestroyed() && !wc.isDestroyed() && wc.isFocused()) ui.focus();
+    return { count };
   });
   on('find:stop', () => {
     const wc = activeWc();

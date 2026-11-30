@@ -14,7 +14,46 @@
 // colours for a second, and X's reset left the page white until the next switch.)
 function tint(pal) {
   if (window.__kaniTint && window.__kaniTint.set) return window.__kaniTint.set(pal);
-  const K = (window.__kaniTint = { rec: new WeakMap(), kinds: new Set(), pins: new Set(), wait: new Set(), litq: new Set(), queue: new Set(), far: new Set(), busy: false, pal: null, sig: '', glass: null });
+  const K = (window.__kaniTint = { rec: new WeakMap(), kinds: new Set(), pins: new Set(), wait: new Set(), litq: new Set(), queue: new Set(), far: new Set(), roots: new Set(), busy: false, pal: null, sig: '', glass: null });
+  // Parts of a page drawn inside a shadow root (X's chat, x.com/i/chat, is one open root inside the page): nothing
+  // asked of the document finds them and no style sheet of the document reaches them, so the chat stayed X's own
+  // black on a tinted page (11-30). Each open root is walked like the page, watched for new parts, and wears the
+  // same rules (K.shade: one sheet shared by every root, so a look switch still changes everything in one frame).
+  // Closed roots are left alone: their makers shut them, and Kani's own marks on a page live in closed ones.
+  const upOf = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
+  const OBS = { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected', 'aria-selected', 'data-selected', 'data-highlighted'] };
+  const shade = () => {
+    if (!K.shade || K.css == null || K.shadeCss === K.css) return;
+    K.shade.replaceSync(K.css);
+    K.shadeCss = K.css;
+  };
+  // a site that sets its root's sheets again took ours with it, as one that rebuilds its head does
+  const wear = (root) => {
+    try {
+      if (K.shade && !root.adoptedStyleSheets.includes(K.shade)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, K.shade];
+    } catch (e) {}
+  };
+  const adopt = (root) => {
+    if (K.roots.has(root)) return;
+    K.roots.add(root);
+    shade();
+    wear(root);
+    if (K.obs) K.obs.observe(root, OBS);
+  };
+  // A root made after its part was sorted tells nobody. The page's attachShadow is listened in on (it does exactly
+  // what it did) and the part is sorted again; what the site then puts into the root is heard by the watch on it.
+  const make = Element.prototype.attachShadow;
+  if (typeof make === 'function') {
+    const told = function attachShadow() {
+      const root = make.apply(this, arguments);
+      try {
+        if (!K.off && root && root.mode === 'open') (K.queue.add(this), later());
+      } catch (e) {}
+      return root;
+    };
+    Element.prototype.attachShadow = told;
+    K.unhook = () => Element.prototype.attachShadow === told && (Element.prototype.attachShadow = make);
+  }
   // Sites also write colours as oklab(), oklch(), color() and the like (X's top bar): a 1px canvas turns those into
   // red, green, blue; each one is worked out once.
   const seen = new Map();
@@ -110,9 +149,9 @@ function tint(pal) {
     const cs = C ? C() : getComputedStyle(el);
     const root = el === document.documentElement;
     // the nearest part above it that has been sorted (an SVG or the like in between is not)
-    let upEl = el.parentElement;
+    let upEl = upOf(el);
     let up = null;
-    for (let i = 0; upEl && i < 8 && !(up = K.rec.get(upEl)); i++) upEl = upEl.parentElement;
+    for (let i = 0; upEl && i < 8 && !(up = K.rec.get(upEl)); i++) upEl = upOf(upEl);
     up = up || {};
     const o = {
       bg: root ? null : parse(cs.backgroundColor),
@@ -250,9 +289,20 @@ function tint(pal) {
   const sweep = (roots, all) => {
     const done = new Set();
     const els = [];
+    // a part with an open shadow root: what is drawn inside it comes right after it
+    const add = (el) => {
+      if (done.has(el)) return;
+      done.add(el);
+      els.push(el);
+      const sr = el.shadowRoot;
+      if (sr) {
+        adopt(sr);
+        for (const x of sr.querySelectorAll('*')) add(x);
+      }
+    };
     for (const root of Array.isArray(roots) ? roots : [roots]) {
-      if (!done.has(root)) (done.add(root), els.push(root));
-      if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) if (!done.has(el)) (done.add(el), els.push(el));
+      add(root);
+      if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) add(el);
     }
     let now = els;
     if (!all && els.length > 60) {
@@ -265,7 +315,7 @@ function tint(pal) {
           r = el.getBoundingClientRect();
         } catch (e) {}
         // near: it and the parts above it in this batch, so a part is never read before the one it sits in
-        if (!r || (r.top < hi && r.bottom > lo)) for (let p = el; p && done.has(p) && !near.has(p); p = p.parentElement) near.add(p);
+        if (!r || (r.top < hi && r.bottom > lo)) for (let p = el; p && done.has(p) && !near.has(p); p = upOf(p)) near.add(p);
       }
       if (near.size < els.length) {
         now = [];
@@ -391,7 +441,9 @@ function tint(pal) {
       r.push(`[data-kl="${v}"]${X},[data-kl="${v}"]${X} [data-ki]${X}{color:${css(ink)}!important}`);
       r.push(`[data-kl="${v}"]${X} [data-ki^="L"]${X},[data-kl="${v}"][data-ki^="L"]${X}{color:${css(toward(P.c, end, g, 4.5))}!important}`);
     }
-    K.style.textContent = r.join('\n');
+    K.css = r.join('\n');
+    K.style.textContent = K.css;
+    if (K.roots.size) shade();
     K.dirty = false;
   };
 
@@ -449,7 +501,8 @@ function tint(pal) {
     K.lp = light(nb) > 0.5;
     K.drop();
     K.style.sheet.disabled = true;
-    for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv],[data-kl]')) for (const a of ATTRS) el.removeAttribute(a);
+    if (K.shade) K.shade.disabled = true;
+    for (const scope of [document, ...K.roots]) for (const el of scope.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv],[data-kl]')) for (const a of ATTRS) el.removeAttribute(a);
     K.rec = new WeakMap();
     K.pins.clear();
     K.kinds.clear();
@@ -457,6 +510,7 @@ function tint(pal) {
     sweep(document.documentElement, true);
     render(); // a new sheet, on again
     if (K.style.sheet) K.style.sheet.disabled = false;
+    if (K.shade) K.shade.disabled = false;
   };
 
   const watch = () => {
@@ -469,11 +523,13 @@ function tint(pal) {
       }
       later();
     });
-    K.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected', 'aria-selected', 'data-selected', 'data-highlighted'] });
+    K.obs.observe(document.documentElement, OBS);
+    for (const root of K.roots) K.obs.observe(root, OBS);
     // A row lit only by :hover changes nothing the observer hears: the part under the pointer and a few above it are
-    // looked at again for a ground the ink can't be read on (lit()).
+    // looked at again for a ground the ink can't be read on (lit()). Inside a shadow root the event names only the
+    // root's own part; its path says which part it really was.
     document.addEventListener('mouseover', (e) => {
-      for (let el = e.target, i = 0; el && el.nodeType === 1 && i < 4; el = el.parentElement, i++) K.litq.add(el);
+      for (let el = (e.composedPath && e.composedPath()[0]) || e.target, i = 0; el && el.nodeType === 1 && i < 4; el = upOf(el), i++) K.litq.add(el);
       later();
     }, { capture: true, passive: true });
     // Scrolling toward parts not sorted yet: a short slice right away, between frames, not only when the page is idle.
@@ -494,6 +550,7 @@ function tint(pal) {
       K.busy = false;
       // a site that rebuilds its head took the sheet with it
       if (!K.style.isConnected) (document.head || document.documentElement).append(K.style);
+      for (const root of K.roots) root.host.isConnected ? wear(root) : K.roots.delete(root);
       const qd = [...K.queue].filter((n) => n.isConnected);
       K.queue.clear();
       if (qd.length) sweep(qd);
@@ -522,6 +579,11 @@ function tint(pal) {
       K.style.id = '__kani_tint';
     }
     if (!K.style.isConnected) (document.head || document.documentElement).append(K.style);
+    if (!K.shade && typeof CSSStyleSheet === 'function') {
+      try {
+        K.shade = new CSSStyleSheet();
+      } catch (e) {}
+    }
     if (!K.base) {
       K.base = siteBase();
       K.lp = light(K.base) > 0.5;
@@ -609,27 +671,52 @@ const palette = (p, swap, see) => ({ a: hex(swap ? p.b : p.a), b: hex(swap ? p.a
 
 // Runs inside the page: takes Tint or Reader off again, leaving the page as the site made it.
 function undo() {
-  for (const el of document.querySelectorAll('.__kfade')) el.classList.remove('__kfade');
+  const K = window.__kaniTint;
+  // the page and every shadow root the tint went into (X's chat)
+  const scopes = [document, ...((K && K.roots) || [])];
+  for (const s of scopes) for (const el of s.querySelectorAll('.__kfade')) el.classList.remove('__kfade');
   for (const id of ['__kani_reader', '__kani_reader_css', '__kani_tint']) {
     const el = document.getElementById(id);
     if (el) el.remove();
   }
-  const K = window.__kaniTint;
   if (!K) return true;
   K.off = true;
   if (K.far) K.far.clear();
   if (K.obs) K.obs.disconnect();
   if (K.top) K.top.disconnect();
   if (K.drop) K.drop();
-  for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv],[data-kl]')) for (const a of ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv', 'data-kl']) el.removeAttribute(a);
+  if (K.unhook) K.unhook();
+  for (const s of scopes) {
+    if (s !== document && K.shade) {
+      try {
+        s.adoptedStyleSheets = s.adoptedStyleSheets.filter((x) => x !== K.shade);
+      } catch (e) {}
+    }
+    for (const el of s.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv],[data-kl]')) for (const a of ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv', 'data-kl']) el.removeAttribute(a);
+  }
   delete window.__kaniTint;
   return true;
 }
+// A frame inside the page that a look can go onto: a web page of its own. Not the empty ones a page writes itself
+// (about:blank, srcdoc): those are mostly unseen helpers, dozens on some pages, and each would carry the whole tint.
+const inner = (f) => {
+  try {
+    return !!f && !(f.isDestroyed && f.isDestroyed()) && /^https?:/.test(f.url || '');
+  } catch {
+    return false;
+  }
+};
+const within = (wc) => {
+  try {
+    return ((wc.mainFrame && wc.mainFrame.framesInSubtree) || []).filter((f) => f !== wc.mainFrame && inner(f));
+  } catch {
+    return [];
+  }
+};
 const clear = (wc) => {
   if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) return Promise.resolve(false);
   const code = `(${undo.toString()})()`;
-  const frames = (wc.mainFrame && wc.mainFrame.framesInSubtree) || [];
-  for (const f of frames) if (f !== wc.mainFrame && /^https?:/.test(f.url || '')) f.executeJavaScript(code, true).catch(() => {});
+  for (const f of within(wc)) f.executeJavaScript(code, true).catch(() => {});
   return wc.executeJavaScript(code, true).catch(() => false);
 };
 
@@ -639,12 +726,15 @@ function apply(wc, look, pal) {
   const fn = look === 'reader' ? reader : look === 'tint' ? tint : null;
   if (!fn) return Promise.resolve(false);
   const code = `(${fn.toString()})(${JSON.stringify(pal)})`;
-  if (look === 'tint' && wc.mainFrame && wc.mainFrame.framesInSubtree) {
-    for (const f of wc.mainFrame.framesInSubtree) {
-      if (f !== wc.mainFrame && /^https?:/.test(f.url || '')) f.executeJavaScript(code, true).catch(() => {});
-    }
-  }
+  if (look === 'tint') for (const f of within(wc)) f.executeJavaScript(code, true).catch(() => {});
   return wc.executeJavaScript(code, true).catch(() => false);
+}
+// Tint on one frame inside a tinted page, when that frame has loaded: apply() reaches only the frames there at the
+// moment it runs, so one the page made or filled later (a chat pane, an embed) kept the site's colours until the
+// next look switch.
+function frame(wc, f, pal) {
+  if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL()) || !inner(f) || f === wc.mainFrame) return Promise.resolve(false);
+  return f.executeJavaScript(`(${tint.toString()})(${JSON.stringify(pal)})`, true).catch(() => false);
 }
 
 // Runs inside the page: keeps the map of the glass (main.js readGlassNow) and paints the bars from it again.
@@ -678,4 +768,4 @@ const bars = (wc) => (ok(wc) ? wc.executeJavaScript(`(${barRects.toString()})()`
 let src = null;
 const source = () => src || (src = tint.toString());
 
-module.exports = { apply, clear, palette, glass, bars, source };
+module.exports = { apply, frame, clear, palette, glass, bars, source };

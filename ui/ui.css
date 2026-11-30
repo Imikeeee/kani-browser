@@ -28,7 +28,7 @@ svg .fill { fill: currentColor; stroke: none; }
 /* ---------- strip ---------- */
 
 #strip { height: 44px; padding: 6px 8px; display: flex; align-items: center; gap: 4px; -webkit-app-region: drag; }
-#strip button, #tabs, #find { -webkit-app-region: no-drag; }
+#strip button, #tabs { -webkit-app-region: no-drag; }
 #nav, #tools, #win { display: flex; gap: 2px; flex: none; }
 #drag { flex: 1; min-width: 40px; align-self: stretch; }
 #win { margin-left: 8px; }
@@ -100,26 +100,43 @@ span.fav { background: color-mix(in oklch, currentColor 22%, transparent); }
 span.fav.app { background: none; }
 span.fav.app svg { width: 15px; height: 15px; }
 
-#find {
-  display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 6px 0 10px; border-radius: 9px;
-  background: color-mix(in oklch, var(--a2) 92%, var(--b) 4%);
-  border: 1px solid color-mix(in oklch, var(--b) 16%, transparent);
-  overflow: hidden; flex: none;
-}
-#findq, #findr { width: 136px; font-size: 13px; user-select: text; }
-#findr { width: 110px; border-left: 1px solid color-mix(in oklch, var(--b) 14%, transparent); padding-left: 8px; }
-#findq::placeholder, #findr::placeholder { color: var(--b2); }
-#count { color: var(--b2); font-size: 11.5px; min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; margin-right: 2px; }
-#find .fbtn {
-  width: auto; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 5px; font-size: 11.5px;
-  color: var(--b2); display: inline-grid; place-items: center; flex: none;
-}
-#find .fbtn:hover { background: color-mix(in oklch, var(--b) 10%, transparent); color: var(--b); }
-#find .fbtn.on { background: color-mix(in oklch, var(--c) 20%, transparent); color: var(--c); }
-
 /* ---------- stage ---------- */
 
 #stage { position: absolute; inset: 44px 8px 8px 8px; }
+
+/* ---------- find ---------- */
+
+/* Find has a row of its own between the strip and the page: while it is open the page moves down 40px (html.finding,
+   further down) and Find sits in that row, at the right. It was in the strip, where Replace took the tabs' room
+   (11-30). It can not float over the page: a page is a native view above everything drawn here. It is the stage's
+   child, hung above the stage's top edge, so it keeps to the page's right edge beside a dock or a side tab bar. */
+#find {
+  position: absolute; right: 0; top: -38px; z-index: 3; height: 32px; max-width: 100%;
+  display: flex; align-items: center; gap: 2px; padding: 0 4px 0 10px; border-radius: 10px;
+  background: var(--a2); color: var(--b);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 14%, transparent);
+  transition: box-shadow .15s;
+}
+#find:focus-within { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 55%, transparent); }
+#find .fico { flex: none; color: var(--b2); margin-right: 6px; }
+#find .fico svg, #find .fbtn svg { width: 13px; height: 13px; }
+#findq, #findr { flex: 1 1 168px; width: 168px; min-width: 64px; height: 100%; font-size: 13px; user-select: text; }
+#findr { flex-basis: 150px; width: 150px; }
+#findq::placeholder, #findr::placeholder { color: var(--b2); }
+#find-rep { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; height: 100%; }
+#count { flex: none; color: var(--b2); font-size: 11.5px; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; margin: 0 4px; }
+#find .fsep { flex: none; width: 1px; height: 16px; margin: 0 6px; background: color-mix(in oklch, var(--b) 16%, transparent); }
+#find .fbtn {
+  flex: none; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 6px; font-size: 12px;
+  color: var(--b2); display: inline-grid; place-items: center;
+  transition: background .12s, color .12s, transform .12s;
+}
+#find .fbtn.word { padding: 0 9px; font-weight: 500; color: var(--b); }
+#find .fbtn:hover { background: color-mix(in oklch, var(--b) 10%, transparent); color: var(--b); }
+#find .fbtn:active { transform: scale(.92); }
+#find .fbtn.on { background: color-mix(in oklch, var(--c) 20%, transparent); color: var(--c); }
+#find-prev svg { transform: rotate(-90deg); }
+#find-next svg { transform: rotate(90deg); }
 
 /* ---------- Tab bar positions: Top (default) | Bottom | Left | Right ---------- */
 html[data-tab-pos="bottom"] #strip {
@@ -136,6 +153,11 @@ html[data-tab-pos="left"] #strip { left: 0; }
 html[data-tab-pos="right"] #strip { right: 0; }
 html[data-tab-pos="left"] #stage { inset: 8px 8px 8px 224px; }
 html[data-tab-pos="right"] #stage { inset: 8px 224px 8px 8px; }
+/* Find open: its row is the page's top 40px (after the rules above, which it must outweigh) */
+html.finding #stage { top: 84px; }
+html.finding[data-tab-pos="bottom"] #stage,
+html.finding[data-tab-pos="left"] #stage,
+html.finding[data-tab-pos="right"] #stage { top: 48px; }
 
 html[data-tab-pos="left"] #win,
 html[data-tab-pos="right"] #win {
@@ -1476,6 +1498,9 @@ body:is(.clear, .planet):has(#home:not([hidden])) .pane .blank { display: none; 
    that the rows read over the tiles under it. */
 body.clear #bar { background: color-mix(in oklch, var(--b) 10%, transparent); color: var(--b); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 20%, transparent); transition: background .15s; }
 body.clear #bar:not(.empty) { background: color-mix(in oklch, var(--a) 94%, transparent); }
+/* Find, the same veil: it sits on the window's own glass (its row is above the page), so it needs no blur of its own */
+body.clear #find { background: color-mix(in oklch, var(--b) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 20%, transparent); }
+body.clear #find:focus-within { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 46%, transparent); }
 body.clear #q { caret-color: var(--b); }
 body.clear #q::placeholder { color: color-mix(in oklch, var(--b) 55%, transparent); }
 body.clear #q::selection { background: color-mix(in oklch, var(--b) 28%, transparent); }
