@@ -64,6 +64,14 @@ else webFrame.executeJavaScript(swap);
 // Many upload buttons take the window getting focus back as "the file window closed with nothing picked" and throw
 // their file box away. Atrium's window closes a moment before its files arrive here, so the page doesn't hear that
 // focus until the files are in its box.
+// The floating video's "Back to tab" button: Kani's main process brings this tab forward (main.js, tab:pip-back).
+// Any frame (YouTube embeds float from an iframe). Closing it with X pauses the video in Chromium; Back to tab leaves it
+// playing, so a video that stopped right as it came back doesn't pull the tab forward.
+window.addEventListener('leavepictureinpicture', (e) => {
+  const v = e.target;
+  const playing = v && v.paused === false;
+  setTimeout(() => { if (!playing || !v.paused) ipcRenderer.send('tab:pip-back'); }, 50);
+}, true);
 let picking = false;
 window.addEventListener('focus', (e) => { if (picking) e.stopImmediatePropagation(); }, true);
 if (ipcRenderer.sendSync('page:hasAtrium')) {

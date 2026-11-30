@@ -1816,8 +1816,24 @@ function pipAway(t) {
 }
 function pipBack(t) {
   t.pipAuto = false;
-  if (live(t)) t.view.webContents.executeJavaScript('document.pictureInPictureElement && document.exitPictureInPicture()', true).catch(() => {});
+  if (!live(t)) return;
+  // the page hears its video leave the window; this flag tells tab:pip-back it was us, not the "Back to tab" button
+  t.pipClosing = true;
+  t.view.webContents.executeJavaScript('document.pictureInPictureElement && document.exitPictureInPicture()', true)
+    .catch(() => {}).finally(() => setTimeout(() => (t.pipClosing = false), 300));
 }
+// Chromium's "Back to tab" button on the floating video: bring that tab and Kani's window to the front.
+ipcMain.on('tab:pip-back', (e) => {
+  const id = [...tabs.keys()].find((k) => tabs.get(k).view && tabs.get(k).view.webContents === e.sender);
+  const t = tabs.get(id);
+  if (!t || t.pipClosing) return;
+  t.pipAuto = false;
+  if (activeId !== id) activate_(id);
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
 
 // Whether a tab still has its page. Asking a destroyed view for its page throws, so that counts as no.
 const live = (t) => {

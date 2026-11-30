@@ -14,7 +14,7 @@
 // colours for a second, and X's reset left the page white until the next switch.)
 function tint(pal) {
   if (window.__kaniTint && window.__kaniTint.set) return window.__kaniTint.set(pal);
-  const K = (window.__kaniTint = { rec: new WeakMap(), kinds: new Set(), pins: new Set(), queue: new Set(), busy: false, pal: null, sig: '', glass: null });
+  const K = (window.__kaniTint = { rec: new WeakMap(), kinds: new Set(), pins: new Set(), wait: new Set(), litq: new Set(), queue: new Set(), busy: false, pal: null, sig: '', glass: null });
   // Sites also write colours as oklab(), oklch(), color() and the like (X's top bar): a 1px canvas turns those into
   // red, green, blue; each one is worked out once.
   const seen = new Map();
@@ -50,6 +50,24 @@ function tint(pal) {
       if (ratio(m, ground) >= need) return m;
     }
     return K.pal.b;
+  };
+  // A colour pulled toward black (or white) until it reads on a ground the other way round from the look's own.
+  const toward = (c, end, ground, need) => {
+    for (let t = 0; t <= 1; t += 0.1) {
+      const m = mix(c, end, t);
+      if (ratio(m, ground) >= need) return m;
+    }
+    return end;
+  };
+  // A part still showing a solid ground the look's ink can't be read on: a row lit white while it is picked or under
+  // the pointer (Cloudflare's Ctrl+K list, its light footer bars), a ground still fading in when it was read. Clear
+  // painted its white ink on that white. d: it needs dark words, l: light ones.
+  const lit = (el) => {
+    const P = K.pal;
+    if (!P || el === document.documentElement || el === document.body) return null;
+    const bg = parse(getComputedStyle(el).backgroundColor);
+    if (!bg || bg[3] < 0.6 || ratio(P.b, bg) >= 2.5) return null;
+    return light(bg) > 0.5 ? 'd' : 'l';
   };
 
   // The page's own ground, as the site paints it (Kani's sheet is switched off for the moment it takes to read).
@@ -157,7 +175,7 @@ function tint(pal) {
   // The kinds. Ground: m mask icon, o menu or dialog, l line, p pinned bar, f a box laid over other parts, c anything else; then how far it stands
   // from the page's ground (0 is the ground itself, 10 its ink) and how solid it is (of 20). Text: t and how strong
   // (0 like the ground, 10 the ink) or L for coloured words and links set apart; then how solid.
-  const ATTRS = ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv'];
+  const ATTRS = ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv', 'data-kl'];
   const put = (el, a, v) => {
     if (v == null) {
       if (el.hasAttribute(a)) el.removeAttribute(a);
@@ -185,6 +203,7 @@ function tint(pal) {
     const els = [root];
     if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) els.push(el);
     const todo = [];
+    const lits = [];
     for (const el of els) {
       // one odd element must not stop the rest of the page being sorted
       try {
@@ -193,6 +212,13 @@ function tint(pal) {
           const o = read(el);
           if (o) (K.rec.set(el, o), todo.push(el));
         } else if (relook(el, had)) todo.push(el);
+        const o = K.rec.get(el);
+        if (o && !o.pic && !o.svg && !o.mask) {
+          const v = lit(el);
+          if (v !== (o.kl || null)) lits.push([el, o, v]);
+          // its ground is still fading (a row lighting up as it is picked): look again once it has settled
+          if (el.getAnimations && el.getAnimations().length) settle(el);
+        }
       } catch (e) {
         K.err = K.err || String((e && e.stack) || e) + ' @ ' + el.tagName;
       }
@@ -204,6 +230,18 @@ function tint(pal) {
         K.err = K.err || String((e && e.stack) || e) + ' @ ' + el.tagName;
       }
     }
+    for (const [el, o, v] of lits) {
+      o.kl = v;
+      put(el, 'data-kl', v);
+    }
+  };
+  const settle = (el) => {
+    if (K.wait.has(el)) return;
+    K.wait.add(el);
+    setTimeout(() => {
+      K.wait.delete(el);
+      if (el.isConnected) (K.queue.add(el), later());
+    }, 400);
   };
 
   // The sheet: every kind's colours in the look now on. Each rule carries an id it can never match, so it outweighs
@@ -266,6 +304,14 @@ function tint(pal) {
     if (P.see === 'clear') r.push(`*${X},*${X}::before,*${X}::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}`);
     if (K.lp ? light(P.a) < 0.4 : light(P.a) > 0.6) r.push(`img[data-ksv]${X}{filter:invert(1) hue-rotate(180deg)!important}`);
     for (const k of K.kinds) r.push(rule(k));
+    // Words on a ground the look's ink can't be read on (lit() above) take ink checked against that ground, not the
+    // glass. After the kinds and weightier than them, so they win.
+    const dk = toward(light(P.a) < 0.5 ? P.a : [40, 40, 44], [0, 0, 0], [222, 222, 222], 7);
+    const lt = toward(light(P.a) > 0.5 ? P.a : [235, 235, 235], [255, 255, 255], [60, 60, 60], 7);
+    for (const [v, ink, g, end] of [['d', dk, [245, 245, 245], [0, 0, 0]], ['l', lt, [28, 28, 28], [255, 255, 255]]]) {
+      r.push(`[data-kl="${v}"]${X},[data-kl="${v}"]${X} [data-ki]${X}{color:${css(ink)}!important}`);
+      r.push(`[data-kl="${v}"]${X} [data-ki^="L"]${X},[data-kl="${v}"][data-ki^="L"]${X}{color:${css(toward(P.c, end, g, 4.5))}!important}`);
+    }
     K.style.textContent = r.join('\n');
     K.dirty = false;
   };
@@ -324,7 +370,7 @@ function tint(pal) {
     K.lp = light(nb) > 0.5;
     K.drop();
     K.style.sheet.disabled = true;
-    for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv]')) for (const a of ATTRS) el.removeAttribute(a);
+    for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv],[data-kl]')) for (const a of ATTRS) el.removeAttribute(a);
     K.rec = new WeakMap();
     K.pins.clear();
     K.kinds.clear();
@@ -343,7 +389,13 @@ function tint(pal) {
       }
       later();
     });
-    K.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected'] });
+    K.obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected', 'aria-selected', 'data-selected', 'data-highlighted'] });
+    // A row lit only by :hover changes nothing the observer hears: the part under the pointer and a few above it are
+    // looked at again for a ground the ink can't be read on (lit()).
+    document.addEventListener('mouseover', (e) => {
+      for (let el = e.target, i = 0; el && el.nodeType === 1 && i < 4; el = el.parentElement, i++) K.litq.add(el);
+      later();
+    }, { capture: true, passive: true });
     // The page and its body: a change to their style or class may be the site switching its own light or dark.
     K.top = new MutationObserver(() => ((K.recheck = true), later()));
     K.top.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'dark'] });
@@ -359,6 +411,11 @@ function tint(pal) {
       const qd = [...K.queue];
       K.queue.clear();
       for (const n of qd) if (n.isConnected) sweep(n);
+      // just these parts, not all under them (the pointer's way across the page)
+      const lq = [...K.litq].filter((el) => el.isConnected).map((el) => [el, K.rec.get(el)]).filter(([, o]) => o && !o.pic && !o.svg && !o.mask);
+      K.litq.clear();
+      const lv = lq.map(([el]) => lit(el));
+      lq.forEach(([el, o], i) => o.kl !== lv[i] && ((o.kl = lv[i]), put(el, 'data-kl', lv[i])));
       if (K.recheck) (K.recheck = false), rebase();
       if (K.dirty) render();
     });
@@ -476,7 +533,7 @@ function undo() {
   if (K.obs) K.obs.disconnect();
   if (K.top) K.top.disconnect();
   if (K.drop) K.drop();
-  for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv]')) for (const a of ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv']) el.removeAttribute(a);
+  for (const el of document.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv],[data-kl]')) for (const a of ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv', 'data-kl']) el.removeAttribute(a);
   delete window.__kaniTint;
   return true;
 }
