@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/kani-home.jpg" alt="Kani Browser Glass Studio Home" width="100%" />
+  <img src="docs/media/kani-home.png" alt="Kani Browser" width="100%" />
 </p>
 
 ---
