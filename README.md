@@ -17,6 +17,10 @@
   <a href="./SECURITY.md">Security Policy</a>
 </p>
 
+<p align="center">
+  <img src="docs/media/kani-home.jpg" alt="Kani Browser Glass Studio Home" width="100%" />
+</p>
+
 ---
 
 ## Why Kani?
