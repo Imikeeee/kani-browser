@@ -92,11 +92,14 @@ html.is-embed .hero,
 html.is-embed .block-play .block-head,
 html.is-embed .pg-try,
 html.is-embed .pillars,
+html.is-embed .pg-pillars,
 html.is-embed .block-more,
 html.is-embed .block-perf,
 html.is-embed .block-suggest,
 html.is-embed .foot { display: none !important; }
-html.is-embed .block-play { padding: 8px !important; margin: 0 !important; max-width: 100% !important; }
+html.is-embed .block-play { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+html.is-embed .pg-fit { max-width: 100vw !important; }
+html.is-embed .desk { border-radius: 0 !important; }
 html.is-embed body { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) { body::before, body::after { animation: none; } }
@@ -419,11 +422,14 @@ html.is-embed .hero,
 html.is-embed .block-play .block-head,
 html.is-embed .pg-try,
 html.is-embed .pillars,
+html.is-embed .pg-pillars,
 html.is-embed .block-more,
 html.is-embed .block-perf,
 html.is-embed .block-suggest,
 html.is-embed .foot { display: none !important; }
-html.is-embed .block-play { padding: 8px !important; margin: 0 !important; max-width: 100% !important; }
+html.is-embed .block-play { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
+html.is-embed .pg-fit { max-width: 100vw !important; }
+html.is-embed .desk { border-radius: 0 !important; }
 html.is-embed body { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
