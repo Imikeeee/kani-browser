@@ -32,6 +32,7 @@ const I = {
   grid: '<rect x="2.5" y="3" width="4.5" height="4.5" rx="1"/><rect x="9" y="3" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="9.5" width="4.5" height="4.5" rx="1"/>',
   copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>',
   ext: '<path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/>',
+  shield: '<path d="M8 2 3 4v4c0 3 2.1 5 5 6 2.9-1 5-3 5-6V4z"/>',
 };
 const svg = (k) => `<svg viewBox="0 0 16 16" aria-hidden="true">${I[k]}</svg>`;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -72,6 +73,12 @@ const S = {
   mailLay: 'stream', // Stream | Split | Command, as in the real Mail header. Split needs Full.
   place: { mail: 'right', look: 'left', ai: 'right' }, // left | float | full | right, as in the real panel headers
   mailRead: false, // Stream and Command: a message is open over the list
+  tabPos: 'top', // top | bottom | left | right, as Look > Settings > Tab bar
+  compact: false, // Ctrl+Shift+S: the strip lies over the page and hides until the pointer is at its edge
+  twin: false, // Ctrl+Shift+M: the tab as a desktop and a phone, side by side
+  ws: 0, // the workspace in sight (Ctrl+Alt+1..9)
+  shield: false,
+  shieldOn: true,
   nextId: 1,
 };
 
@@ -112,11 +119,21 @@ function meta(at) {
   if (at.page === 'log') return { title: 'Release notes', host: 'kani.prettierweb.com', fav: 'K' };
   if (at.page === 'md') return { title: 'launch.md', host: 'E:/vibecoding/kani', fav: 'M', about: 'A Markdown file Kani opened as a page: a launch checklist with live checkboxes, a code block with a copy button, and Edit to change it in place.' };
   if (at.page === 'peek') return { title: 'Reading list', host: 'kani.prettierweb.com', fav: 'R', about: 'A reading list. Rest on any link for half a second and Link Peek opens a live preview of it over the page.' };
+  if (at.page === 'dev') return { title: 'Hearth Coffee', host: 'localhost:5173', fav: 'H', about: 'A coffee shop site in progress, served from localhost:5173. Press Ctrl+Shift+M and Kani shows it as a desktop and an iPhone side by side, scrolling and following links together.' };
   return { title: 'New tab', host: '', fav: 'N' };
 }
 const here = (t) => t.hist[t.pos];
 const mkTab = (at) => ({ id: S.nextId++, hist: [at], pos: 0 });
 S.tabs = [mkTab({ page: 'web', url: 'https://prettierweb.com/' }), mkTab({ page: 'web', url: 'https://daygo.city/' }), mkTab({ page: 'home' })];
+// Essentials: pinned tabs, drawn as small tiles before the tabs and in sight in every workspace.
+S.tabs.push({ ...mkTab({ page: 'log' }), pin: true }, { ...mkTab({ page: 'web', url: 'https://cantmute.me/' }), pin: true });
+// Workspaces: named sets of tabs in one window. S.tabs is always the Essentials plus the tabs of the one in sight;
+// the others wait here.
+const SPACES = [
+  { name: 'Main', hue: '', tabs: [] },
+  { name: 'Dev', hue: '#ffb048', tabs: [mkTab({ page: 'dev', key: 'home' }), mkTab({ page: 'md' })] },
+  { name: 'Reading', hue: '#ff5ca0', tabs: [mkTab({ page: 'peek' })] },
+];
 
 // The address bar's history: Sean's projects, in the order he would reach for them.
 const SUGGEST = [
@@ -166,11 +183,13 @@ function build() {
     <p class="desk-toast" id="kToast" aria-live="polite"></p>
     <div class="kw" id="kw" role="application" aria-label="Kani Browser, interactive demo">
       <header class="k-strip">
+        <button class="k-ws" data-k="ws" id="kWs" title="Workspace: click to switch (Ctrl+Alt+1 to 9)"><i></i><b></b></button>
         <div class="k-nav">
           <button data-k="back" title="Back (Alt+Left)">${svg('back')}</button>
           <button data-k="fwd" title="Forward (Alt+Right)" disabled>${svg('fwd')}</button>
           <button data-k="reload" title="Reload (Ctrl+R)">${svg('reload')}</button>
         </div>
+        <div class="k-pins" id="kPins"></div>
         <div class="k-tabs" id="kTabs"></div>
         <button class="k-btn" data-k="plus" title="New tab (Ctrl+T)">${svg('plus')}</button>
         <button class="k-untile" data-k="untile" hidden title="Untile all tiled tabs">Untile</button>
@@ -178,6 +197,7 @@ function build() {
         <div class="k-tools">
           <button data-k="over" id="kbOver" title="See every tab, the grid (Ctrl+G)">${svg('grid')}</button>
           <button data-k="mail" id="kbMail" title="Mail: every account in one inbox (Ctrl+M)">${svg('mail')}</button>
+          <button data-k="shield" id="kbShield" title="Kani Shields: what is blocked on this site">${svg('shield')}</button>
           <button data-k="look" id="kbLook" title="Look, settings and every key (Ctrl+,)">${svg('look')}</button>
           <button data-k="ai" id="kbAi" class="k-sep" title="AI Dashboard: ask about this page, give a task (Ctrl+E)">${svg('claude')}</button>
         </div>
@@ -197,6 +217,7 @@ function build() {
         <aside class="k-dock" id="kAi" hidden></aside>
       </div>
       <div class="k-ctx" id="kCtx" role="menu" hidden></div>
+      <div class="k-shield" id="kShield" hidden></div>
     </div>`;
   renderTabs();
   renderPanes();
@@ -208,6 +229,7 @@ function build() {
   wire();
   scale();
   new ResizeObserver(scale).observe(fit);
+  setInterval(tickTasks, 1000);
 }
 
 const $ = (sel, el = desk) => el.querySelector(sel);
@@ -241,7 +263,15 @@ function apply(snap) {
 const tabById = (id) => S.tabs.find((t) => t.id === id);
 function renderTabs() {
   const shown = S.tiled || [S.active];
-  $('#kTabs').innerHTML = S.tabs.map((t) => {
+  const ws = SPACES[S.ws];
+  $('#kWs b').textContent = ws.name;
+  $('#kWs').style.setProperty('--wsc', ws.hue);
+  $('#kPins').innerHTML = S.tabs.filter((t) => t.pin).map((t) => {
+    const m = meta(here(t));
+    const on = t.id === S.active;
+    return `<div class="k-tab k-pin${on ? ' on' : ''}${shown.includes(t.id) && !on ? ' shown' : ''}" data-tab="${t.id}" title="${esc(m.title)}, in Essentials: here in every workspace"><span class="fav">${esc(m.fav)}</span></div>`;
+  }).join('');
+  $('#kTabs').innerHTML = S.tabs.filter((t) => !t.pin).map((t) => {
     const m = meta(here(t));
     const on = t.id === S.active;
     return `
@@ -267,8 +297,12 @@ function renderPanes() {
   box.className = `k-panes${S.over ? ' over' : S.tiled ? ' tiled' : ''}`;
   box.dataset.n = String(shown.length);
   box.style.setProperty('--cols', String(shown.length <= 4 ? 2 : 3));
-  const live = new Set(S.tabs.map((t) => t.id));
-  $$('.k-pane', box).forEach((p) => { if (!live.has(+p.dataset.pane)) p.remove(); });
+  const mine = new Set(S.tabs.map((t) => t.id));
+  const live = new Set([...mine, ...SPACES.flatMap((s) => s.tabs.map((t) => t.id))]);
+  $$('.k-pane', box).forEach((p) => {
+    if (!live.has(+p.dataset.pane)) p.remove();
+    else if (!mine.has(+p.dataset.pane)) { p.hidden = true; p.className = 'k-pane'; } // a tab of another workspace: kept, so its site is not reloaded
+  });
   S.tabs.forEach((t) => {
     let p = $(`[data-pane="${t.id}"]`, box);
     if (!p) {
@@ -306,6 +340,7 @@ function renderPanes() {
   $('#kOverBar').hidden = !S.over;
   $('#kOverN').textContent = `${S.tabs.length} ${S.tabs.length === 1 ? 'tab' : 'tabs'}`;
   $('#kOverUntile').hidden = !S.tiled;
+  renderTwin();
 }
 
 function setActive(id) {
@@ -338,6 +373,12 @@ function untile() {
 function closeTab(id) {
   const i = S.tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
+  if (S.tabs[i].pin) {
+    const next = S.tabs.find((t) => !t.pin);
+    toast('Essentials stay put. Unpin one to close it.');
+    if (S.active === id && next) setActive(next.id);
+    return;
+  }
   S.tabs.splice(i, 1);
   if (!S.tabs.length) S.tabs.push(mkTab({ page: 'home' }));
   if (S.tiled && S.tiled.includes(id)) {
@@ -361,7 +402,7 @@ function tabFor(at) {
   const key = paneKey(at);
   let t = S.tabs.find((x) => paneKey(here(x)) === key);
   if (!t) {
-    if (S.tabs.length >= MAX_TABS) closeTab(S.tabs.find((x) => x.id !== S.active).id);
+    if (S.tabs.length >= MAX_TABS) closeTab(S.tabs.find((x) => x.id !== S.active && !x.pin).id);
     t = mkTab(at);
     S.tabs.push(t);
   }
@@ -412,8 +453,15 @@ function openCtx(id, x, y) {
     ${inGroup ? item('untile', 'Untile', 'Shift+Click') : item('tile', 'Tile beside', 'Shift+Click', alone)}
     ${S.tiled ? item('untileall', 'Untile all') : ''}
     <hr>
+    ${item(t.pin ? 'unpin' : 'pin', t.pin ? 'Unpin from Essentials' : 'Pin to Essentials')}
+    ${t.pin ? '' : SPACES.map((s, i) => (i === S.ws ? '' : item(`move${i}`, `Move to ${esc(s.name)}`))).join('')}
+    <hr>
     ${item('dup', 'Duplicate tab', '', S.tabs.length >= MAX_TABS)}
     ${item('close', 'Close tab', 'Ctrl+W')}`;
+  placeCtx(x, y);
+}
+function placeCtx(x, y) {
+  const el = $('#kCtx');
   el.hidden = false;
   const kw = $('#kw');
   const r = kw.getBoundingClientRect();
@@ -448,7 +496,167 @@ function ctxDo(act) {
   if (act === 'untileall') return untile();
   if (act === 'dup') return duplicateTab(id);
   if (act === 'close') return closeTab(id);
+  if (act === 'pin' || act === 'unpin') {
+    const t = tabById(id);
+    if (act === 'pin') { t.pin = true; S.tiled = null; } else delete t.pin;
+    toast(act === 'pin' ? 'Pinned to Essentials: here in every workspace' : 'Back among the tabs');
+    renderTabs();
+    return renderPanes();
+  }
+  if (act.startsWith('move')) return moveTab(id, +act.slice(4));
   return undefined;
+}
+
+/* ---------- workspaces (Ctrl+Alt+1..9) ---------- */
+function setWs(i, quiet) {
+  if (!SPACES[i] || i === S.ws) return;
+  const from = SPACES[S.ws];
+  from.tabs = S.tabs.filter((t) => !t.pin);
+  from.active = S.active;
+  from.tiled = S.tiled;
+  const to = SPACES[i];
+  if (!to.tabs.length) to.tabs = [mkTab({ page: 'home' })];
+  S.ws = i;
+  S.tabs = [...S.tabs.filter((t) => t.pin), ...to.tabs];
+  S.active = S.tabs.some((t) => t.id === to.active) ? to.active : to.tabs[0].id;
+  S.tiled = to.tiled && to.tiled.every((id) => tabById(id)) ? to.tiled : null;
+  to.tabs = [];
+  S.over = false;
+  closeBar();
+  closePeek();
+  renderTabs();
+  renderPanes();
+  if (!quiet) toast(`${to.name} workspace · Ctrl+Alt+${i + 1}`);
+}
+function moveTab(id, i) {
+  const at = S.tabs.findIndex((t) => t.id === id);
+  if (at < 0 || !SPACES[i]) return;
+  const [t] = S.tabs.splice(at, 1);
+  SPACES[i].tabs.push(t);
+  if (!S.tabs.some((x) => !x.pin)) S.tabs.push(mkTab({ page: 'home' }));
+  if (S.tiled) { S.tiled = S.tiled.filter((x) => x !== id); if (S.tiled.length < 2) S.tiled = null; }
+  if (S.active === id) S.active = (S.tabs.find((x) => !x.pin) || S.tabs[0]).id;
+  toast(`Moved to ${SPACES[i].name}`);
+  renderTabs();
+  renderPanes();
+}
+function openWsMenu() {
+  const el = $('#kCtx');
+  el.innerHTML = `<p class="ctx-head">Workspaces</p>${SPACES.map((s, i) => `<button role="menuitem" data-wsgo="${i}"${i === S.ws ? ' class="sel"' : ''}><span><i class="ws-dot"${s.hue ? ` style="background:${s.hue}"` : ''}></i>${esc(s.name)}</span><kbd>Ctrl+Alt+${i + 1}</kbd></button>`).join('')}`;
+  const r = $('#kWs').getBoundingClientRect();
+  placeCtx(r.left, r.bottom + 6 * deskScale);
+}
+
+/* ---------- where the tab bar sits, and Compact (Ctrl+Shift+S) ---------- */
+function setTabPos(p) {
+  S.tabPos = p;
+  $('#kw').dataset.tabpos = p;
+}
+let stripT = 0;
+function stripShow(on) {
+  clearTimeout(stripT);
+  const kw = $('#kw');
+  if (on) return kw.classList.add('strip-on');
+  stripT = setTimeout(() => { if (!S.bar && $('#kCtx').hidden) kw.classList.remove('strip-on'); }, 320);
+  return undefined;
+}
+function setCompact(on) {
+  S.compact = on ?? !S.compact;
+  const kw = $('#kw');
+  kw.classList.toggle('compact', S.compact);
+  kw.classList.toggle('strip-on', S.compact);
+  clearTimeout(stripT);
+  // let the strip be seen lying over the page, then let it go
+  if (S.compact) stripT = setTimeout(() => stripShow(false), 1100);
+}
+
+/* ---------- Live Mobile Twin (Ctrl+Shift+M): the tab as a desktop and an iPhone ---------- */
+function renderTwin() {
+  const box = $('#kPanes');
+  let el = $('#kTwin');
+  const t = tabById(S.active);
+  const show = S.twin && !S.over && !S.tiled && !!t;
+  box.classList.toggle('twin', show);
+  if (!show) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'k-twin';
+    el.id = 'kTwin';
+    el.innerHTML = `<p class="tw-cap"><b>iPhone</b><span>390 × 844</span><button data-k="twin" title="Close the twin (Ctrl+Shift+M)">${svg('close')}</button></p>
+      <div class="tw-phone"><i class="tw-island"></i><div class="tw-fit"><div class="pg tw-screen" data-lenis-prevent></div></div></div>`;
+    box.append(el);
+  }
+  const at = here(t);
+  const key = paneKey(at);
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  const sc = $('.tw-screen', el);
+  sc.className = `pg tw-screen${at.page === 'web' ? ' pg-web' : ''}`;
+  sc.innerHTML = PAGES[at.page](at);
+  sc.scrollTop = 0;
+}
+function setTwin(on) {
+  S.twin = on ?? !S.twin;
+  if (S.twin) { S.tiled = null; S.over = false; }
+  renderTabs();
+  renderPanes();
+}
+// Scroll either screen and the other follows, by how far down the page it is.
+const twLock = { el: null, until: 0 };
+function twinScroll(e) {
+  if (!S.twin) return;
+  const a = $('.k-pane.on > .pg');
+  const b = $('#kTwin .tw-screen');
+  const from = e.target;
+  if (!a || !b || (from !== a && from !== b)) return;
+  const now = performance.now();
+  if (twLock.el === from && now < twLock.until) return;
+  const to = from === a ? b : a;
+  const max = from.scrollHeight - from.clientHeight;
+  const top = max > 0 ? (from.scrollTop / max) * (to.scrollHeight - to.clientHeight) : 0;
+  if (Math.abs(to.scrollTop - top) < 1) return;
+  twLock.el = to;
+  twLock.until = now + 140;
+  to.scrollTop = top;
+}
+
+/* ---------- Kani Shields ---------- */
+function openShield(demo) {
+  const el = $('#kShield');
+  const host = meta(atOf()).host || 'this tab';
+  const on = S.shieldOn;
+  const row = (b, s) => `<li>${svg('check')}<div><b>${b}</b><span>${s}</span></div></li>`;
+  el.dataset.demo = demo ? '1' : '';
+  el.innerHTML = `
+    <div class="sd-head"><b>Kani Shields</b><span>${esc(host)}</span><button class="tog${on ? ' on' : ''}" data-k="shieldtog">${on ? 'On' : 'Off'}</button></div>
+    ${demo && on ? '<p class="sd-link"><s>daygo.city/?utm_source=mail&amp;fbclid=Iw4r9</s><b>daygo.city/</b><span>Cleaned before the request left</span></p>' : ''}
+    <ul class="sd-list${on ? '' : ' off'}">
+      ${row('Ads and trackers blocked', '29 of 29 test addresses in the bench')}
+      ${row('Tracking tags cut from links', 'utm, fbclid, gclid and the rest')}
+      ${row('Sec-GPC: 1', 'Sent with every request: do not sell or share')}
+      ${row('WebRTC IP lock', 'Calls cannot leak your real address')}
+    </ul>`;
+  const fresh = !S.shield;
+  S.shield = true;
+  el.hidden = false;
+  $('#kbShield').classList.add('live');
+  const kw = $('#kw');
+  const kr = kw.getBoundingClientRect();
+  const r = $('#kbShield').getBoundingClientRect();
+  const W = el.offsetWidth;
+  const H = el.offsetHeight;
+  const x = (r.left + r.width / 2 - kr.left) / deskScale - W / 2;
+  const below = (r.bottom - kr.top) / deskScale + 8;
+  el.style.left = `${Math.min(Math.max(x, 8), kw.clientWidth - W - 8)}px`;
+  el.style.top = `${Math.max(8, below + H > kw.clientHeight - 8 ? (r.top - kr.top) / deskScale - H - 8 : below)}px`;
+  if (fresh) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
+}
+function closeShield() {
+  if (!S.shield) return false;
+  S.shield = false;
+  $('#kShield').hidden = true;
+  $('#kbShield').classList.remove('live');
+  return true;
 }
 
 /* ---------- the tab grid (Ctrl+G) ---------- */
@@ -727,6 +935,22 @@ npm run app</code></pre></div>
       <p>The songs live on <a class="pk-link" data-peek="cantmute.me">CantMute.me</a>, each one a form in a living sky.</p>
       <p>Everything else, the browser included, is on <a class="pk-link" data-peek="prettierweb.com">PrettierWeb</a>.</p>
     </article>`,
+  dev: (at) => {
+    const v = DEV[at.key] || DEV.home;
+    return `
+    <nav class="site-nav dev-nav"><b>Hearth Coffee</b>${Object.entries(DEV).map(([k, x]) => `<a data-dev="${k}"${x === v ? ' class="on"' : ''}>${x.nav}</a>`).join('')}<button class="site-cta" data-dev="menu">Order ahead</button></nav>
+    <article class="site-art dev-art">
+      <p class="site-kick">localhost:5173 · your dev server</p>
+      <h1>${v.h}</h1>
+      <p class="site-lede">${v.lede}</p>
+      <div class="site-cards">${v.cards.map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join('')}</div>
+      ${v.body.map((p) => `<p>${p}</p>`).join('')}
+      <blockquote>${v.quote}</blockquote>
+      ${v.more.map((p) => `<p>${p}</p>`).join('')}
+      <h2>This week at Hearth</h2>
+      ${WEEK.map(([d, b, t]) => `<div class="log"><span class="ver">${d}</span><div><b>${b}</b><p>${t}</p></div></div>`).join('')}
+    </article>`;
+  },
   home: () => `
     <div class="site-home">
       <button class="home-q" data-k="bar">${svg('search')}<span>Search, type an address, or &gt; for every command</span><kbd>Ctrl L</kbd></button>
@@ -734,6 +958,43 @@ npm run app</code></pre></div>
         ${SUGGEST.map((x, i) => `<button data-go="${i}"><i>${esc(x.fav)}</i>${esc(x.name)}</button>`).join('')}
       </div>
     </div>`,
+};
+
+const devLink = (k, t) => `<a class="pk-link" data-dev="${k}">${t}</a>`;
+const WEEK = [
+  ['Tue', 'Roast day', 'The whole street smells of it by nine. Fresh bags on the shelf from noon.'],
+  ['Thu', 'Cupping at five', 'Six coffees, one table, no wrong answers. Free, bring a friend.'],
+  ['Sat', 'Second oven', 'Twice the buns, and the almond croissants come back.'],
+  ['Sun', 'Slow morning', 'Filter only until ten. Papers on the counter, music low.'],
+];
+const DEV = {
+  home: {
+    nav: 'Home',
+    h: 'Coffee worth the walk',
+    lede: `Roasted on Tuesdays, poured every morning from seven. See the ${devLink('menu', 'menu')} or ${devLink('visit', 'find us')}.`,
+    cards: [['Oat flat white', 'The one everybody orders. Soft, short, never bitter.'], ['Cardamom bun', 'Baked at six. Gone by ten most days.'], ['Beans to go', 'Whole or ground, in a tin you bring back.']],
+    body: ['Hearth is a small room with a long counter and one very loud grinder. We buy from two farms, roast in small lots and write the date on every bag.', 'Come in for a cup, stay for the window seat. There is always a bun warm if you are early enough.'],
+    quote: 'Scroll this page on either screen. The other one keeps up.',
+    more: ['We open at seven on weekdays and eight at the weekend. Dogs are welcome, laptops are welcome, and the wifi password is on the chalkboard.', `Order ahead from the ${devLink('menu', 'menu')} and it is on the counter when you walk in.`],
+  },
+  menu: {
+    nav: 'Menu',
+    h: 'The menu',
+    lede: `Short on purpose. Everything here is made behind the counter. Back to ${devLink('home', 'the front page')}.`,
+    cards: [['Espresso', 'Double shot, bright and sweet.'], ['Flat white', 'Oat, whole or none at all.'], ['Filter', 'Two farms, changed every week.']],
+    body: ['From the oven: cardamom bun, almond croissant, seeded rye with salted butter.', 'Cold: iced filter over one big cube, tonic and espresso, a small glass of milk for whoever came with you.'],
+    quote: 'Click a link on the phone. The desktop goes there too.',
+    more: ['Every drink is one size. Every bag of beans is 250 grams and has the roast date written on it by hand.', `Tell us you are coming on the ${devLink('visit', 'visit page')}.`],
+  },
+  visit: {
+    nav: 'Visit',
+    h: 'Find us',
+    lede: `The green door between the bike shop and the bakery. Read the ${devLink('menu', 'menu')} on the way.`,
+    cards: [['Weekdays', 'Seven until four.'], ['Weekends', 'Eight until three.'], ['Holidays', 'Closed, mostly.']],
+    body: ['There are bike racks out front and a bus stop on the corner. Parking is free on the side street after ten.', 'We take cards, phones and exact change. Tins come back for a discount.'],
+    quote: 'Back, forward and reload move both screens together.',
+    more: ['Groups of six or more: write first and we will keep the window table.', `Start again from ${devLink('home', 'the front page')}.`],
+  },
 };
 
 /* ---------- address bar ---------- */
@@ -745,6 +1006,10 @@ const CMDS = [
   { label: 'Open tab grid', sub: 'Ctrl+G', run: () => setOver(true) },
   { label: 'Open mail', sub: 'Ctrl+M', run: () => { if (S.over) setOver(false); setOpen('mail', true); } },
   { label: 'Copy clean link', sub: 'Ctrl+Shift+C', run: () => copyClean() },
+  { label: 'Mobile twin', sub: 'Ctrl+Shift+M', run: () => setTwin() },
+  ...['Top', 'Bottom', 'Left', 'Right'].map((p) => ({ label: `Tabs: ${p}`, sub: 'Tab bar', run: () => setTabPos(p.toLowerCase()) })),
+  { label: 'Compact mode', sub: 'Ctrl+Shift+S', run: () => setCompact() },
+  { label: 'Shields', sub: 'This site', run: () => openShield() },
 ];
 function copyClean() {
   const t = tabById(S.active);
@@ -798,6 +1063,7 @@ function openBar() {
     <p class="k-note" id="kNote" hidden>Demo sandbox allows PrettierWeb, Daygo City and CantMute.me. <a href="${DOWNLOAD}" target="_blank" rel="noopener noreferrer">Download Kani</a> for the full web.</p>
     <div class="k-sug" id="kSug"></div>`;
   el.hidden = false;
+  if (S.compact) stripShow(true);
   renderBarList();
   const inp = $('#kGoIn');
   inp.focus({ preventScroll: true });
@@ -808,6 +1074,7 @@ function closeBar() {
   S.bar = false;
   $('#kBar').hidden = true;
   $('#kBar').innerHTML = '';
+  if (S.compact) stripShow(false);
 }
 function runCmd(c) {
   closeBar();
@@ -915,6 +1182,99 @@ const ACCTS = {
 };
 let chatProject = 'This page';
 
+/* ---------- Mission Control: one live card a task, each with its own Steer, Pause, Stop and Focus ---------- */
+const seedTasks = () => [
+  { id: 1, title: 'Find Balboa Park on Daygo City', state: 'working', secs: 4, open: true, model: 'Opus 5.5 · Low', tab: { page: 'web', url: 'https://daygo.city/' },
+    steps: [['Opened', 'daygo.city'], ['Read the buttons on', 'Daygo City']],
+    script: [['Typed', '"Balboa Park"'], ['Clicked', 'the first result'], ['Zoomed', 'in on the park'], ['Read', 'what is around it']],
+    answer: 'Balboa Park is in the middle of the Daygo City tab.' },
+  { id: 2, title: 'Fill the expense form for November', state: 'waiting', secs: 96, model: 'Sonnet 5.5 · Medium',
+    steps: [['Opened', 'the expense form'], ['Typed', '"November"'], ['Asked you', 'for the missing receipt']], script: [['Typed', 'the totals'], ['Clicked', '"Submit"']], answer: 'Form sent.' },
+  { id: 3, title: 'Unsubscribe from 9 newsletters', state: 'paused', secs: 212, model: 'Haiku 5.5 · Low',
+    steps: [['Opened', 'Mail'], ['Clicked', '"Unsubscribe"'], ['Paused', '4 of 9 done']], script: [['Clicked', '"Unsubscribe"'], ['Clicked', '"Unsubscribe"'], ['Read', 'the last five']], answer: '9 of 9 gone.' },
+];
+let TASKS = seedTasks();
+let taskId = 10;
+const STATE = { working: 'Working', paused: 'Paused', waiting: 'Waiting', done: 'Done', stopped: 'Stopped' };
+const clock = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+const alive = (t) => t.state === 'working' || t.state === 'paused' || t.state === 'waiting';
+function tasksHtml() {
+  const count = (st) => TASKS.filter((t) => t.state === st).length;
+  const sum = ['working', 'waiting', 'paused'].map((st) => `${count(st)} ${st}`).join(' · ');
+  return `<div class="tk-sum"><b>${sum}</b><button class="kb sm" data-tk="stopall"${TASKS.some(alive) ? '' : ' disabled'}>Stop all</button></div>${TASKS.map((t) => {
+    const steps = t.open ? t.steps : t.steps.slice(-1);
+    return `<div class="tk tk-${t.state}${t.open ? ' open' : ''}" data-task="${t.id}">
+      <div class="tk-top"><i class="tk-dot"></i><b>${STATE[t.state]}</b><span class="tk-clock">${clock(t.secs)}</span><em>${esc(t.model)}</em></div>
+      <button class="tk-title" data-tkopen="${t.id}" title="${t.open ? 'Show less' : 'Show every step'}">${esc(t.title)}</button>
+      <div class="tk-steps">${steps.map(([b, x]) => `<p><b>${esc(b)}</b> ${esc(x)}</p>`).join('')}${t.state === 'done' && t.open ? `<p class="tk-ans">${esc(t.answer)}</p>` : ''}</div>
+      ${alive(t) ? `<div class="tk-acts"><button class="kb sm" data-tk="pause">${t.state === 'working' ? 'Pause' : t.state === 'waiting' ? 'Continue' : 'Resume'}</button><button class="kb sm" data-tk="stop">Stop</button><button class="kb sm" data-tk="focus">Focus</button></div>` : ''}
+      ${alive(t) && t.open ? `<form class="tk-steer" data-steer="${t.id}"><input placeholder="Steer it while it works" autocomplete="off" spellcheck="false" aria-label="Steer this task"><button class="kb sm" type="submit">Send</button></form>` : ''}
+    </div>`;
+  }).join('')}`;
+}
+// Repaint the cards, keeping whatever is being typed into a Steer field.
+function paintTasks() {
+  const body = $('#kAiBody');
+  if (!body || S.aiTab !== 'tasks') return;
+  const inp = document.activeElement?.closest?.('.tk-steer') ? document.activeElement : null;
+  const keep = inp && { id: inp.closest('[data-task]').dataset.task, v: inp.value, a: inp.selectionStart, b: inp.selectionEnd };
+  body.innerHTML = tasksHtml();
+  if (!keep) return;
+  const again = $(`[data-task="${keep.id}"] .tk-steer input`, body);
+  if (!again) return;
+  again.value = keep.v;
+  again.focus({ preventScroll: true });
+  again.setSelectionRange(keep.a, keep.b);
+}
+function tickTasks() {
+  if (!S.ai || S.aiTab !== 'tasks' || document.hidden) return;
+  let repaint = false;
+  for (const t of TASKS) {
+    if (t.state !== 'working') continue;
+    t.secs += 1;
+    if (t.secs % 2) {
+      const c = $(`[data-task="${t.id}"] .tk-clock`);
+      if (c) c.textContent = clock(t.secs);
+      continue;
+    }
+    if (t.script.length) t.steps.push(t.script.shift());
+    else t.state = 'done';
+    repaint = true;
+  }
+  if (repaint) paintTasks();
+}
+function addTask(q) {
+  if (!q) return;
+  TASKS.forEach((t) => { t.open = false; });
+  const said = q.split(/\s+/).slice(0, 3).join(' ');
+  TASKS.unshift({ id: taskId++, title: q, state: 'working', secs: 0, open: true, model: `${S.model} · ${S.effort}`,
+    steps: [['Opened', 'a tab group of its own']],
+    script: [['Read the buttons on', 'the page'], ['Typed', `"${said}"`], ['Clicked', '"Search"'], ['Scrolled', '40% down'], ['Read', 'the results']],
+    answer: 'That is where the demo ends. In Kani this runs in real tabs while you watch.' });
+  paintTasks();
+}
+function taskDo(act, id) {
+  if (act === 'stopall') TASKS.filter(alive).forEach((t) => { t.state = 'stopped'; t.steps.push(['Stopped', 'by you']); });
+  const t = TASKS.find((x) => x.id === id);
+  if (t && act === 'pause') {
+    const run = t.state !== 'working';
+    t.state = run ? 'working' : 'paused';
+    t.steps.push(run ? ['Resumed', 'by you'] : ['Paused', 'by you']);
+  }
+  if (t && act === 'stop') { t.state = 'stopped'; t.steps.push(['Stopped', 'by you']); }
+  if (t && act === 'focus') {
+    if (t.tab) { if (S.ws !== 0) setWs(0, true); S.over = false; setActive(tabFor(t.tab).id); }
+    toast(t.tab ? 'Focus: the tab this task is working in' : 'Focus brings the task\'s own tabs to the front');
+  }
+  paintTasks();
+}
+function steer(id, text) {
+  const t = TASKS.find((x) => x.id === id);
+  if (!t || !text) return;
+  t.steps.push(['You said', `"${text}"`]);
+  paintTasks();
+}
+
 function renderAi() {
   const el = $('#kAi');
   const a = ACCTS[S.acct];
@@ -926,14 +1286,14 @@ function renderAi() {
       <button class="sh-ico" data-k="ai" title="Close (Ctrl+E)">${svg('close')}</button>
       <div class="ai-tabs">${[['page', 'This page'], ['tasks', 'Tasks'], ['hub', 'Hub']].map(([k, n]) => `<button data-aitab="${k}" class="${S.aiTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     </div>
-    <div class="ai-sub">
+    <div class="ai-sub"${S.aiTab === 'tasks' ? ' hidden' : ''}>
       <button class="ai-chat" data-k="chatmenu"><b>${esc(chatProject)}</b><span>New chat</span>${svg('down')}</button>
       ${S.chatMenu ? `<div class="pop ai-menu">${PROJECTS.map(([n, d]) => `<button data-proj="${esc(n)}" class="${n === chatProject ? 'sel' : ''}"><b>${esc(n)}</b><span>${esc(d)}</span></button>`).join('')}</div>` : ''}
     </div>
     <div class="ai-body" data-lenis-prevent id="kAiBody">${aiBody()}</div>
     <div class="ai-foot">
       <div class="ai-browser"><b>Your browser</b><span>Claude can open, click and type</span><button class="tog${S.browserOn ? ' on' : ''}" data-k="browser">${S.browserOn ? 'On' : 'Off'}</button></div>
-      <form class="ai-ask" id="kAsk"><input id="kAskIn" placeholder="${S.aiTab === 'tasks' ? 'Give a task' : 'Ask about this page'}" autocomplete="off" spellcheck="false"><button type="submit" title="Send (Enter)">${svg('send')}</button></form>
+      <form class="ai-ask" id="kAsk"><input id="kAskIn" placeholder="${S.aiTab === 'tasks' ? 'New task: what should it do?' : 'Ask about this page'}" autocomplete="off" spellcheck="false"><button type="submit" title="Send (Enter)">${svg('send')}</button></form>
       <div class="ai-meta">
         <span class="sh-ico">${svg('clip')}</span>
         <button class="ai-model" data-k="picker"><i>${S.acct}</i><b>${S.model}</b><span>${S.effort}</span></button>
@@ -959,14 +1319,11 @@ function modelRows(q) {
     .map(([n, d]) => `<button data-model="${n}" class="${S.model === n ? 'on' : ''}"><b>${n}</b><span>${d}</span>${S.model === n ? svg('check') : ''}</button>`).join('') || '<p class="pk-none">No model by that name</p>';
 }
 function aiBody() {
-  if (S.aiTab === 'tasks') {
-    return `<div class="ai-task"><div><b>Find a cheaper flight to Lisbon</b><span>Running in 2 tabs · comparing 14 fares</span></div><i class="run"></i></div>
-      <div class="ai-task"><div><b>Unsubscribe from 9 newsletters</b><span>Done · 9 of 9</span></div>${svg('check')}</div>
-      <div class="ai-task"><div><b>Fill the expense form for November</b><span>Waiting for you · receipt needed</span></div><i class="wait"></i></div>
-      <button class="kb wide">Pause every task</button>`;
-  }
+  if (S.aiTab === 'tasks') return tasksHtml();
   if (S.aiTab === 'hub') {
-    return `<div class="ai-hub"><div><b>1</b><span>task running</span></div><div><b>3</b><span>T3 Code chats</span></div><div><b>${S.tabs.length}</b><span>tabs open</span></div></div>
+    const going = TASKS.filter((t) => t.state === 'working').length;
+    return `<div class="ai-hub"><div><b>${going}</b><span>${going === 1 ? 'task' : 'tasks'} running</span></div><div><b>3</b><span>T3 Code chats</span></div><div><b>${S.tabs.length}</b><span>tabs open</span></div></div>
+      <div class="ai-task"><div><b>kani MCP</b><span>A local server on this machine. Claude Code or any MCP client can open, read, click and type in Kani.</span></div><i class="run"></i></div>
       ${PROJECTS.slice(1, 5).map(([n, d]) => `<div class="ai-task"><div><b>${esc(n)}</b><span>${esc(d)}</span></div></div>`).join('')}`;
   }
   const intro = '<p class="ai-intro">Claude sees the tab you are on when you ask about it, rings the thing to press, and can open pages, click and type in tabs of its own while you watch. Pause stops it from anywhere. Every page chat is kept in T3 under Kani chats.</p>';
@@ -1153,6 +1510,11 @@ function wire() {
   desk.addEventListener('click', (e) => {
     const ci = e.target.closest('#kCtx button[data-ctx]');
     if (ci) return ctxDo(ci.dataset.ctx);
+    const wi = e.target.closest('#kCtx button[data-wsgo]');
+    if (wi) { closeCtx(); return setWs(+wi.dataset.wsgo); }
+    if (S.shield && !e.target.closest('#kShield, #kbShield')) closeShield();
+    const dv = e.target.closest('[data-dev]');
+    if (dv) { e.preventDefault(); return navigate({ page: 'dev', key: dv.dataset.dev }); }
     if (e.target.closest('#kCtx')) return undefined;
     if (S.over) {
       const card = e.target.closest('.k-pane');
@@ -1190,6 +1552,8 @@ function wire() {
     if (d.surf) { S.surface = d.surf; return apply(); }
     if (d.tones !== undefined) { S.tones = +d.tones; return syncLook(); }
     if (d.aitab) { S.aiTab = d.aitab; S.picker = S.chatMenu = false; return renderAi(); }
+    if (d.tk) return taskDo(d.tk, +t.closest('[data-task]')?.dataset.task);
+    if (d.tkopen) { TASKS.forEach((x) => { x.open = x.id === +d.tkopen && !x.open; }); return paintTasks(); }
     if (d.proj) { chatProject = d.proj; S.chatMenu = false; S.chat = []; return renderAi(); }
     if (d.acct) { S.acct = d.acct; return renderAi(); }
     if (d.model) { S.model = d.model; return renderAi(); }
@@ -1217,6 +1581,10 @@ function wire() {
     if (S.picker && k !== 'picker' && !t.closest('.picker')) S.picker = false;
     switch (k) {
       case 'look': case 'mail': case 'ai': return setOpen(k);
+      case 'ws': return openWsMenu();
+      case 'twin': return setTwin();
+      case 'shield': return S.shield ? closeShield() : openShield();
+      case 'shieldtog': S.shieldOn = !S.shieldOn; toast(S.shieldOn ? 'Shields on for this site' : 'Shields paused for this site'); return openShield($('#kShield').dataset.demo === '1');
       case 'plus': return newTab();
       case 'bar': return openBar();
       case 'back': return step(-1);
@@ -1235,6 +1603,9 @@ function wire() {
         const f = $('iframe', pg);
         if (f) f.src = here(tabById(S.active)).url;
         pg.classList.remove('reload'); void pg.offsetWidth; pg.classList.add('reload');
+        // the phone reloads with the page it mirrors
+        const tw = $('#kTwin');
+        if (tw) { delete tw.dataset.key; renderTwin(); const sc = $('.tw-screen', tw); sc.classList.remove('reload'); void sc.offsetWidth; sc.classList.add('reload'); }
         return;
       }
       default: return undefined;
@@ -1273,11 +1644,34 @@ function wire() {
   desk.addEventListener('submit', (e) => {
     e.preventDefault();
     if (e.target.id === 'kGo') return barGo();
+    if (e.target.dataset.steer) {
+      const box = $('input', e.target);
+      const text = box.value.trim();
+      box.value = '';
+      return steer(+e.target.dataset.steer, text);
+    }
     const inp = $('#kAskIn');
     const q = inp.value.trim();
     inp.value = '';
-    ask(q);
+    return S.aiTab === 'tasks' ? addTask(q) : ask(q);
   });
+
+  // Live Mobile Twin: scroll does not bubble, so listen on the way down.
+  desk.addEventListener('scroll', twinScroll, true);
+
+  // Compact: the strip comes back while the pointer is within 10 points of its edge, or on it.
+  const kwEl = $('#kw');
+  const nearEdge = (e) => {
+    if (!S.compact) return;
+    const r = kwEl.getBoundingClientRect();
+    const x = (e.clientX - r.left) / deskScale;
+    const y = (e.clientY - r.top) / deskScale;
+    const d = { top: y, bottom: kwEl.clientHeight - y, left: x, right: kwEl.clientWidth - x }[S.tabPos];
+    stripShow(d < 10 || !!e.target.closest('.k-strip, #kCtx'));
+  };
+  kwEl.addEventListener('pointermove', nearEdge);
+  kwEl.addEventListener('pointerdown', nearEdge);
+  kwEl.addEventListener('pointerleave', () => { if (S.compact) stripShow(false); });
 
   // Link Peek: rest on a link for half a second.
   desk.addEventListener('mouseover', (e) => {
@@ -1322,6 +1716,7 @@ function wire() {
     if (e.target.isContentEditable) return;
     if (e.key === 'Escape') {
       if (closeCtx()) return undefined;
+      if (closeShield()) return undefined;
       if (!$('#kPeek').hidden) return closePeek();
       if (S.bar) return closeBar();
       if (S.over) return setOver(false);
@@ -1332,6 +1727,9 @@ function wire() {
       return undefined;
     }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); return copyClean(); }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); return setTwin(); }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); return setCompact(); }
+    if ((e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); return setWs(+e.code.slice(5) - 1); }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return undefined;
     const key = e.key.toLowerCase();
     if (key === 'l') { e.preventDefault(); return S.bar ? $('#kGoIn').select() : openBar(); }
@@ -1357,15 +1755,22 @@ function openSite(host) {
 function fillTabs() {
   const extra = [{ page: 'log' }, { page: 'md' }, { page: 'peek' }, { page: 'web', url: 'https://cantmute.me/' }];
   for (const at of extra) {
-    if (S.tabs.length >= 4) break;
+    if (S.tabs.filter((t) => !t.pin).length >= 4) break;
     if (!S.tabs.some((t) => paneKey(here(t)) === paneKey(at))) S.tabs.push(mkTab(at));
   }
 }
 
 // Each item in the feature band runs here, in the window.
+let runSeq = 0;
 function run(f) {
+  const seq = ++runSeq; // a newer run calls off whatever an older one still had planned
+  const later = (ms, fn) => setTimeout(() => { if (seq === runSeq) fn(); }, ms);
   closeBar();
   closePeek();
+  closeShield();
+  if (f !== 'edge' && S.compact) setCompact(false);
+  if (f !== 'twin' && S.twin) S.twin = false;
+  if ((f === 'twin' || f === 'edge') && S.ai) setOpen('ai', false); // both need the room
   if (f !== 'grid' && S.over) S.over = false;
   if (f !== 'mail' && S.mail) setOpen('mail', false);
   if (S.look) setOpen('look', false);
@@ -1377,7 +1782,7 @@ function run(f) {
   if (f === 'tile') {
     fillTabs();
     S.tiled = null;
-    const ids = S.tabs.slice(0, 4).map((t) => t.id);
+    const ids = S.tabs.filter((t) => !t.pin).slice(0, 4).map((t) => t.id);
     S.active = ids[0];
     renderTabs();
     renderPanes();
@@ -1399,6 +1804,53 @@ function run(f) {
     renderTabs();
     renderPanes();
     return setOs(S.os === 'win' ? 'linux' : 'win');
+  }
+  if (f === 'twin') {
+    // the dev server lives in the Dev workspace
+    if (S.ws !== 1) setWs(1, true);
+    S.tiled = null;
+    S.active = tabFor({ page: 'dev', key: 'home' }).id;
+    setTwin(true);
+    toast('Scroll either screen and the other follows · Ctrl+Shift+M');
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    // show it: the desktop page scrolls down and back, and the phone keeps up
+    const glide = (to) => { const pg = $('.k-pane.on > .pg'); if (pg) pg.scrollTo({ top: to === 0 ? 0 : (pg.scrollHeight - pg.clientHeight) * to, behavior: 'smooth' }); };
+    later(900, () => glide(0.7));
+    return later(2600, () => glide(0));
+  }
+  if (f === 'edge') {
+    renderTabs();
+    renderPanes();
+    setCompact(false);
+    setTabPos('left');
+    toast('Tab bar on the left');
+    later(1400, () => { setTabPos('bottom'); toast('On the bottom'); });
+    later(2800, () => { setTabPos('right'); toast('On the right'); });
+    return later(4200, () => { setTabPos('top'); setCompact(true); toast('Compact: the tabs hide until the pointer touches the top edge · Ctrl+Shift+S'); });
+  }
+  if (f === 'ws') {
+    renderTabs();
+    renderPanes();
+    setWs((S.ws + 1) % SPACES.length, true);
+    toast(`${SPACES[S.ws].name} workspace. The two Essentials tiles stay · Ctrl+Alt+1 to 9`);
+    const pins = $('#kPins');
+    pins.classList.remove('nudge'); void pins.offsetWidth; pins.classList.add('nudge');
+    return undefined;
+  }
+  if (f === 'mc') {
+    renderTabs();
+    renderPanes();
+    if (!TASKS.some((t) => t.state === 'working')) TASKS = seedTasks();
+    S.aiTab = 'tasks';
+    S.picker = S.chatMenu = false;
+    renderAi();
+    setOpen('ai', true);
+    return toast('Every agent gets a live card: Steer, Pause, Stop or Focus it');
+  }
+  if (f === 'shield') {
+    renderTabs();
+    renderPanes();
+    return openShield(true);
   }
   return undefined;
 }

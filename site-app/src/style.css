@@ -252,7 +252,7 @@ kbd {
 }
 .block-head h2 kbd { font-size: 12px; height: 24px; min-width: 24px; }
 
-/* Feature showcase: six airy glass panels, each drives the Kani window above */
+/* Feature showcase: airy glass panels, each drives the Kani window above. The newest five lead, with their keys. */
 .block-more { max-width: calc(1200px + var(--gutter) * 2); }
 .block-more .block-head { max-width: 980px; margin-inline: auto; }
 .band {
@@ -263,7 +263,7 @@ kbd {
   --hue: #ffffff;
   position: relative; isolation: isolate; overflow: hidden;
   display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 16px; row-gap: 4px;
-  align-items: center;
+  align-items: center; align-content: center;
   min-width: 0; padding: 20px 22px; text-align: left;
   border-radius: 22px; border: 1px solid var(--rim);
   background:
@@ -302,6 +302,9 @@ kbd {
 .feat b { align-self: end; font-size: 15.5px; font-weight: 500; letter-spacing: -0.015em; line-height: 1.25; }
 .feat-say { align-self: start; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
 .feat-go { display: none; }
+.feat-wide { grid-column: span 2; }
+.feat-keys { grid-column: 2; justify-self: start; margin-top: 8px; }
+.feat-keys kbd { height: 20px; min-width: 20px; padding: 0 6px; font-size: 10.5px; border-radius: 5px; }
 
 /* Suggest */
 .block-suggest { padding-bottom: 120px; }
@@ -394,6 +397,7 @@ form.suggest .btn { border-radius: 999px; }
   .nav-in { justify-content: space-between; }
   .facts-row { grid-template-columns: 1fr; }
   .band { grid-template-columns: 1fr; }
+  .feat-wide { grid-column: auto; }
   .row { grid-template-columns: 78px minmax(0, 1fr) 104px; gap: 10px; }
   .scale { margin-left: 88px; margin-right: 114px; }
   .is-ref .val { font-size: 12.5px; }
