@@ -120,6 +120,66 @@ span.fav.app svg { width: 15px; height: 15px; }
 /* ---------- stage ---------- */
 
 #stage { position: absolute; inset: 44px 8px 8px 8px; }
+
+/* ---------- Tab bar positions: Top (default) | Bottom | Left | Right ---------- */
+html[data-tab-pos="bottom"] #strip {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 44px; z-index: 20;
+}
+html[data-tab-pos="bottom"] #stage { inset: 8px 8px 44px 8px; }
+
+html[data-tab-pos="left"] #strip,
+html[data-tab-pos="right"] #strip {
+  position: fixed; top: 0; bottom: 0; width: 224px; height: auto; z-index: 20;
+  flex-direction: column; align-items: stretch; padding: 8px; gap: 6px;
+}
+html[data-tab-pos="left"] #strip { left: 0; }
+html[data-tab-pos="right"] #strip { right: 0; }
+html[data-tab-pos="left"] #stage { inset: 8px 8px 8px 224px; }
+html[data-tab-pos="right"] #stage { inset: 8px 224px 8px 8px; }
+
+html[data-tab-pos="left"] #win,
+html[data-tab-pos="right"] #win {
+  order: -3; margin-left: 0; justify-content: flex-end;
+}
+html[data-tab-pos="left"] #nav,
+html[data-tab-pos="right"] #nav {
+  order: -2; justify-content: space-between;
+}
+html[data-tab-pos="left"] #tabs,
+html[data-tab-pos="right"] #tabs {
+  order: -1; flex: 1; min-height: 0; height: auto;
+  flex-direction: column; overflow-y: auto; overflow-x: hidden; gap: 3px;
+}
+html[data-tab-pos="left"] #tabs .tab,
+html[data-tab-pos="right"] #tabs .tab {
+  width: 100% !important; height: 34px; flex: none; padding-left: 10px !important;
+}
+html[data-tab-pos="left"] #plus,
+html[data-tab-pos="right"] #plus {
+  order: 0; width: 100%; height: 32px;
+  background: color-mix(in oklch, var(--b) 6%, transparent);
+}
+html[data-tab-pos="left"] #b-untile,
+html[data-tab-pos="right"] #b-untile {
+  order: 1; width: 100% !important;
+}
+html[data-tab-pos="left"] #drag,
+html[data-tab-pos="right"] #drag {
+  flex: 0 0 8px; min-width: 0;
+}
+html[data-tab-pos="left"] #tools,
+html[data-tab-pos="right"] #tools {
+  order: 2; flex-wrap: wrap; justify-content: flex-start; gap: 4px;
+  padding-top: 6px; border-top: 1px solid color-mix(in oklch, var(--b) 10%, transparent);
+}
+html[data-tab-pos="left"] #b-site,
+html[data-tab-pos="right"] #b-site,
+html[data-tab-pos="left"] #b-claude,
+html[data-tab-pos="right"] #b-claude { margin-left: 0; }
+html[data-tab-pos="left"] #b-site::before,
+html[data-tab-pos="right"] #b-site::before,
+html[data-tab-pos="left"] #b-claude::before,
+html[data-tab-pos="right"] #b-claude::before { display: none; }
 #panes { position: absolute; inset: 0; }
 .pane { position: absolute; left: 0; top: 0; border-radius: 10px; will-change: transform; }
 .pane .shot { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; background: var(--a2); }

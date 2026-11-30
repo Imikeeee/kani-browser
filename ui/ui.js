@@ -149,6 +149,11 @@ function applyLook() {
   const k = Math.max(0, Math.min(100, S.settings.strength ?? 100)) / 100;
   const ground = (c) => (k < 1 ? `oklch(from ${shift(c)} l calc(c * ${k}) h)` : shift(c));
   const root = document.documentElement.style;
+  const tabPos = S.settings.tabPos || 'top';
+  if (document.documentElement.dataset.tabPos !== tabPos) {
+    document.documentElement.dataset.tabPos = tabPos;
+    requestAnimationFrame(() => { sendRects(); renderTabs(false); });
+  }
   // Clear: how much of the ground colour lies over the desktop. Fully see-through is none of it.
   root.setProperty('--wash', (100 - Math.max(0, Math.min(100, S.settings.see ?? 70))) * 0.8 + '%');
   root.setProperty('--a', ground(swap ? p.b : p.a));
@@ -856,12 +861,20 @@ function renderTabs(anim) {
       b.title = t.muted ? 'Unmute tab' : 'Mute tab';
       b.replaceChildren(...(snd ? [ico(snd)] : []));
     }
-    el.style.paddingLeft = Math.max(1, Math.min(10, (small - 16) / 2)) + 'px';
-    const w = holdTabs && !fresh && el.dataset.w ? +el.dataset.w : shown ? wide : small;
-    el.classList.toggle('tiny', w < 64);
-    if (+el.dataset.w !== Math.round(w)) {
-      el.dataset.w = Math.round(w);
-      M.animate(el, { width: w }, anim === false ? NOW : SP);
+    const vert = S.settings.tabPos === 'left' || S.settings.tabPos === 'right';
+    if (vert) {
+      el.style.paddingLeft = '10px';
+      el.style.width = '';
+      el.classList.remove('tiny');
+      delete el.dataset.w;
+    } else {
+      el.style.paddingLeft = Math.max(1, Math.min(10, (small - 16) / 2)) + 'px';
+      const w = holdTabs && !fresh && el.dataset.w ? +el.dataset.w : shown ? wide : small;
+      el.classList.toggle('tiny', w < 64);
+      if (+el.dataset.w !== Math.round(w)) {
+        el.dataset.w = Math.round(w);
+        M.animate(el, { width: w }, anim === false ? NOW : SP);
+      }
     }
   }
   const a = active();
@@ -1255,6 +1268,10 @@ function actions() {
   if (t) add('Screenshot this tab', '> screenshot', () => setTimeout(() => api.send('tab:screenshot'), 250));
   add(S.settings.linkPeek === false ? 'Link previews: turn on' : 'Link previews: turn off', 'rest on a link to see its page', () => api.send('settings:set', { linkPeek: S.settings.linkPeek === false }));
   add(S.settings.siteAccent ? 'Accent from the look' : 'Accent from the site you are on', '', () => api.send('settings:set', { siteAccent: !S.settings.siteAccent }));
+  for (const [p, label] of [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left (vertical)'], ['right', 'Right (vertical)']]) {
+    if ((S.settings.tabPos || 'top') !== p) add('Tabs: ' + label, 'move the tab bar', () => api.send('settings:set', { tabPos: p }));
+  }
+  add(S.settings.shields === false ? 'Shields: turn on' : 'Shields: turn off', 'strip URL trackers, GPC, WebRTC IP lock', () => api.send('settings:set', { shields: S.settings.shields === false }));
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));
   return a;
 }
@@ -5113,6 +5130,12 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         clearBtn('Cookies and site data', 'Signs you out of every site and Proton Pass.', 'sites'),
         clearBtn('Cached files', 'Sites load a little slower once.', 'cache'),
       ),
+      h('h2', null, 'Tab bar'),
+      h('p', null, 'Place your tabs along the top, bottom, or vertically on the left or right edge.'),
+      seg('tabPos', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]),
+      h('h2', null, 'Shields'),
+      h('p', null, 'Auto-strip tracking parameters from URLs, trim cross-origin referrers, send Global Privacy Control (Sec-GPC: 1), and lock WebRTC against local IP leaks.'),
+      seg('shields', [[true, 'On'], [false, 'Off']]),
       h('h2', null, 'On startup'),
       h('p', null, 'Choose whether Kani reopens your previous tabs when it starts, or opens a fresh Home tab.'),
       seg('restoreSession', [[true, 'Restore last session'], [false, 'Fresh home']]),

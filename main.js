@@ -4945,17 +4945,57 @@ function openApp(argv) {
 // Nothing in the app may open a new window or attach a webview behind our back.
 app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', (e) => e.preventDefault());
+  if (settings.shields !== false && typeof wc.setWebRTCIPHandlingPolicy === 'function') {
+    try { wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'); } catch {}
+  }
 });
+
+const TRACK_PARAMS = new Set([
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'utm_reader', 'utm_name',
+  'fbclid', 'gclid', 'dclid', 'gbraid', 'wbraid', 'msclkid', 'mc_eid', 'mc_cid', 'igshid', 'si',
+  '_hsenc', '_hsmi', 'mkt_tok', 'oly_anon_id', 'oly_enc_id', 'vero_id', 'yclid', 'rb_clickid', 's_cid',
+]);
+function stripTrackers(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    let changed = false;
+    for (const k of [...u.searchParams.keys()]) {
+      if (TRACK_PARAMS.has(k.toLowerCase())) { u.searchParams.delete(k); changed = true; }
+    }
+    return changed ? u.toString() : null;
+  } catch { return null; }
+}
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   setupSes = (ses) => {
-  // Google's sign-in page turns away Chromium shells it does not know. Sean asked (11-10) for Kani to
-  // introduce itself as Firefox on that one host, as the Min browser does. Every other site sees Chrome.
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://accounts.google.com/*'] }, (d, cb) => {
-    const headers = {};
-    for (const [k, v] of Object.entries(d.requestHeaders)) if (!/^(sec-ch-ua|user-agent$)/i.test(k)) headers[k] = v;
-    headers['User-Agent'] = FIREFOX;
+  // Kani Shields: strip tracking query parameters on top-level navigations before the request leaves.
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'], types: ['mainFrame'] }, (d, cb) => {
+    if (settings.shields !== false) {
+      const clean = stripTrackers(d.url);
+      if (clean && clean !== d.url) return cb({ redirectURL: clean });
+    }
+    cb({});
+  });
+  // Unified request headers: Google sign-in Firefox UA + Kani Shields (Sec-GPC: 1 + cross-origin Referrer trim).
+  ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
+    const headers = { ...d.requestHeaders };
+    if (/^https:\/\/accounts\.google\.com\//i.test(d.url)) {
+      for (const k of Object.keys(headers)) if (/^(sec-ch-ua|user-agent$)/i.test(k)) delete headers[k];
+      headers['User-Agent'] = FIREFOX;
+    }
+    if (settings.shields !== false) {
+      headers['Sec-GPC'] = '1';
+      const refKey = Object.keys(headers).find((k) => k.toLowerCase() === 'referer');
+      if (refKey && headers[refKey]) {
+        try {
+          const refU = new URL(headers[refKey]);
+          const dstU = new URL(d.url);
+          if (refU.origin !== dstU.origin) headers[refKey] = refU.origin + '/';
+        } catch {}
+      }
+    }
     cb({ requestHeaders: headers });
   });
   // Sites get nothing sensitive by default: no camera, mic, location, notifications.
