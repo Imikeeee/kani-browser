@@ -332,6 +332,8 @@ const rowOf = (a, m, box, out) => {
     clip: !!(m.bodyStructure && hasFile(m.bodyStructure)),
     // which of your own addresses it came to, when that is not the account's main one
     to: ((a.aliases || []).find((y) => got.includes(y.email)) || {}).email || '',
+    // mail you wrote: the address it left from (an alias, when it went out as one)
+    sentAs: out ? text(String(((env.from || [])[0] || {}).address || '').toLowerCase(), 200) : '',
     preview: '',
   };
 };

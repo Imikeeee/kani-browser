@@ -2393,6 +2393,9 @@ function buildMail(root) {
   let accts = [];
   let msgs = [];
   let cur = 'all';
+  // A send-as address picked from the pill bar: the list keeps only mail from or to it, Compose leaves from it.
+  let alias = null; // { acct, email }
+  const hitsAlias = (m) => !alias || [m.addr, m.to, m.sentAs, m.from].some((x) => String(x || '').toLowerCase().includes(alias.email));
   let open = null;
   const status = h('p', null, '');
   const list = h('div', { class: 'mlist' });
@@ -2554,21 +2557,25 @@ function buildMail(root) {
       }],
     ];
   };
-  const pickAcct = (id) => ((cur = id), drawFlip(), drawList());
+  const pickAcct = (id) => ((cur = id), (alias = null), drawFlip(), drawList());
+  const pickAlias = (a, email) => (alias && alias.email === email ? pickAcct('all') : ((cur = 'all'), (alias = { acct: a.id, email }), drawFlip(), drawList()));
+  const aliasList = () => accts.flatMap((a) => (a.aliases || []).map((x) => [a, String(x.email).toLowerCase()]));
   const caret = () => h('span', { class: 'caret', 'aria-hidden': 'true' }, '▾');
   // The accounts: pills in Stream and Command, one dropdown in Split. Each pill shows the account's colour and
   // how much in it is unread; right-click one to rename, colour or remove it, double-click to rename.
   const drawFlip = () => {
     drawCats();
     const unread = (id) => msgs.filter((m) => !m.seen && (id === 'all' || m.acct === id)).length;
+    const unreadAs = (email) => msgs.filter((m) => !m.seen && [m.addr, m.to, m.sentAs, m.from].some((x) => String(x || '').toLowerCase().includes(email))).length;
     const dot = (a) => h('i', { class: 'dot', style: a && a.color ? `--acct:${a.color}` : null });
     if (lay === 'split') {
-      const a = accts.find((x) => x.id === cur);
-      const n = unread(cur);
-      const b = h('button', { class: 'mdrop', title: a ? a.email + ' (right-click for more)' : 'Pick an account' }, dot(a), h('span', null, a ? show(a) : accts.length ? 'All accounts' : 'No accounts'), n > 0 && h('em', null, String(n)), caret());
+      const a = accts.find((x) => x.id === (alias ? alias.acct : cur));
+      const n = alias ? unreadAs(alias.email) : unread(cur);
+      const b = h('button', { class: 'mdrop', title: alias ? 'Mail from or to ' + alias.email : a ? a.email + ' (right-click for more)' : 'Pick an account' }, dot(a), h('span', null, alias ? alias.email : a ? show(a) : accts.length ? 'All accounts' : 'No accounts'), n > 0 && h('em', null, String(n)), caret());
       b.onclick = () => menu([
-        accts.length > 1 && [(cur === 'all' ? '✓ ' : '') + 'All accounts' + (unread('all') ? '  ' + unread('all') : ''), () => pickAcct('all')],
-        ...accts.map((x) => [(cur === x.id ? '✓ ' : '') + show(x) + (unread(x.id) ? '  ' + unread(x.id) : ''), () => pickAcct(x.id)]),
+        accts.length > 1 && [(cur === 'all' && !alias ? '✓ ' : '') + 'All accounts' + (unread('all') ? '  ' + unread('all') : ''), () => pickAcct('all')],
+        ...accts.map((x) => [(cur === x.id && !alias ? '✓ ' : '') + show(x) + (unread(x.id) ? '  ' + unread(x.id) : ''), () => pickAcct(x.id)]),
+        ...aliasList().map(([x, e]) => [(alias && alias.email === e ? '✓ ' : '') + e + (unreadAs(e) ? '  ' + unreadAs(e) : ''), () => pickAlias(x, e)]),
         accts.length > 0 && '-',
         ...accts.map((x) => ['Manage ' + show(x), manageItems(x, b)]),
         ['Add account', () => addForm()],
@@ -2578,7 +2585,7 @@ function buildMail(root) {
     }
     const pill = (id, label, a) => {
       const n = unread(id);
-      const b = h('button', { class: 'mpill' + (cur === id ? ' sel' : ''), onclick: () => pickAcct(id) }, id !== 'all' && dot(a), h('span', null, label), n > 0 && h('em', null, String(n)));
+      const b = h('button', { class: 'mpill' + (cur === id && !alias ? ' sel' : ''), onclick: () => pickAcct(id) }, id !== 'all' && dot(a), h('span', null, label), n > 0 && h('em', null, String(n)));
       if (a) {
         b.title = a.email;
         b.addEventListener('dblclick', () => manageItems(a, b)[1][1]());
@@ -2589,6 +2596,10 @@ function buildMail(root) {
     acctBar.replaceChildren(
       ...(accts.length > 1 ? [pill('all', 'All')] : []),
       ...accts.map((a) => pill(a.id, show(a), a)),
+      ...aliasList().map(([a, e]) => {
+        const n = unreadAs(e);
+        return h('button', { class: 'mpill alias' + (alias && alias.email === e ? ' sel' : ''), title: 'Mail from or to ' + e + ' (sends through ' + a.email + ')', onclick: () => pickAlias(a, e) }, dot(a), h('span', null, e), n > 0 && h('em', null, String(n)));
+      }),
       h('button', { class: 'mpill add', title: 'Add account', onclick: () => addForm() }, '+'),
     );
   };
@@ -2609,7 +2620,7 @@ function buildMail(root) {
   let cat = ''; // which of Gmail's tabs; '' is the whole inbox
   const CAT = { primary: 'Primary', promotions: 'Promotions', social: 'Social', updates: 'Updates', forums: 'Forums' };
   const USES = [['\\Inbox', 'Inbox'], ['\\Flagged', 'Starred'], ['\\Sent', 'Sent'], ['\\Drafts', 'Drafts'], ['\\All', 'All mail'], ['\\Archive', 'Archive'], ['\\Junk', 'Spam'], ['\\Trash', 'Trash']];
-  const ofAcct = () => (found || msgs).filter((m) => cur === 'all' || m.acct === cur);
+  const ofAcct = () => (found || msgs).filter((m) => (cur === 'all' || m.acct === cur) && hitsAlias(m));
   // Gmail sorts its inbox into Primary, Promotions and so on; the list follows it when any of this mail is sorted.
   // Snooze: a message leaves the inbox until a time you pick, then comes back at the top. Kept on this computer.
   const SNZ = 'kani.snooze';
@@ -2846,6 +2857,7 @@ function buildMail(root) {
 
   const load = async () => {
     accts = (await mail({ do: 'accounts' })) || [];
+    if (alias && !aliasList().some(([a, e]) => a.id === alias.acct && e === alias.email)) alias = null;
     loadPeople();
     drawFlip();
     if (!accts.length) {
@@ -3111,10 +3123,10 @@ function buildMail(root) {
     setShow(true);
     pane.classList.remove('reading');
     drawList();
-    let from = d.from || (cur !== 'all' ? cur : accts[0].id);
+    let from = d.from || (alias ? alias.acct : cur !== 'all' ? cur : accts[0].id);
     const seg = h('div', { class: 'seg' });
     // From: each account, and each address of your own that it can send as.
-    let as = d.as || '';
+    let as = d.as || (!d.from && alias ? alias.email : '');
     const drawSeg = () => seg.replaceChildren(...accts.flatMap((a) => [
       h('button', { class: 'opt' + (a.id === from && !as ? ' sel' : ''), onclick: () => ((from = a.id), (as = ''), drawSeg()) }, show(a)),
       ...(a.aliases || []).map((x) => h('button', { class: 'opt' + (a.id === from && as === x.email ? ' sel' : ''), title: 'Leaves through ' + a.email, onclick: () => ((from = a.id), (as = x.email), drawSeg()) }, x.email)),
