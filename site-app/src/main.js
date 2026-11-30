@@ -82,7 +82,7 @@ if (onlyId) document.querySelectorAll('main > section').forEach((sec) => { if (s
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* Smooth scroll */
-const lenis = new Lenis({ duration: 1.1, smoothWheel: true });
+const lenis = new Lenis({ duration: 1.1, smoothWheel: false });
 window.kaniLenis = lenis;
 document.querySelectorAll('a[href^="#"]').forEach((a) => {
   a.addEventListener('click', (e) => {
