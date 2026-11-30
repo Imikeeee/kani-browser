@@ -1008,9 +1008,9 @@ body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparen
 
 /* folding a rail: ‹ / › in its head folds it to a slim pill on its edge; the pill opens it again (kani_rails_v1) */
 .gs { transition: grid-template-columns .28s cubic-bezier(.2, .8, .2, 1); }
-.gs.fold-left { grid-template-columns: 40px minmax(0, 1fr) minmax(240px, 300px); }
-.gs.fold-right { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) 40px; }
-.gs.fold-left.fold-right { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+.gs.fold-left { grid-template-columns: max-content minmax(0, 1fr) minmax(240px, 300px); }
+.gs.fold-right { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) max-content; }
+.gs.fold-left.fold-right { grid-template-columns: max-content minmax(0, 1fr) max-content; }
 .gs-fold { flex: none; width: 24px; height: 24px; margin-right: -4px; border-radius: 7px; display: grid; place-items: center; font-size: 16px; line-height: 1; color: var(--b2); }
 .gs-fold:hover { color: var(--c); background: color-mix(in oklch, var(--b) 9%, transparent); }
 .gs-edge { display: none; }
