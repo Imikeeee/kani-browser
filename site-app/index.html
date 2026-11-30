@@ -140,14 +140,36 @@
 
     <!-- MEASURED -->
     <section class="block block-perf" id="perf" aria-labelledby="perfTitle">
-      <h2 class="perf-title" id="perfTitle">Measured performance</h2>
-      <dl class="perf">
-        <div><dt>Cold start to window</dt><dd>400<span>ms</span></dd></div>
-        <div><dt>UI ready</dt><dd>225<span>ms</span></dd></div>
-        <div><dt>Trackers blocked</dt><dd>100<span>%</span></dd><p>29 of 29 reachable</p></div>
-        <div><dt>Telemetry and background sync</dt><dd>0</dd></div>
-      </dl>
-      <p class="perf-note">Measured on Windows 11 (Ryzen 9 7900X) via <code>tools/bench.js</code>.</p>
+      <div class="block-head">
+        <h2 id="perfTitle">Measured, not promised</h2>
+        <p>Kani numbers come from <code>tools/bench.js</code> on Windows 11, Ryzen 9 7900X. Shorter bars are faster.</p>
+      </div>
+      <div class="charts">
+        <figure class="chart" aria-label="Cold start to window">
+          <figcaption><b>Cold start to window</b><span>ready-to-show, median</span></figcaption>
+          <div class="row is-kani"><span class="who">Kani</span><span class="track"><i style="--v:22.2%"></i></span><span class="val">400<small>ms</small></span></div>
+          <div class="row is-ref"><span class="who">Typical Chromium</span><span class="track"><i class="range" style="--from:66.7%;--v:100%"></i></span><span class="val">1,200 to 1,800<small>ms</small></span></div>
+          <div class="scale" aria-hidden="true"><span>0</span><span>600</span><span>1,200</span><span>1,800 ms</span></div>
+          <p class="cite">Chromium range is a typical figure for Chrome, Edge and Arc, not measured by bench.js.</p>
+        </figure>
+        <figure class="chart" aria-label="UI ready">
+          <figcaption><b>UI ready</b><span>tabs and panels usable, median</span></figcaption>
+          <div class="row is-kani"><span class="who">Kani</span><span class="track"><i style="--v:12.5%"></i></span><span class="val">225<small>ms</small></span></div>
+          <div class="scale" aria-hidden="true"><span>0</span><span>600</span><span>1,200</span><span>1,800 ms</span></div>
+          <p class="cite">From the process starting to the UI saying it is ready. Same scale as cold start.</p>
+        </figure>
+        <figure class="chart" aria-label="Trackers blocked">
+          <figcaption><b>Trackers blocked</b><span>29 well-known ad and tracker addresses</span></figcaption>
+          <div class="row is-kani"><span class="who">Kani</span><span class="track"><i style="--v:100%"></i></span><span class="val">29 / 29</span></div>
+          <div class="row is-ref"><span class="who">Chrome default</span><span class="track"><i style="--v:0%"></i></span><span class="val">0 / 29</span></div>
+          <p class="cite">Control run with the shield off loaded all 29, the same as a browser with no blocker.</p>
+        </figure>
+        <figure class="chart" aria-label="Telemetry and background sync">
+          <figcaption><b>Telemetry and background sync</b><span>calls home Kani makes on its own</span></figcaption>
+          <div class="row is-kani"><span class="who">Kani</span><span class="track"><i style="--v:0%"></i></span><span class="val">0</span></div>
+          <div class="row is-ref"><span class="who">Chrome default</span><span class="track"><i class="ghost" style="--v:100%"></i></span><span class="val val-sm">on by default</span></div>
+        </figure>
+      </div>
     </section>
 
     <!-- SUGGEST -->

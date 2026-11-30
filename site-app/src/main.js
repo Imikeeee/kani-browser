@@ -51,6 +51,29 @@ function lightColour(light, u, out) {
   labToVec(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, out);
 }
 
+// The page background takes the opposite hue of each light: flip a and b in OKLab,
+// held in a mid lightness band so a dark complement reads as mint or sky, never olive.
+const bgOut = { r: 0, g: 0, b: 0, set(r, g, b) { this.r = r; this.g = g; this.b = b; } };
+function complementCss(light, u) {
+  const n = light.lab.length;
+  const x = (((u % 1) + 1) % 1) * n;
+  const i = Math.floor(x);
+  let f = x - i;
+  f = f * f * (3 - 2 * f);
+  const a = light.lab[i % n], b = light.lab[(i + 1) % n];
+  const L = Math.min(0.78, Math.max(0.66, a[0] + (b[0] - a[0]) * f));
+  labToVec(L, -(a[1] + (b[1] - a[1]) * f), -(a[2] + (b[2] - a[2]) * f), bgOut);
+  return `rgb(${Math.round(bgOut.r * 255)} ${Math.round(bgOut.g * 255)} ${Math.round(bgOut.b * 255)})`;
+}
+let bgNext = 0;
+function syncBackground(lt, now) {
+  if (now < bgNext) return;
+  bgNext = now + 90; // about 11 updates a second; the colours move over 15 to 23 s
+  root.style.setProperty('--bg-a', complementCss(LIGHTS.key, LIGHTS.key.phase + lt / LIGHTS.key.period));
+  root.style.setProperty('--bg-b', complementCss(LIGHTS.rim, LIGHTS.rim.phase + lt / LIGHTS.rim.period));
+  root.style.setProperty('--bg-c', complementCss(LIGHTS.fill, LIGHTS.fill.phase + lt / LIGHTS.fill.period));
+}
+
 const root = document.documentElement;
 const shotT = Number(new URLSearchParams(location.search).get('t')) || 0;
 // screenshot helper: ?only=<section id> shows just that section
@@ -256,9 +279,11 @@ if (renderer) {
   const loop = (now) => {
     lenis.raf(now);
     const dt = Math.min(clock.getDelta(), 0.05);
+    // light time keeps running off screen so the background keeps breathing with it
+    uniforms.uTime.value += reduceMotion ? dt * 0.15 : dt;
+    if (shotT) uniforms.uTime.value = shotT;
+    syncBackground(uniforms.uTime.value, now);
     if (heroVisible && texReady) {
-      uniforms.uTime.value += reduceMotion ? dt * 0.15 : dt;
-      if (shotT) uniforms.uTime.value = shotT;
       uniforms.uIntro.value = shotT ? 1 : Math.min(1, uniforms.uIntro.value + dt / 1.8);
       const lt = uniforms.uTime.value;
       lightColour(LIGHTS.key, LIGHTS.key.phase + lt / LIGHTS.key.period, cur.key);
@@ -272,7 +297,8 @@ if (renderer) {
   requestAnimationFrame(loop);
 } else {
   stage.classList.add('no-gl');
-  const loop = (now) => { lenis.raf(now); requestAnimationFrame(loop); };
+  const t0 = performance.now();
+  const loop = (now) => { lenis.raf(now); syncBackground(reduceMotion ? 0 : (now - t0) / 1000, now); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 }
 
