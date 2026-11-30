@@ -884,11 +884,15 @@ body.clear .gs-ai { background: color-mix(in oklch, var(--a) 34%, transparent); 
 .gs-pickwrap { position: relative; height: 100%; }
 .gs-model { color: var(--b2); font-weight: 550; }
 .gs-model b { font-size: 9px; opacity: .7; }
-.gs-models { position: absolute; z-index: 6; right: 0; top: calc(100% + 8px); min-width: 160px; padding: 5px; border-radius: 12px; display: flex; flex-direction: column; background: var(--a2); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); box-shadow: 0 6px 14px -8px rgb(0 0 0 / .45); }
+.gs-models { position: absolute; z-index: 6; right: 0; top: calc(100% + 8px); min-width: 200px; max-height: min(62vh, 460px); overflow: hidden auto; scrollbar-width: thin; padding: 5px; border-radius: 12px; display: flex; flex-direction: column; background: var(--a2); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); box-shadow: 0 6px 14px -8px rgb(0 0 0 / .45); }
 body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparent); }
 .gs-models button { text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 13px; color: var(--b); }
 .gs-models button:hover { background: color-mix(in oklch, var(--b) 9%, transparent); }
 .gs-models button.on { color: var(--c); font-weight: 650; }
+/* one heading per account in the model list: KS, SK, Antigravity (tasks only on this page) */
+.gs-mhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 10px 3px; font-size: 10.5px; font-weight: 650; letter-spacing: .04em; color: var(--b2); }
+.gs-mhead:not(:first-child) { margin-top: 4px; border-top: 1px solid color-mix(in oklch, var(--b) 10%, transparent); }
+.gs-mhead i { font-style: normal; font-weight: 500; letter-spacing: 0; opacity: .75; }
 .gs-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; font-size: 11.5px; color: var(--b2); }
 
 /* bottom: the dock */
@@ -914,7 +918,40 @@ body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparen
 .gs-undo { flex: none; margin-left: 6px; padding: 6px 11px; border-radius: 99px; font-size: 12px; color: var(--c); background: color-mix(in oklch, var(--c) 12%, transparent); white-space: nowrap; }
 
 /* typing in the bar: the rails and dock step back, the dispatch bar stays */
-#home.typing .gs-rail, #home.typing .gs-dock, #home.typing .gs-date, #home.typing .gs-keys { opacity: .22; }
+#home.typing .gs-rail, #home.typing .gs-dock, #home.typing .gs-date, #home.typing .gs-keys, #home.typing .gs-flow { opacity: .22; }
+
+/* folding a rail: ‹ / › in its head folds it to a slim pill on its edge; the pill opens it again (kani_rails_v1) */
+.gs { transition: grid-template-columns .28s cubic-bezier(.2, .8, .2, 1); }
+.gs.fold-left { grid-template-columns: 40px minmax(0, 1fr) minmax(240px, 300px); }
+.gs.fold-right { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) 40px; }
+.gs.fold-left.fold-right { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+.gs-fold { flex: none; width: 24px; height: 24px; margin-right: -4px; border-radius: 7px; display: grid; place-items: center; font-size: 16px; line-height: 1; color: var(--b2); }
+.gs-fold:hover { color: var(--c); background: color-mix(in oklch, var(--b) 9%, transparent); }
+.gs-edge { display: none; }
+.gs.fold-left .gs-left > :not(.gs-edge), .gs.fold-right .gs-right > :not(.gs-edge) { display: none; }
+.gs.fold-left .gs-left, .gs.fold-right .gs-right { align-self: center; padding: 0; border-radius: 99px; overflow: visible; }
+.gs.fold-left .gs-edge, .gs.fold-right .gs-edge { display: flex; align-items: center; justify-content: center; width: 100%; padding: 18px 0; border-radius: 99px; font-size: 12px; font-weight: 600; letter-spacing: .03em; color: var(--b2); writing-mode: vertical-rl; white-space: nowrap; }
+.gs-left .gs-edge span { transform: rotate(180deg); }
+.gs-edge:hover, .gs-edge:focus-visible { color: var(--c); background: color-mix(in oklch, var(--b) 7%, transparent); outline: none; }
+
+/* Flow: a calm two-tone light drifting slowly behind home, from the look's own accent and ground (kani_home_flow) */
+.gs-aura { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .9s ease; }
+.gs.flow .gs-aura { opacity: 1; }
+body.clear .gs.flow .gs-aura { opacity: .75; }
+.gs > .gs-rail, .gs > .gs-dockrow { position: relative; z-index: 1; }
+.gs > .gs-center { position: relative; z-index: 2; }
+.gs-aura i { position: absolute; width: 72vmax; height: 72vmax; border-radius: 50%; will-change: transform; }
+.gs-aura i:nth-child(1) { left: -22vmax; top: -30vmax; background: radial-gradient(closest-side, color-mix(in oklch, var(--c) 15%, transparent), transparent); animation: gs-drift-a 64s ease-in-out infinite alternate; }
+.gs-aura i:nth-child(2) { right: -26vmax; bottom: -34vmax; background: radial-gradient(closest-side, color-mix(in oklch, color-mix(in oklch, var(--c) 45%, var(--a)) 24%, transparent), transparent); animation: gs-drift-b 82s ease-in-out infinite alternate; }
+.gs:not(.flow) .gs-aura i { animation-play-state: paused; }
+@keyframes gs-drift-a { to { transform: translate(14vmax, 10vmax) scale(1.08); } }
+@keyframes gs-drift-b { to { transform: translate(-12vmax, -9vmax) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .gs-aura i { animation: none; } }
+.gs-flow { position: absolute; right: 18px; bottom: 18px; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; color: var(--b2); background: color-mix(in oklch, var(--b) 6%, transparent); border: 1px solid color-mix(in oklch, var(--b) 12%, transparent); transition: color .15s, border-color .15s, opacity .2s; }
+.gs-flow::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: color-mix(in oklch, var(--b) 35%, transparent); }
+.gs-flow.on { color: var(--b); }
+.gs-flow.on::before { background: var(--c); }
+.gs-flow:hover { color: var(--c); border-color: color-mix(in oklch, var(--c) 40%, transparent); }
 
 /* narrower windows: the rails fold under the bar, the dock stays at the bottom */
 @media (max-width: 1100px) {
@@ -930,6 +967,15 @@ body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparen
   .gs-dockrow { grid-row: 4; }
   .gs-dispatch { flex-direction: column; align-items: stretch; }
   .gs-run { display: none; }
+}
+@media (max-width: 1100px) {
+  .gs.fold-left, .gs.fold-right { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .gs.fold-left .gs-left, .gs.fold-right .gs-right { align-self: start; }
+  .gs.fold-left .gs-edge, .gs.fold-right .gs-edge { writing-mode: horizontal-tb; padding: 10px 16px; }
+  .gs-left .gs-edge span { transform: none; }
+}
+@media (max-width: 760px) {
+  .gs.fold-left, .gs.fold-right { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---------- 1-second Liquid-Glass Startup Splash ---------- */

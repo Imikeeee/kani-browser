@@ -480,14 +480,26 @@ function undo() {
   delete window.__kaniTint;
   return true;
 }
-const clear = (wc) => (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL()) ? Promise.resolve(false) : wc.executeJavaScript(`(${undo.toString()})()`, true).catch(() => false));
+const clear = (wc) => {
+  if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) return Promise.resolve(false);
+  const code = `(${undo.toString()})()`;
+  const frames = (wc.mainFrame && wc.mainFrame.framesInSubtree) || [];
+  for (const f of frames) if (f !== wc.mainFrame && /^https?:/.test(f.url || '')) f.executeJavaScript(code, true).catch(() => {});
+  return wc.executeJavaScript(code, true).catch(() => false);
+};
 
 // Puts a site's look on a page once it has loaded. look: 'tint' or 'reader'.
 function apply(wc, look, pal) {
   if (!wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) return Promise.resolve(false);
   const fn = look === 'reader' ? reader : look === 'tint' ? tint : null;
   if (!fn) return Promise.resolve(false);
-  return wc.executeJavaScript(`(${fn.toString()})(${JSON.stringify(pal)})`, true).catch(() => false);
+  const code = `(${fn.toString()})(${JSON.stringify(pal)})`;
+  if (look === 'tint' && wc.mainFrame && wc.mainFrame.framesInSubtree) {
+    for (const f of wc.mainFrame.framesInSubtree) {
+      if (f !== wc.mainFrame && /^https?:/.test(f.url || '')) f.executeJavaScript(code, true).catch(() => {});
+    }
+  }
+  return wc.executeJavaScript(code, true).catch(() => false);
 }
 
 // Runs inside the page: keeps the map of the glass (main.js readGlassNow) and paints the bars from it again.

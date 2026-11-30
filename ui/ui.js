@@ -1710,7 +1710,7 @@ async function showHome(quiet) {
         onOpenTasks: () => taskPanel(),
         onSearch: () => openBar('new'),
         onAsk: (mode, model) => homeAsk(mode, model),
-        modelNow: () => (S.settings.claude || {}).model,
+        modelNow: () => S.settings.claude || {},
         modelList: homeModels,
       })
     : null;
@@ -1769,29 +1769,31 @@ async function showHome(quiet) {
 
 }
 
-// Glass Studio's model pill: the Claude models of the account the panel uses (T3's chat:opts), Opus, Fable and Sonnet.
+// Glass Studio's model pill: every account T3 has (chat:opts: KS and SK Claude, Antigravity, Codex) with its models,
+// so home picks the account and the model at once.
 async function homeModels() {
   const known = await pickLoad();
   if (!known || !known.accounts) return null;
-  const acct = pickAcct(known, pickFit(known, S.settings.claude, true).acct);
-  const list = ((acct && acct.models) || []).filter((m) => /opus|fable|sonnet/i.test(m.name));
-  return list.map((m) => ({ id: m.id, name: m.name }));
+  return known.accounts.flatMap((a) => (a.models || []).map((m) => ({ acct: a.id, acctName: a.name, claude: !!a.claude, id: m.id, name: m.name })));
 }
 // Glass Studio's Ask AI / Run in AI tab: what is typed in the bar goes to the AI sidebar (Ctrl+E), or as a task, on
 // the model picked on home. The pick is remembered the way the panel's own picker remembers it.
-async function homeAsk(mode, model) {
+// With nothing typed: Ask AI opens the AI Dashboard on This page, its box focused; Run in AI tab opens it on Tasks
+// with the task bar ready to type into.
+async function homeAsk(mode, pick) {
   const text = (ui === 'bar' ? q.value : '').trim();
   const known = await pickLoad();
-  if (known && model) {
+  if (known && pick && pick.model) {
     const key = mode === 'task' ? 'claudeTask' : 'claude';
-    const p = pickFit(known, { ...(S.settings[key] || S.settings.claude || {}), model });
+    const p = pickFit(known, { ...(S.settings[key] || S.settings.claude || {}), ...pick });
     S.settings[key] = p;
     api.send('chat:set', mode === 'task' ? { ...p, task: true } : p);
   }
   if (ui === 'bar') (q.value = ''), fill();
   if (mode === 'task') {
-    if (!text) return openBar('claude');
-    return claudeTask(text);
+    if (text) return claudeTask(text);
+    await taskPanel();
+    return openBar('claude');
   }
   claudeView = 'page';
   if (ui === 'claude' || isDocked('claude')) claudeShow('page');

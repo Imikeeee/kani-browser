@@ -17,11 +17,22 @@
   let pickOut = () => {};
   document.addEventListener('pointerdown', (e) => pickOut(e), true);
   // Shown until T3's own model list arrives (chat:opts); ids are swapped for T3's when it does.
+  // Each one is an account and a model: { acct, acctName, claude, id, name }. Same model on two accounts = two rows.
   const MODELS = [
     { id: 'claude-opus-5-5', name: 'Opus 5.5' },
     { id: 'claude-fable-5-2', name: 'Fable 5.2' },
     { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
   ];
+  const keyOf = (m) => (m.acct || '') + '|' + m.id;
+  // Which rails are folded to an edge pill, and whether the slow light drifts behind home.
+  const RAILS_KEY = 'kani_rails_v1';
+  const FLOW_KEY = 'kani_home_flow';
+  const railsGet = () => {
+    try { const v = JSON.parse(localStorage.getItem(RAILS_KEY) || '{}'); return { left: !!v.left, right: !!v.right }; } catch { return { left: false, right: false }; }
+  };
+  const railsSet = (v) => { try { localStorage.setItem(RAILS_KEY, JSON.stringify(v)); } catch {} };
+  const flowGet = () => { try { return localStorage.getItem(FLOW_KEY) !== '0'; } catch { return true; } };
+  const flowSet = (on) => { try { localStorage.setItem(FLOW_KEY, on ? '1' : '0'); } catch {} };
 
   const hostOf = (url) => {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
@@ -48,25 +59,44 @@
 
   function create(o) {
     const { h, api, leaveTo, tasksAll, working, onOpenMail, onOpenHub, onOpenTasks, onAsk, onSearch, modelList, modelNow, date } = o;
+    const folded = railsGet();
     if (Array.isArray(o.seedDock)) seed = o.seedDock;
 
     const pill = (on, text) => h('span', { class: 'gs-pill' + (on ? ' on' : '') }, h('i'), text);
     const empty = (t) => h('div', { class: 'gs-empty' }, t);
     const railHead = (title, ...right) => h('div', { class: 'gs-head' }, h('span', { class: 'gs-title' }, title), ...right);
+    // Fold a rail to a slim pill on its edge, and back. Remembered in kani_rails_v1.
+    let wrap = null;
+    const fold = (side, v) => {
+      folded[side] = v;
+      railsSet(folded);
+      if (wrap) wrap.classList.toggle('fold-' + side, v);
+    };
+    const foldBtn = (side) => h('button', { class: 'gs-fold', title: 'Fold to the edge', onclick: () => fold(side, true) }, side === 'left' ? '‹' : '›');
+    const edgePill = (side, label) => h('button', { class: 'gs-edge', title: 'Open ' + label, onclick: () => fold(side, false) }, h('span', null, label));
 
     /* ---------- centre: search + AI dispatch ---------- */
     let models = MODELS.slice();
-    let model = (modelNow && modelNow()) || models[0].id;
-    const modelName = () => (models.find((m) => m.id === model) || models[0]).name;
+    const start = (modelNow && modelNow()) || {};
+    // the pick is an account + model; before T3's list arrives only the model is known
+    let model = start.model ? keyOf({ acct: start.acct, id: start.model }) : keyOf(models[0]);
+    const cur = () => models.find((m) => keyOf(m) === model) || models.find((m) => model.endsWith('|' + m.id)) || models[0];
+    const many = () => new Set(models.map((m) => m.acct || '')).size > 1;
+    const modelName = () => (many() && cur().acctName ? cur().acctName + ' · ' : '') + cur().name;
     const pickEl = h('div', { class: 'gs-models', hidden: '' });
     const pickBtn = h('button', { class: 'gs-model', title: 'Which model the AI runs on', onclick: (e) => (e.stopPropagation(), togglePick()) });
     const drawModel = () => {
       pickBtn.replaceChildren(h('span', null, modelName()), h('b', null, '▾'));
-      pickEl.replaceChildren(
-        ...models.map((m) =>
-          h('button', { class: m.id === model ? 'on' : '', onclick: (e) => (e.stopPropagation(), (model = m.id), drawModel(), togglePick(false)) }, m.name),
-        ),
-      );
+      const on = keyOf(cur());
+      const rows = [];
+      let last = null;
+      for (const m of models) {
+        // one heading per account (KS, SK, Antigravity…), its models under it
+        if (many() && m.acct !== last) rows.push(h('div', { class: 'gs-mhead' }, h('span', null, m.acctName || m.acct || 'Account'), m.claude === false ? h('i', null, 'tasks') : null));
+        last = m.acct;
+        rows.push(h('button', { class: keyOf(m) === on ? 'on' : '', title: m.claude === false ? 'Runs tasks in AI tabs. Ask AI on this page stays on Claude.' : '', onclick: (e) => (e.stopPropagation(), (model = keyOf(m)), drawModel(), togglePick(false)) }, m.name));
+      }
+      pickEl.replaceChildren(...rows);
     };
     const togglePick = (show = pickEl.hidden) => {
       pickEl.hidden = !show;
@@ -78,11 +108,11 @@
       Promise.resolve(modelList()).then((list) => {
         if (!Array.isArray(list) || !list.length) return;
         models = list;
-        if (!models.some((m) => m.id === model)) model = models[0].id;
+        model = keyOf(cur());
         drawModel();
       }).catch(() => {});
 
-    const ask = (mode) => onAsk && onAsk(mode, model);
+    const ask = (mode) => onAsk && onAsk(mode, { acct: cur().acct, model: cur().id });
     const aiEl = h(
       'div',
       { class: 'gs-ai' },
@@ -155,7 +185,7 @@
         .then((res) => ((localCache = Array.isArray(res) ? res : []), renderLocal()))
         .catch(() => localCache || localBody.replaceChildren(empty('Could not check localhost')));
     refreshLocal();
-    const left = h('aside', { class: 'gs-rail gs-left' }, railHead('Localhost', localCount, manageBtn), localBody);
+    const left = h('aside', { class: 'gs-rail gs-left' }, edgePill('left', 'Localhost'), railHead('Localhost', localCount, manageBtn, foldBtn('left')), localBody);
 
     /* ---------- right rail: mail + AI ---------- */
     const mailBody = h('div', { class: 'gs-list' }, empty('Loading mail…'));
@@ -201,7 +231,8 @@
     const right = h(
       'aside',
       { class: 'gs-rail gs-right' },
-      h('section', { class: 'gs-sec gs-mail' }, railHead('Mail', mailCount, h('button', { class: 'gs-act', onclick: openMail }, 'Open · Ctrl+M')), mailBody),
+      edgePill('right', 'Mail · AI'),
+      h('section', { class: 'gs-sec gs-mail' }, railHead('Mail', mailCount, h('button', { class: 'gs-act', onclick: openMail }, 'Open · Ctrl+M'), foldBtn('right')), mailBody),
       h('section', { class: 'gs-sec' }, railHead('Active AI', live ? h('span', { class: 'gs-count live' }, live + ' working') : null), aiBody, h('button', { class: 'gs-dash', onclick: () => onOpenHub && onOpenHub() }, h('span', null, '✦ AI Dashboard'), h('span', { class: 'gs-meta' }, 'Ctrl+E'))),
     );
 
@@ -276,7 +307,16 @@
     };
     drawDock();
 
-    const wrap = h('div', { class: 'gs' }, left, center, right, h('div', { class: 'gs-dockrow' }, dockEl));
+    const aura = h('div', { class: 'gs-aura', 'aria-hidden': 'true' }, h('i'), h('i'));
+    const flowBtn = h('button', { class: 'gs-flow', title: 'Slow light behind home, on or off' }, 'Flow');
+    const drawFlow = (on) => (wrap.classList.toggle('flow', on), flowBtn.classList.toggle('on', on));
+    flowBtn.onclick = () => {
+      const on = !wrap.classList.contains('flow');
+      flowSet(on);
+      drawFlow(on);
+    };
+    wrap = h('div', { class: 'gs' + (folded.left ? ' fold-left' : '') + (folded.right ? ' fold-right' : '') }, aura, left, center, right, h('div', { class: 'gs-dockrow' }, dockEl), flowBtn);
+    drawFlow(flowGet());
 
     // Lay the real bar over the slot: its top, left and width follow the slot (resizes, scrolling, rails folding).
     const align = () => {
