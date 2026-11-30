@@ -246,7 +246,8 @@ if (renderer) {
     uniforms.uImgAspect.value = tex.image.width / tex.image.height;
     texReady = true;
     if (shotT) canvas.style.transition = 'none';
-    stage.classList.add('is-live');
+    // Let the loop paint two frames with the texture before fading in, so no empty canvas shows.
+    requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.add('is-live')));
   });
 
   new IntersectionObserver(([e]) => { heroVisible = e.isIntersecting; }, { threshold: 0 }).observe(stage);
