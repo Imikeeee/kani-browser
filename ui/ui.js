@@ -1537,10 +1537,24 @@ let homeMenu = null;
 let lastShelf = '';
 let shelfShut = false; // Wild: the open shelf was closed by clicking its name again
 let renameShelf = '';
+// The last home data (bookmarks, most used). A new tab draws from it in the same frame instead of waiting on main;
+// the fresh copy arrives after and redraws home only if something on it changed and nobody is using home.
+let homeData = null;
+const homeSig = (x) => JSON.stringify([x.folders, (x.sites || []).map((s) => [s.host, s.title, !!s.shot])]);
 async function showHome(quiet) {
   homeEl.hidden = false;
   homeEl.classList.remove('typing');
-  const d = await api.invoke('home');
+  const fresh = api.invoke('home');
+  if (!homeData) homeData = await fresh;
+  else
+    fresh
+      .then((x) => {
+        const changed = homeSig(x) !== homeSig(homeData);
+        homeData = x;
+        if (changed && !homeEl.hidden && !homeEl.contains(document.activeElement) && !homeEl.classList.contains('typing')) showHome(true);
+      })
+      .catch(() => {});
+  const d = homeData;
   const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const folders = d.folders;
   // Folders you hid from the home page stay in Bookmarks; the home menu brings them back.
@@ -1554,6 +1568,7 @@ async function showHome(quiet) {
   const cache = { 'Most used': d.sites.filter((s) => !/placeholder/.test(s.host)) };
   const edit = async (op) => {
     await api.invoke('marks:edit', op);
+    homeData = null;
     showHome(true);
   };
   const newFolder = async () => {
@@ -1561,6 +1576,7 @@ async function showHome(quiet) {
     for (let n = 2; names.includes(title); n++) title = 'New folder ' + n;
     await api.invoke('marks:edit', { do: 'folder', to: [], title });
     lastShelf = renameShelf = title;
+    homeData = null;
     showHome(true);
   };
   const grid = h('div', { class: 'shelf' });
@@ -2116,6 +2132,7 @@ async function buildMarks(startFolder, keep) {
   const edit = async (op, extra) => {
     await api.invoke('marks:edit', op);
     await again(extra);
+    homeData = null;
     if (!homeEl.hidden) showHome(true);
   };
   const newFolder = async () => {

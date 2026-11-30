@@ -33,6 +33,13 @@
   const railsSet = (v) => { try { localStorage.setItem(RAILS_KEY, JSON.stringify(v)); } catch {} };
   const flowGet = () => { try { return localStorage.getItem(FLOW_KEY) !== '0'; } catch { return true; } };
   const flowSet = (on) => { try { localStorage.setItem(FLOW_KEY, on ? '1' : '0'); } catch {} };
+  // What the Localhost and Mail rails showed last time, so a new tab draws them at once and refreshes after paint.
+  const LOCAL_CACHE = 'kani_home_local_v1';
+  const MAIL_CACHE = 'kani_home_mail_v1';
+  const cacheGet = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+  const cacheSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  // Runs fn after the next frame is painted (rAF, then a task), so slow IPC never sits in front of the first frame.
+  const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
 
   const hostOf = (url) => {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
@@ -134,7 +141,8 @@
     const localBody = h('div', { class: 'gs-list' }, empty('Checking localhost…'));
     const localCount = h('span', { class: 'gs-count' });
     let managing = false;
-    let localCache = null;
+    // The last list seen, kept so a new tab draws it in its first frame; the live check replaces it after paint.
+    let localCache = cacheGet(LOCAL_CACHE);
     const loadHidden = () => {
       try { return new Set(JSON.parse(localStorage.getItem('kani-local-hidden') || '[]')); } catch { return new Set(); }
     };
@@ -182,39 +190,54 @@
     const refreshLocal = () =>
       api
         .invoke('local:servers')
-        .then((res) => ((localCache = Array.isArray(res) ? res : []), renderLocal()))
+        .then((res) => ((localCache = Array.isArray(res) ? res : []), cacheSet(LOCAL_CACHE, localCache), renderLocal()))
         .catch(() => localCache || localBody.replaceChildren(empty('Could not check localhost')));
-    refreshLocal();
+    if (localCache) renderLocal();
+    afterPaint(refreshLocal);
     const left = h('aside', { class: 'gs-rail gs-left' }, edgePill('left', 'Localhost'), railHead('Localhost', localCount, manageBtn, foldBtn('left')), localBody);
 
     /* ---------- right rail: mail + AI ---------- */
     const mailBody = h('div', { class: 'gs-list' }, empty('Loading mail…'));
     const mailCount = h('span', { class: 'gs-count' });
     const openMail = () => onOpenMail && onOpenMail();
-    Promise.all([api.invoke('mail', { do: 'accounts' }).catch(() => []), api.invoke('mail', { do: 'inbox', cached: true }).catch(() => null)])
+    const renderMail = (accts, msgs) => {
+      if (!accts.length) return mailBody.replaceChildren(h('button', { class: 'gs-row', onclick: openMail }, h('span', { class: 'gs-name' }, 'Connect Gmail in Mail'), h('span', { class: 'gs-meta' }, 'Ctrl+M')));
+      const unreadAll = msgs.filter((m) => !m.seen).length;
+      mailCount.textContent = unreadAll ? unreadAll + ' unread' : '';
+      mailBody.replaceChildren(
+        ...accts.slice(0, 3).map((a) => {
+          const mine = msgs.filter((m) => m.acct === a.id);
+          const unread = mine.filter((m) => !m.seen).length;
+          const recent = (mine.some((m) => !m.seen) ? mine.filter((m) => !m.seen) : mine).slice(0, 3);
+          return h(
+            'div',
+            { class: 'gs-acct' },
+            h('button', { class: 'gs-acct-top', onclick: openMail }, h('span', null, h('i', { class: 'gs-dot', style: a.color ? `background:${a.color}` : null }), a.label || a.name || a.email || 'Mail'), unread ? h('span', { class: 'gs-cnt' }, String(unread)) : h('span', { class: 'gs-meta' }, 'all read')),
+            ...(recent.length
+              ? recent.map((m) => h('button', { class: 'gs-msg' + (m.seen ? '' : ' new'), title: m.subject || '', onclick: openMail }, h('b', null, (m.from || '').split('<')[0].replace(/"/g, '').trim() || 'Mail'), h('span', null, m.subject || '(no subject)')))
+              : [empty('All caught up')]),
+          );
+        }),
+      );
+    };
+    // Mail draws from the last copy in the first frame (only what the rail shows: three accounts, a few messages each),
+    // then asks main after paint.
+    const mailSeen = cacheGet(MAIL_CACHE);
+    if (mailSeen && Array.isArray(mailSeen.accts)) renderMail(mailSeen.accts, mailSeen.msgs || []);
+    afterPaint(() =>
+      Promise.all([api.invoke('mail', { do: 'accounts' }).catch(() => []), api.invoke('mail', { do: 'inbox', cached: true }).catch(() => null)])
       .then(([accts, res]) => {
         accts = Array.isArray(accts) ? accts : [];
         const msgs = (res && res.messages) || [];
-        if (!accts.length) return mailBody.replaceChildren(h('button', { class: 'gs-row', onclick: openMail }, h('span', { class: 'gs-name' }, 'Connect Gmail in Mail'), h('span', { class: 'gs-meta' }, 'Ctrl+M')));
-        const unreadAll = msgs.filter((m) => !m.seen).length;
-        mailCount.textContent = unreadAll ? unreadAll + ' unread' : '';
-        mailBody.replaceChildren(
-          ...accts.slice(0, 3).map((a) => {
-            const mine = msgs.filter((m) => m.acct === a.id);
-            const unread = mine.filter((m) => !m.seen).length;
-            const recent = (mine.some((m) => !m.seen) ? mine.filter((m) => !m.seen) : mine).slice(0, 3);
-            return h(
-              'div',
-              { class: 'gs-acct' },
-              h('button', { class: 'gs-acct-top', onclick: openMail }, h('span', null, h('i', { class: 'gs-dot', style: a.color ? `background:${a.color}` : null }), a.label || a.name || a.email || 'Mail'), unread ? h('span', { class: 'gs-cnt' }, String(unread)) : h('span', { class: 'gs-meta' }, 'all read')),
-              ...(recent.length
-                ? recent.map((m) => h('button', { class: 'gs-msg' + (m.seen ? '' : ' new'), title: m.subject || '', onclick: openMail }, h('b', null, (m.from || '').split('<')[0].replace(/"/g, '').trim() || 'Mail'), h('span', null, m.subject || '(no subject)')))
-                : [empty('All caught up')]),
-            );
-          }),
-        );
+        const keep = accts.slice(0, 3);
+        cacheSet(MAIL_CACHE, {
+          accts: keep.map((a) => ({ id: a.id, color: a.color, label: a.label, name: a.name, email: a.email })),
+          msgs: msgs.filter((m) => keep.some((a) => a.id === m.acct)).slice(0, 60).map((m) => ({ acct: m.acct, seen: m.seen, from: m.from, subject: m.subject })),
+        });
+        renderMail(accts, msgs);
       })
-      .catch(() => mailBody.replaceChildren(h('button', { class: 'gs-row', onclick: openMail }, h('span', { class: 'gs-name' }, 'Open Mail'), h('span', { class: 'gs-meta' }, 'Ctrl+M'))));
+      .catch(() => mailSeen || mailBody.replaceChildren(h('button', { class: 'gs-row', onclick: openMail }, h('span', { class: 'gs-name' }, 'Open Mail'), h('span', { class: 'gs-meta' }, 'Ctrl+M')))),
+    );
 
     const tasks = (tasksAll ? tasksAll() : []).slice(0, 4);
     const live = tasks.filter((t) => working && working(t)).length;

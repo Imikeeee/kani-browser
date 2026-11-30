@@ -4,19 +4,30 @@ const fs = require('fs');
 const os = require('os');
 const PAIRS = require('./ui/pairs.js');
 const pass = require('./pass.js');
-const mail = require('./mail.js');
 const shield = require('./shield.js');
 const menu = require('./menu.js');
 const sitelook = require('./sitelook.js');
 const read = require('./read.js');
 const tip = require('./tip.js');
-const claude = require('./claude.js');
 const chat = require('./chat.js');
-const t3 = require('./t3.js');
-const usage = require('./usage.js');
-const md = require('./md.js');
-const localServers = require('./local-servers.js');
 const { pathToFileURL } = require('url');
+// Feature modules load on first use, not at startup, so the window opens before they are parsed.
+// lazy() returns a stand-in that requires the real module the first time it is called or a property is read.
+function lazy(file) {
+  let m;
+  const real = () => m || (m = require(file));
+  return new Proxy(function () {}, {
+    apply: (_t, self, args) => real().apply(self, args),
+    get: (_t, k) => real()[k],
+    has: (_t, k) => k in real(),
+  });
+}
+const mail = lazy('./mail.js');
+const claude = lazy('./claude.js');
+const t3 = lazy('./t3.js');
+const usage = lazy('./usage.js');
+const md = lazy('./md.js');
+const localServers = lazy('./local-servers.js');
 
 app.setName('Kani');
 // kani-mail: the page a mail message is shown in (see mailPage). Its own origin, so a message can never reach Kani's UI.
@@ -51,6 +62,11 @@ const arg = (name) => {
 };
 // Dev only: --shot=file.png [--do=overview|bar|marks|look|tile] takes a picture of the window and quits.
 const SHOT = arg('shot');
+// --do=bench with --shot: tools/bench.js reads the BENCH lines this prints (start-up times, requests seen and blocked, memory).
+const BENCH = !!SHOT && arg('do') === 'bench';
+const benchNet = { seen: 0, blocked: 0 };
+const benchSeen = (d, err) => /^https?:/.test(d.url) && (benchNet.seen++, err === 'net::ERR_BLOCKED_BY_CLIENT' && benchNet.blocked++);
+if (BENCH) console.log('BENCH main-start ' + Math.round(process.uptime() * 1000));
 // --screen=x,y with --shot: the shot window sits on the real screen at that spot, on top (still never focused), and the picture is taken off
 // the screen itself, for what only Windows draws (Clear's blur of the desktop behind).
 const ONSCREEN = SHOT && arg('screen') ? String(arg('screen')) : '';
@@ -3139,6 +3155,7 @@ function createWindow(init = {}) {
     layoutViews();
   });
   W.once('ready-to-show', () => {
+    if (BENCH) console.log('BENCH ready-to-show ' + Math.round(process.uptime() * 1000));
     if (SHOT) {
       // --hidden=1: never shown at all (Sean may be gaming); logs only, pages and the UI still load
       if (!arg('hidden')) W.showInactive();
@@ -3328,6 +3345,7 @@ function setupIpc() {
     });
 
   on('ui:ready', () => {
+    if (BENCH) console.log('BENCH ui-ready ' + Math.round(process.uptime() * 1000));
     // A window opens with the tabs it had last time (only once: a reloaded UI keeps what it has).
     const init = here.init || {};
     here.init = null;
@@ -4241,6 +4259,33 @@ function shotRun() {
         setTimeout(() => console.log('GSI after', JSON.stringify({ windows: BrowserWindow.getAllWindows().map((w) => w.webContents.getURL().slice(0, 90)), pages: require('electron').webContents.getAllWebContents().map((w) => w.getURL().slice(0, 90)) })), 5000);
       }, +arg('at') || 9000);
     }
+    // --do=bench: after --at ms (the page has loaded), optionally fetches well-known ad and tracker addresses from the
+    // page (--trackers=1, a list in tools/bench.js passed as --jsfile), then waits --idle ms with nothing happening and
+    // prints one BENCH line: memory of every Kani process, requests seen and blocked, the shield's own count. Then quits.
+    else if (act === 'bench') {
+      setTimeout(async () => {
+        const t = tabs.get(order[0]);
+        let probe = null;
+        if (arg('jsfile') && t) probe = await t.view.webContents.executeJavaScript(fs.readFileSync(arg('jsfile'), 'utf8'), true).catch((e) => ({ error: String(e) }));
+        await new Promise((r) => setTimeout(r, +arg('idle') || 10000));
+        const m = app.getAppMetrics();
+        const mb = (kb) => Math.round(kb / 1024);
+        const byType = {};
+        for (const p of m) byType[p.type] = (byType[p.type] || 0) + mb(p.memory.workingSetSize);
+        const sh = t ? shield.stats(t.view.webContents.id) : null;
+        console.log('BENCH result ' + JSON.stringify({
+          processes: m.length,
+          workingSetMB: mb(m.reduce((a, p) => a + p.memory.workingSetSize, 0)),
+          privateMB: mb(m.reduce((a, p) => a + (p.memory.privateBytes || 0), 0)),
+          byTypeMB: byType,
+          requests: { ...benchNet },
+          shield: sh && { state: sh.state, blockedOnPage: sh.n, blockedTotal: sh.total },
+          page: t ? t.view.webContents.getURL() : null,
+          probe,
+        }));
+        app.exit(0);
+      }, +arg('at') || 8000);
+    }
     else if (act === 'probe') {
       // --look=tint|reader: that look on the first page's site, to measure what it does
       if (arg('look')) settings.looks = { [hostOf(arg('open') || '')]: arg('look') };
@@ -5064,8 +5109,8 @@ app.whenReady().then(async () => {
       saveSoonText('net.log', () => trouble.join('\n'));
     } catch {}
   };
-  ses.webRequest.onCompleted((d) => d.statusCode >= 400 && note(d, String(d.statusCode)));
-  ses.webRequest.onErrorOccurred((d) => note(d, d.error));
+  ses.webRequest.onCompleted((d) => (BENCH && benchSeen(d), d.statusCode >= 400 && note(d, String(d.statusCode))));
+  ses.webRequest.onErrorOccurred((d) => (BENCH && benchSeen(d, d.error), note(d, d.error)));
 
   shield.init(ses, {
     dir: app.getPath('userData'),
