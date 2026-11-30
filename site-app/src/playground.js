@@ -84,7 +84,7 @@ const REPOS = {
   atrium: { title: 'Atrium', fav: 'A', url: 'https://github.com/prettierweb/atrium', about: 'A file explorer for Windows that sits on the desktop\'s own glass.' },
   winv: { title: 'WinV', fav: 'W', url: 'https://github.com/prettierweb/winv', about: 'A better Win+V for Windows 11: clipboard history with pins, search, secret masking and a theme file.' },
 };
-const DOWNLOAD = 'https://vip.kani.prettierweb.com';
+const DOWNLOAD = 'https://kani.prettierweb.com';
 
 function safeUrl(raw) {
   let s = String(raw || '').trim();
