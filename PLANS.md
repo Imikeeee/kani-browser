@@ -283,6 +283,21 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
       .gemini/settings.json and a non-kani MCP tool refused). Log: kani-lock.log in Antigravity's temp folder.
       T3's own Antigravity MCP config (userdata/providers/antigravity/<id>/config/mcp_config.json, was empty) now has
       the kani entry; undo: empty that file.
+- [x] Agent Mission Control (11-30): Tasks has its own field (prompt, model pick as Ctrl+Shift+E's, Run / Enter) and one
+      card a task: state (Working, Paused, Waiting, Done, Stopped, Error), clock, model, latest steps, and its own Steer,
+      Pause / Resume, Stop and Focus; one card open at a time adds the live picture, every step and the answer. Per task
+      because the door knows whose step it is (claude.js agents: the group an ask opens with, or its tab's group): Pause
+      holds that task's next browser step (170 s, then it is told to stop and wait; Resume nudges its chat), Stop turns
+      its steps away, Steer rides back with its next step's answer in a <sean-says> part (kani-mcp.js), or goes into its
+      chat after 20 s with no step. Waiting = an Allow bar or check-in on its page. Hub lists every task and page chat
+      (Kani chats' threads) with the same controls, its last messages, and Open in full. main.js 'agent'.
+      Check: `--do=task --agents=1 [--view=docs] --hidden=1`; door: scratch test in the 11-30 thread (23 checks).
+      Limits: T3's CLI can not interrupt a turn, so Stop and Pause bite at the task's next browser step, not mid-thought;
+      a page chat (no group) can be written to but not paused or stopped on its own; a step that names no tab of its
+      own (tabs, or look/read of Sean's tab) is nobody's.
+- [x] Home on a narrow stage (11-30): with the AI Dashboard docked, the search field was squeezed to "Sear" (media
+      queries read the window, the dock narrows the stage). home-bento.js now sets .mid / .slim from the stage's width,
+      the field keeps 180px+ and the AI buttons wrap under it, and under 980px Mail · AI folds to its edge button.
 - [ ] Neon's kani tool calls stop on an approval in T3 (pending request "Ran command"), even in auto mode and with the
       hook allowing them, so a Neon task stalls until approved in T3. Then page chats on any model.
 - [x] What Kani does (the i button, 11-27) is a reference: every feature in one line with its key, grouped Tabs, Pages,

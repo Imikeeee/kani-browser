@@ -101,6 +101,100 @@ function checked() {
   work = { n: 0, since: 0, last: 0 };
 }
 
+// One task's own controls (Tasks and Hub in the AI Dashboard, 11-30). A task Kani gives has a group key, its tabs carry
+// it, and every ask that names one of those tabs (or opens with the key) is that task's. Paused: its next browser step
+// waits here until Resume (the model sits in its tool call, so nothing is spent); after HOLD_MS it is told to stop where
+// it is and wait for him. Stopped: every step is turned away. A word from Sean while it works (steer) rides back with
+// its next step's answer, so it reads it mid-flight instead of after the whole turn.
+const HOLD_MS = 170000; // under kani-mcp's 200 s
+const STOPPED = 'Sean stopped this task from Kani. Stop now: use no more tools, and tell him in a line or two where you got to.';
+const PAUSED_LONG = 'Sean paused this task in Kani and has not resumed it yet. Stop here and tell him in a line where you got to. He will tell you when to carry on.';
+const agents = new Map(); // group key -> { key, paused, stopped, expired, notes: [{ id, text }], held: Set }
+let noteN = 0;
+function agentOf(key, make) {
+  key = String(key || '').toLowerCase().slice(0, 24);
+  if (!/^[a-z0-9-]{2,24}$/.test(key)) return null;
+  let a = agents.get(key);
+  if (!a && make) agents.set(key, (a = { key, paused: false, stopped: false, expired: false, notes: [], held: new Set() }));
+  return a || null;
+}
+// the task an ask belongs to: the group it opens with, or the group of the tab it names
+function groupOf(ask) {
+  if (ask.do === 'open') return ask.group ? String(ask.group).toLowerCase().slice(0, 24) : '';
+  const t = hooks.tab(ask.tab);
+  return (t && t.task) || '';
+}
+// '' when Sean resumed it, or the words that tell the model why its step did not happen
+function hold(a) {
+  return new Promise((ok) => {
+    const h = { ok };
+    h.t = setTimeout(() => {
+      a.held.delete(h);
+      a.expired = true;
+      if (hooks && hooks.changed) hooks.changed();
+      ok(PAUSED_LONG);
+    }, HOLD_MS);
+    a.held.add(h);
+    if (hooks && hooks.changed) hooks.changed();
+  });
+}
+const letGo = (a, why) => {
+  for (const h of a.held) clearTimeout(h.t), h.ok(why);
+  a.held.clear();
+};
+function pause(key) {
+  const a = agentOf(key, true);
+  if (!a || a.stopped) return false;
+  a.paused = true;
+  return true;
+}
+// expired: it waited so long that it was told to stop and wait, so it needs a line in its chat to go on
+function resume(key) {
+  const a = agentOf(key);
+  if (!a) return { expired: false };
+  const expired = a.expired;
+  a.paused = a.expired = false;
+  letGo(a, '');
+  return { expired };
+}
+function stop(key) {
+  const a = agentOf(key, true);
+  if (!a) return false;
+  Object.assign(a, { stopped: true, paused: false, expired: false });
+  a.notes.length = 0;
+  letGo(a, STOPPED);
+  return true;
+}
+// Sean wrote to a stopped task again: it may work again
+function go(key) {
+  const a = agentOf(key);
+  if (a) Object.assign(a, { stopped: false, paused: false, expired: false }), letGo(a, '');
+}
+function steer(key, text) {
+  const a = agentOf(key, true);
+  if (!a) return 0;
+  a.notes.push({ id: ++noteN, text: String(text || '').slice(0, 4000) });
+  return noteN;
+}
+// a word that has not been read yet, taken back out (to send it into the chat instead); null when it was read
+function unsent(key, id) {
+  const a = agentOf(key);
+  const i = a ? a.notes.findIndex((n) => n.id === id) : -1;
+  return i < 0 ? null : a.notes.splice(i, 1)[0];
+}
+const agentState = (key) => {
+  const a = agentOf(key);
+  return a ? { paused: a.paused, stopped: a.stopped, expired: a.expired, held: a.held.size } : {};
+};
+// what Sean wrote while it worked goes back with this answer
+function told(a, r) {
+  if (!a || a.stopped || !a.notes.length) return r;
+  const notes = a.notes.splice(0);
+  checked();
+  if (hooks.told) hooks.told(a.key, notes.map((n) => n.id));
+  return { ...r, sean: notes.map((n) => n.text) };
+}
+
 // What Claude typed into each tab, for the Allow bar when a page sends without a form of its own.
 const typed = new Map();
 
@@ -112,6 +206,13 @@ const VERB = { look: 'Looked at', read: 'Read', point: 'Pointed on', open: 'Open
 const HANDS = ['open', 'switch', 'scroll', 'click', 'type', 'back', 'save_image', 'close'];
 async function answer(ask) {
   if (!VERB[ask.do]) return answer_(ask);
+  const key = groupOf(ask);
+  const a = agentOf(key);
+  if (a && a.stopped) return { error: STOPPED };
+  if (a && a.paused) {
+    const why = await hold(a);
+    if (why) return { error: why };
+  }
   if (HANDS.includes(ask.do) && !hooks.handsOn()) return { error: 'Sean has turned off Claude using his browser (Claude panel, Your browser). Ask him, or read and point instead.' };
   if (ask.do === 'open') {
     const off = hooks.offUrl(ask.url);
@@ -134,7 +235,7 @@ async function answer(ask) {
       const t = hooks.tab(ask.do === 'open' ? null : ask.tab);
       const r = t ? await ask_(t, `has done ${work.n - 1} things in ${Math.max(1, Math.round((now - work.since) / 60000))} min since you last checked. **Keep going?**`, null, ['Keep going', 'Stop']) : 'none';
       if (r !== 'yes') {
-        if (r === 'no') hooks.halt();
+        if (r === 'no' && !(a && a.stopped)) hooks.halt(); // this task's own Stop answers the bar no too: only it stops
         return { error: r === 'no' ? 'Sean stopped you at the check-in. Stop and tell him where you got to.' : 'Check-in: Sean has not said to keep going. Stop and tell him where you got to; carry on when he says.' };
       }
       checked();
@@ -143,11 +244,11 @@ async function answer(ask) {
   }
   const t0 = hooks.tab(ask.do === 'open' ? null : ask.tab);
   const n = ++asks;
-  hooks.did({ n, verb: VERB[ask.do], live: true, id: t0 && t0.id, title: ask.do === 'open' ? String(ask.url || '') : t0 ? t0.title : '' });
+  hooks.did({ n, verb: VERB[ask.do], live: true, id: t0 && t0.id, group: key, title: ask.do === 'open' ? String(ask.url || '') : t0 ? t0.title : '' });
   const r = await answer_(ask);
   const how = r.error ? '' : ask.do === 'scroll' ? (r.scrolled >= 100 ? 'to the bottom' : r.scrolled <= 0 ? 'to the top' : r.scrolled + '% down') : r.did || '';
-  hooks.did({ n, verb: VERB[ask.do], live: false, id: r.id || (t0 && t0.id), title: r.title || (t0 && t0.title) || '', url: r.url || '', how, error: r.error || '', dir: r.dir || '' });
-  return r;
+  hooks.did({ n, verb: VERB[ask.do], live: false, id: r.id || (t0 && t0.id), group: key, title: r.title || (t0 && t0.title) || '', url: r.url || '', how, error: r.error || '', dir: r.dir || '' });
+  return told(a, r);
 }
 let asks = 0;
 
@@ -287,7 +388,10 @@ const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function ask_(t, text, lines, words) {
   hooks.bringUp(t.id);
   const [y, n] = words || ['Allow', 'Stop'];
+  // the task's line in Tasks says it waits for him, and why, until he answers
+  if (hooks.waiting) hooks.waiting(t.id, String(text || '').replace(/\*\*/g, ''));
   const r = await inPage(t.wc, 'bar', text, [['yes', y], ['no', n]], hooks.look(), lines || null);
+  if (hooks.waiting) hooks.waiting(t.id, '');
   return r === 'yes' || r === 'no' ? (r === 'yes' && checked(), r) : 'none';
 }
 
@@ -582,4 +686,4 @@ function test(h, ask) {
   return answer(ask);
 }
 
-module.exports = { open, close, test, checked };
+module.exports = { open, close, test, checked, pause, resume, stop, go, steer, unsent, agentState };

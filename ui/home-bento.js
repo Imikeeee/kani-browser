@@ -74,10 +74,42 @@
     const railHead = (title, ...right) => h('div', { class: 'gs-head' }, h('span', { class: 'gs-title' }, title), ...right);
     // Fold a rail to a slim pill on its edge, and back. Remembered in kani_rails_v1.
     let wrap = null;
+    // The stage's own width picks the layout (a panel docked beside home narrows the stage, not the window, so a media
+    // query never saw it): mid, the rails go under the bar, from 1100px down; slim, one column, from 760px. Under
+    // 980px the Mail · AI rail folds to its edge button by itself so the search field keeps its room; opened there,
+    // it stays open until home is wide again.
+    const NARROW = 980;
+    let peek = false;
+    let align = () => {}; // lays the real bar over the slot (set below, once the slot exists)
+    // A change of layout moves the slot without resizing it, and the columns glide for a moment: the bar follows the
+    // slot frame by frame until it rests (the size observer alone left the bar where the slot had been).
+    const settle = () => {
+      let n = 0;
+      const step = () => (align(), ++n < 26 && wrap && wrap.isConnected && requestAnimationFrame(step));
+      requestAnimationFrame(step);
+    };
+    const size = () => {
+      const w = wrap ? wrap.clientWidth : 0;
+      if (!w) return;
+      const narrow = w < NARROW;
+      if (!narrow) peek = false;
+      const was = wrap.className;
+      wrap.classList.toggle('mid', w <= 1100);
+      wrap.classList.toggle('slim', w <= 760);
+      wrap.classList.toggle('fold-right', folded.right || (narrow && !peek));
+      if (wrap.className !== was) settle();
+    };
     const fold = (side, v) => {
+      const w = wrap ? wrap.clientWidth : 0;
+      if (side === 'right' && w && w < NARROW) {
+        // narrow: this only shows or hides it for now; opening one he had folded himself unfolds it for good
+        peek = !v;
+        if (!v && folded.right) (folded.right = false), railsSet(folded);
+        return size();
+      }
       folded[side] = v;
       railsSet(folded);
-      if (wrap) wrap.classList.toggle('fold-' + side, v);
+      if (wrap) wrap.classList.toggle('fold-' + side, v), settle();
     };
     const foldBtn = (side) => h('button', { class: 'gs-fold', title: 'Fold to the edge', onclick: () => fold(side, true) }, side === 'left' ? '‹' : '›');
     const edgePill = (side, label) => h('button', { class: 'gs-edge', title: 'Open ' + label, onclick: () => fold(side, false) }, h('span', null, label));
@@ -338,11 +370,12 @@
       flowSet(on);
       drawFlow(on);
     };
-    wrap = h('div', { class: 'gs' + (folded.left ? ' fold-left' : '') + (folded.right ? ' fold-right' : '') }, aura, left, center, right, h('div', { class: 'gs-dockrow' }, dockEl), flowBtn);
+    // still: the first layout is set at once, nothing glides into place on a new tab
+    wrap = h('div', { class: 'gs still' + (folded.left ? ' fold-left' : '') + (folded.right ? ' fold-right' : '') }, aura, left, center, right, h('div', { class: 'gs-dockrow' }, dockEl), flowBtn);
     drawFlow(flowGet());
 
     // Lay the real bar over the slot: its top, left and width follow the slot (resizes, scrolling, rails folding).
-    const align = () => {
+    align = () => {
       const bar = document.getElementById('bar');
       if (!bar || !slot.isConnected) return;
       const base = (bar.offsetParent || document.body).getBoundingClientRect();
@@ -353,7 +386,12 @@
       st.setProperty('--gs-left', Math.round(r.left - base.left) + 'px');
       st.setProperty('--gs-w', Math.round(r.width) + 'px');
     };
-    const ro = new ResizeObserver(align);
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      size();
+      align();
+      if (first && wrap.clientWidth) (first = false), requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('still')));
+    });
     ro.observe(slot);
     ro.observe(wrap);
     wrap.addEventListener('scroll', align, { passive: true });

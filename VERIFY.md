@@ -10,6 +10,10 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 
 ## Breakages (trigger -> check, date)
 - tools/wild-shot.html capture -> a WebGL frame must be copied to 2D before the screenshot, else all-black (Nov 21)
+- a button that sends to main and seems dead -> its channel is missing from preload.js SEND (claude:halt was, so every
+  Stop in Tasks did nothing until Nov 30); grep the channel in preload.js before blaming the handler (Nov 30)
+- home laid out by class toggles -> the real bar sits over .gs-slot by measured position; a layout change that moves the
+  slot without resizing it needs align() again (home-bento.js settle), else the bar floats off the slot (Nov 30)
 - new panel talking to main -> its channels must be in preload.js SEND/INVOKE, else the panel opens empty with "Error: blocked" (Nov 23)
 - new panel rows using class "row" -> global .row is 44px high and nowrap; reset both or lines overlap (Nov 23)
 - tint marking parts of a page -> never inside a contenteditable: text editors redraw any part they did not change,

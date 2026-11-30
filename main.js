@@ -1448,7 +1448,7 @@ function snapshot() {
     private: !!(here && here.private),
     settings,
     tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
-    taskGroups: [...taskGroups.values()].map(({ key, label, color, mode }) => ({ key, label, color, mode })),
+    taskGroups: [...taskGroups.values()].map(({ key, label, color, mode }) => ({ key, label, color, mode, ...claude.agentState(key) })),
     pass: pass.status(),
     jobs: { n: jobs.length, open: jobs.filter((j) => j.state === 'open').length },
     downloads: (() => {
@@ -3971,6 +3971,78 @@ function setupIpc() {
     return out;
   });
   on('chat:new', () => chat.fresh());
+  // One task's own controls, from Tasks and Hub in the AI Dashboard (11-30; the door's side is in claude.js):
+  // pause / resume / stop its browser steps, steer (a word to it while it works), focus (its tab, in its window).
+  handle('agent', async (op = {}) => {
+    const s = (v, n = 200) => String(v || '').slice(0, n);
+    const key = s(op.group, 24).toLowerCase();
+    const thread = s(op.thread);
+    if (op.do === 'pause') {
+      const ok = claude.pause(key);
+      push();
+      return { ok };
+    }
+    if (op.do === 'resume') {
+      const r = claude.resume(key);
+      push();
+      // it waited so long that it was told to stop where it was: a line in its chat sets it going again
+      if (r.expired && thread && !SHOT) t3.send(thread, 'Sean resumed you in Kani. Carry on from where you stopped.');
+      return { ok: true, nudged: !!r.expired };
+    }
+    if (op.do === 'stop') {
+      claude.stop(key);
+      // an Allow bar it left on a page is answered no, and its cursor goes
+      for (const t of tabs.values())
+        if (key && t.task === key && !t.app && !t.view.webContents.isDestroyed())
+          t.view.webContents.executeJavaScriptInIsolatedWorld(1999, [{ code: "window.__kaniBar && window.__kaniBar('no'); window.__kaniCur && window.__kaniCur.host.remove(); window.__kaniCur = null" }]).catch(() => {});
+      push();
+      return { ok: true };
+    }
+    if (op.do === 'focus') {
+      const g = key ? taskGroups.get(key) : null;
+      let id = Number(op.tab) || 0;
+      // its tab is gone: the newest tab its group still has
+      if (!tabs.has(id) || tabs.get(id).app) {
+        id = 0;
+        for (const [n, x] of tabs) if (key && x.task === key) id = n;
+      }
+      const t = tabs.get(id);
+      const w = t ? t.w : g && g.w && !g.w.win.isDestroyed() ? g.w : null;
+      if (!w) return { error: 'Its tabs are closed.' };
+      enter(w);
+      if (t) activate_(id);
+      if (!SHOT) {
+        if (w.win.isMinimized()) w.win.restore();
+        w.win.show();
+        w.win.focus();
+      }
+      return { ok: true };
+    }
+    if (op.do === 'steer') {
+      const text = s(op.text, 20000).trim();
+      if (!text) return { error: 'Nothing to send.' };
+      claude.checked(); // Sean wrote to it: the check-in count starts again
+      if (op.live && key) {
+        // read with its next browser step. If it takes none in 20 s (it finished, or only thinks), the words go into
+        // its chat instead, where it gets them as its next turn.
+        const id = claude.steer(key, text);
+        const later = () =>
+          setTimeout(async () => {
+            if (claude.agentState(key).paused) return later();
+            const n = claude.unsent(key, id);
+            if (!n) return;
+            const r = thread && !SHOT ? await t3.send(thread, n.text) : null;
+            each((w) => w.win.webContents.send('chat', { t: 'told', group: key, ids: [id], via: r && r.ok ? 'chat' : 'lost' }));
+          }, 20000);
+        if (id) return later(), { ok: true, id, via: 'live' };
+      }
+      if (key) claude.go(key), push(); // a stopped task he writes to again may work again
+      if (SHOT) return { ok: true, via: 'chat' };
+      const r = await t3.send(thread, text);
+      return r && r.ok ? { ok: true, via: 'chat' } : r || { error: 'T3 is not open.' };
+    }
+    return null;
+  });
   // a task's group, before it starts (ui.js claudeTask); mode 'window' opens its window now, beside this one
   on('claude:group', (p) => {
     const g = p && taskGroup(p.key, p);
@@ -4140,6 +4212,23 @@ function shotRun() {
           const id = g && claudeHooks().open('https://example.com/', true, g.key);
           console.log('task window:', wins.size, 'windows;', g && g.mode, 'tab', id, 'in its own window:', !!(id && g.w && tabs.get(id).w === g.w));
         }, 4500);
+      // --agents=1: two more tasks at work beside it, one paused (its step held) and one waiting for him on a page, to
+      // picture Tasks' cards with several agents. --view=docs shows Hub's list of them instead.
+      if (arg('agents'))
+        setTimeout(() => {
+          taskGroup('ga', { label: 'Neon · Unsubscribe me from Figma', color: '#2fbf8f' });
+          taskGroup('gb', { label: 'Opus · Order the usual', color: '#e93d82' });
+          claude.pause('ga');
+          push();
+          win.webContents.executeJavaScript(`(() => {
+            const mk = (o) => ({ thread: o.k, project: 'p0', busy: true, said: '', end: '', at: Date.now() - o.m * 60000, tab: 0, wait: '', ...o, group: { key: o.k, label: o.text, color: o.c, mode: 'group' } });
+            tasksAll().splice(1, 0,
+              mk({ k: 'ga', m: 4, c: '#2fbf8f', text: 'Unsubscribe me from the Figma newsletters', by: { acct: 'antigravity', model: 'gemini-4-neon', effort: '' }, steps: [{ verb: 'Opened', what: 'figma.com', n: 1 }, { verb: 'Clicked', what: '"Email preferences"', n: 2 }, { verb: 'Paused', what: 'its next browser step waits', n: 0 }] }),
+              mk({ k: 'gb', m: 9, c: '#e93d82', text: 'Order my usual harvest bowl from Sweetgreen for pickup at 12:30', by: { acct: 'claudeAgent', model: 'claude-opus-5-5', effort: 'high' }, wait: 'wants to press Place order, sending:', steps: [{ verb: 'Typed', what: '"harvest bowl"', n: 1 }, { verb: 'Clicked', what: '"Add to bag"', n: 2 }] }));
+            taskDraw();
+          })()`);
+        }, 4300);
+      if (arg('view')) setTimeout(() => win.webContents.executeJavaScript(`claudeShow(${JSON.stringify(arg('view'))})`), 4600);
       // --groups=1: two other tasks' tab groups in the strip, as when two models work at once
       if (arg('groups'))
         setTimeout(() => {
@@ -5294,7 +5383,7 @@ function claudeHooks() {
       const w = focused();
       const n = id ? Number(id) : w && activeOf(w);
       const t = tabs.get(n);
-      return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized(), front: t.w.win.isFocused(), claude: !!t.claude } : null;
+      return allowed(t) ? { id: n, wc: t.view.webContents, title: t.title, url: t.url, visible: t.view.getVisible() && !t.w.win.isMinimized(), front: t.w.win.isFocused(), claude: !!t.claude, task: t.task || '' } : null;
     },
     // the off-limits site a tab is on (or an address leads to), for telling Claude and offering Sean an Allow
     offTab: (id) => {
@@ -5375,6 +5464,14 @@ function claudeHooks() {
     handsOn: () => settings.claudeHands !== false,
     // what Claude does in the tabs, for the panel's "Your browser" strip in every window
     did: (ev) => each((w) => w.win.webContents.send('chat', { t: 'hands', ...ev })),
+    // one task's own state for Tasks and Hub: it waits for Sean on a page (text, '' when answered), it read what he
+    // wrote to it while it worked, or its pause changed (a step is held, or it waited too long)
+    waiting: (id, text) => {
+      const t = tabs.get(Number(id));
+      each((w) => w.win.webContents.send('chat', { t: 'wait', id: Number(id), group: (t && t.task) || '', text: String(text || '').slice(0, 300) }));
+    },
+    told: (group, ids) => each((w) => w.win.webContents.send('chat', { t: 'told', group, ids, via: 'live' })),
+    changed: () => push(),
     seen: (id) => {
       const t = tabs.get(id);
       if (!t) return;

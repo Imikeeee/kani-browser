@@ -1,6 +1,8 @@
 // AI Dashboard / Hub module for Kani:
 // - Persistent search bar (never loses focus on keystroke)
-// - Dismissible Agents & Tasks cards (✕ + Clear done)
+// - The control room (11-30): every task and every page chat in one list, live ones first. Open one for its latest
+//   messages and steps, and to Steer it, Pause / Resume or Stop it (tasks), go to its tab, or open the whole chat
+//   full page (kani://ai). Finished ones can be dismissed (✕, Clear done).
 // - Clean Playbooks & Docs grid (hides boilerplate README/HANDOFF/VERIFY by default, with toggle + ★ Pin)
 // - Drag-and-drop .md files directly onto the browser window
 
@@ -40,7 +42,7 @@
     try { localStorage.setItem(k, JSON.stringify([...s])); } catch {}
   };
 
-  function create({ h, api, tasksAll, working, onOpenTasks, onOpenTab, onOpenDoc }) {
+  function create({ h, api, tasksAll, working, mdNodes, agent, chats, onOpenFull, onOpenTasks, onOpenTab, onOpenDoc }) {
     const box = h('div', { class: 'tasks hub-wrap', hidden: '' });
     let docsCache = [];
     let query = '';
@@ -49,7 +51,7 @@
     const dismissed = loadSet('kani-hub-dismissed');
     const pinnedDocs = loadSet('kani-hub-pinned');
 
-    const tasksWrap = h('div', { style: 'margin-bottom:14px' });
+    const tasksWrap = h('div', { class: 'hub-sess' });
     const folderBar = h('div', { style: 'display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px' });
     const docsGrid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px' });
 
@@ -99,95 +101,198 @@
       else api.send('nav:go', { text: d.url, newTab: true, beside: !!(e && e.shiftKey) });
     };
 
-    const taskKey = (t) => t.id || t.thread || (t.title || t.text || '').slice(0, 60);
+    /* ---------- the control room: tasks and page chats ---------- */
+    const A = agent || { state: (t) => (working && working(t) ? 'working' : 'done'), label: { working: 'Working', done: 'Done' }, paused: () => false, model: () => '' };
+    let chatList = []; // the page chats, as T3 lists them
+    let openKey = ''; // the one session that is open
+    let showAll = false;
+    let drawn = '';
+    let chatsT = 0;
+    const detail = new Map(); // session key -> { messages, busy, error }: what T3 last said of its chat
+    const steers = new Map(); // session key -> its Steer field, kept so its words and caret stay through redraws
+    const visible = () => box.isConnected && !box.hidden;
+
+    const sessionList = () => {
+      const tasks = (tasksAll ? tasksAll() : []).map((t) => {
+        const st = A.state(t);
+        return { kind: 'task', key: 'k:' + t.at, task: t, thread: t.thread || '', project: t.project || '', title: t.text || 'Task', at: t.endAt || t.at || 0, live: ['working', 'waiting', 'paused'].includes(st), state: st, model: A.model(t.by) };
+      });
+      const taken = new Set(tasks.map((s) => s.thread).filter(Boolean));
+      const talks = chatList
+        .filter((c) => !taken.has(c.id))
+        .map((c) => {
+          const d = detail.get('c:' + c.id);
+          const live = d ? !!d.busy : c.status === 'running';
+          return { kind: 'chat', key: 'c:' + c.id, thread: c.id, project: c.project || '', title: c.title || 'Untitled chat', at: c.at || 0, live, state: live ? 'working' : 'done', model: A.model(c.model ? { model: c.model } : null) };
+        });
+      return [...tasks, ...talks].filter((s) => s.live || s.key === openKey || !dismissed.has(s.key)).sort((a, b) => b.live - a.live || b.at - a.at);
+    };
+
+    const loadDetail = async (s) => {
+      if (!s.thread) return;
+      const r = await api.invoke('t3', { do: 'show', thread: s.thread }).catch(() => null);
+      const was = detail.get(s.key) || {};
+      if (r && !r.error) detail.set(s.key, { messages: (r.messages || []).slice(-6), busy: !!r.busy, error: '' });
+      else detail.set(s.key, { messages: was.messages || [], busy: false, error: (r && r.error) || 'T3 is not open, so this chat could not be read.' });
+      renderTasks();
+      // while it works and stays open, its chat is read again every few seconds
+      if (r && r.busy && openKey === s.key && visible()) setTimeout(() => openKey === s.key && visible() && loadDetail(s), 4000);
+    };
+    const loadChats = async () => {
+      if (!chats || !visible()) return;
+      const list = await Promise.resolve(chats()).catch(() => null);
+      if (Array.isArray(list)) chatList = list;
+      renderTasks();
+    };
+
+    const steer = async (s, text) => {
+      text = String(text || '').trim();
+      if (!text || !s.thread) return;
+      const d = detail.get(s.key) || { messages: [] };
+      detail.set(s.key, { ...d, messages: [...(d.messages || []), { who: 'me', text }].slice(-6), busy: true, error: '' });
+      renderTasks();
+      if (s.kind === 'task' && A.steer) await A.steer(s.task, text);
+      else {
+        const r = await api.invoke('agent', { do: 'steer', thread: s.thread, text }).catch(() => null);
+        if (!r || r.error) detail.set(s.key, { ...detail.get(s.key), busy: false, error: (r && r.error) || 'T3 is not open, so it was not sent.' });
+      }
+      renderTasks();
+      setTimeout(() => openKey === s.key && loadDetail(s), 2500);
+    };
+    const steerOf = (s) => {
+      let el = steers.get(s.key);
+      if (el) return el;
+      el = h('input', { spellcheck: 'false' });
+      el.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const text = el.value;
+        el.value = '';
+        steer(el.sess, text);
+      });
+      steers.set(s.key, el);
+      return el;
+    };
+
+    const when = (ms) => (ms > 0 ? ago(ms) : '');
+    const body = (s) => {
+      const d = detail.get(s.key);
+      const t = s.task;
+      const st = s.state;
+      const live = s.kind === 'task' ? working && working(t) : s.live;
+      const steps = t ? (t.steps || []).slice(-4) : [];
+      const input = steerOf(s);
+      input.sess = s;
+      input.placeholder = st === 'paused' ? 'Steer it (it reads this when it goes on)' : live ? (s.kind === 'task' ? 'Steer it while it works' : 'Write to it (it reads this as its next turn)') : 'Follow up in the same chat';
+      const msgs = d ? d.messages || [] : [];
+      return h(
+        'div',
+        { class: 'hs-body' },
+        st === 'waiting' && t.wait ? h('p', { class: 'ag-why' }, h('b', null, 'Needs you.'), ' It ' + (A.waitText ? A.waitText(t) : t.wait) + ' Answer on its page.') : '',
+        steps.length
+          ? h('ol', { class: 'steps' }, ...steps.map((x) => h('li', { class: (x.live ? 'now' : '') + (x.error ? ' bad' : '') + (x.verb === 'You said' ? ' me' : '') }, h('b', null, x.verb), h('span', null, x.what || ''), h('i', null, x.live ? 'now' : x.error ? 'could not' : x.how || ''))))
+          : '',
+        h(
+          'div',
+          { class: 'hs-talk' },
+          ...(msgs.length
+            ? msgs.map((m) => {
+                const text = String(m.text || '').trim();
+                const cut = text.length > 1400 ? text.slice(0, 1400) + '…' : text;
+                return h('div', { class: 'hs-msg ' + (m.who === 'me' ? 'me' : 'ai') }, h('b', null, m.who === 'me' ? 'You' : s.model || 'AI'), m.who !== 'me' && mdNodes ? h('div', { class: 'md' }, ...mdNodes(cut)) : h('p', null, cut));
+              })
+            : [h('p', { class: 'note' }, d ? (d.error ? '' : 'Nothing said in it yet.') : s.thread ? 'Reading its chat…' : 'It has no chat yet.')]),
+          d && d.error ? h('p', { class: 'note' }, d.error) : '',
+          d && d.busy && msgs.length && msgs[msgs.length - 1].who === 'me' ? h('p', { class: 'note' }, 'Working on it…') : '',
+        ),
+        h(
+          'div',
+          { class: 'ag-acts' },
+          s.kind === 'task' && (live || st === 'paused') && t.group && A.pause ? h('button', { class: 'opt' + (st === 'paused' ? ' sel' : ''), title: st === 'paused' ? 'Let it go on' : 'Hold this one at its next browser step', onclick: () => A.pause(t) }, st === 'paused' ? 'Resume' : 'Pause') : '',
+          s.kind === 'task' && (live || st === 'paused') && A.stop ? h('button', { class: 'opt stop', title: 'Stop this one. The others keep working', onclick: () => A.stop(t) }, 'Stop') : '',
+          s.kind === 'task' && t.tab && A.focus ? h('button', { class: 'opt' + (st === 'waiting' ? ' sel' : ''), title: 'Go to the tab it works in', onclick: () => A.focus(t) }, 'Focus') : '',
+          s.thread && onOpenFull ? h('button', { class: 'opt', title: 'The whole chat, full page (kani://ai)', onclick: () => onOpenFull(s) }, 'Open in full') : '',
+          s.kind === 'task' && onOpenTasks ? h('button', { class: 'opt quiet', title: 'Its card in Tasks, with the live picture of its tab', onclick: () => onOpenTasks(t) }, 'In Tasks') : '',
+          !s.live
+            ? h('button', { class: 'opt quiet', title: 'Take it off this list (the chat stays in T3)', onclick: () => {
+                dismissed.add(s.key);
+                saveSet('kani-hub-dismissed', dismissed);
+                openKey = '';
+                renderTasks();
+              } }, 'Dismiss')
+            : '',
+        ),
+        s.thread
+          ? h('div', { class: 'ag-steer' }, input, h('button', { title: 'Send (Enter)', onclick: () => {
+              const text = input.value;
+              input.value = '';
+              steer(s, text);
+            } }, 'Send'))
+          : '',
+      );
+    };
 
     const renderTasks = () => {
-      const all = (tasksAll ? tasksAll() : []).filter((t) => (working && working(t)) || !dismissed.has(taskKey(t)));
-      const shown = all.slice(0, 6);
-      const hasDone = shown.some((t) => !(working && working(t)));
-      const clearBtn = hasDone
-        ? h(
-            'button',
-            {
-              style: 'font-size:11px;opacity:.75;cursor:pointer',
-              onclick: () => {
-                for (const t of shown) if (!(working && working(t))) dismissed.add(taskKey(t));
-                saveSet('kani-hub-dismissed', dismissed);
-                renderTasks();
-              },
-            },
-            'Clear done'
-          )
-        : null;
-
+      if (!visible()) return;
+      const all = sessionList();
+      const shown = showAll ? all : all.slice(0, 8);
+      if (openKey && !all.some((s) => s.key === openKey)) openKey = '';
+      const open = shown.find((s) => s.key === openKey) || null;
+      const d = open ? detail.get(open.key) : null;
+      const sig = JSON.stringify([
+        showAll, all.length, openKey,
+        shown.map((s) => [s.key, s.title, s.state, s.model, when(s.at)]),
+        open && [d && d.messages, d && d.busy, d && d.error, open.task && [(open.task.steps || []).length, open.task.wait, (open.task.steps || []).slice(-1).map((x) => [x.verb, x.what, x.live, x.how, x.error]), !!open.task.tab]],
+      ]);
+      if (sig === drawn) return;
+      drawn = sig;
+      const liveN = all.filter((s) => s.live).length;
+      const idle = shown.filter((s) => !s.live);
       const head = h(
         'div',
-        { style: 'display:flex;justify-content:space-between;align-items:center;margin:12px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;opacity:.65' },
-        h('span', null, 'Agents & Tasks'),
-        clearBtn
+        { class: 'hub-head' },
+        h('span', null, 'Agents & chats'),
+        liveN ? h('i', null, liveN + ' live') : '',
+        idle.length
+          ? h('button', { title: 'Take the finished ones off this list (the chats stay in T3)', onclick: () => {
+              for (const s of idle) dismissed.add(s.key);
+              saveSet('kani-hub-dismissed', dismissed);
+              renderTasks();
+            } }, 'Clear done')
+          : '',
+        onOpenTasks ? h('button', { title: 'Start a task in Tasks', onclick: () => onOpenTasks() }, '+ New task') : '',
       );
-
-      const nodes = shown.length
-        ? shown.map((t) => {
-            const live = working ? working(t) : false;
-            const model = t.modelLabel || t.model || 'Claude';
-            const group = t.groupLabel || '';
-            return h(
-              'div',
-              {
-                style:
-                  'display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:10px;background:var(--a2);border:1px solid color-mix(in oklch, var(--b) 10%, transparent)',
-              },
-              h(
-                'div',
-                { style: 'min-width:0' },
-                h(
-                  'div',
-                  { style: 'display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500' },
-                  h('span', {
-                    style: `width:7px;height:7px;border-radius:50%;flex:none;background:${live ? 'var(--c)' : 'color-mix(in oklch, var(--b) 35%, transparent)'}`,
-                  }),
-                  h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1' }, t.title || t.text || 'Task'),
-                  !live
-                    ? h(
-                        'button',
-                        {
-                          title: 'Dismiss task',
-                          style: 'font-size:12px;opacity:.5;padding:0 4px;cursor:pointer',
-                          onclick: () => {
-                            dismissed.add(taskKey(t));
-                            saveSet('kani-hub-dismissed', dismissed);
-                            renderTasks();
-                          },
-                        },
-                        '✕'
-                      )
-                    : null
-                ),
-                h(
-                  'div',
-                  { style: 'font-size:11px;opacity:.65;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' },
-                  [model, group, live ? 'working' : t.state || 'done'].filter(Boolean).join(' · ')
-                )
-              ),
-              h(
-                'div',
-                { style: 'display:flex;gap:6px;justify-content:flex-end' },
-                t.tab && onOpenTab
-                  ? h('button', { class: 'opt', style: 'padding:3px 8px;font-size:11px', onclick: () => onOpenTab(t.tab) }, 'Open tab')
-                  : null,
-                onOpenTasks
-                  ? h('button', { class: 'opt', style: 'padding:3px 8px;font-size:11px', onclick: () => onOpenTasks(t) }, 'View')
-                  : null
-              )
-            );
-          })
-        : [h('div', { style: 'opacity:.55;font-size:12px;padding:4px 2px' }, 'No active tasks. Press Ctrl+Shift+E to start one.')];
-
+      const at = document.activeElement;
+      const had = at && tasksWrap.contains(at) && at.tagName === 'INPUT' ? at : null;
       tasksWrap.replaceChildren(
         head,
-        h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px' }, ...nodes)
+        ...(shown.length
+          ? shown.map((s) => {
+              const isOpen = s.key === openKey;
+              return h(
+                'section',
+                { class: 'hs ' + s.state + (isOpen ? ' open' : '') },
+                h(
+                  'button',
+                  { class: 'hs-row', title: s.title, onclick: () => {
+                      openKey = isOpen ? '' : s.key;
+                      renderTasks();
+                      if (!isOpen) loadDetail(s);
+                    } },
+                  h('span', { class: 'ag-state' }, h('i'), A.label[s.state] || 'Done'),
+                  h('span', { class: 'hs-title' }, s.title),
+                  h('span', { class: 'hs-meta' }, [s.kind === 'task' ? 'Task' : 'Page chat', s.model, when(s.at)].filter(Boolean).join(' · ')),
+                ),
+                isOpen ? body(s) : '',
+              );
+            })
+          : [h('p', { class: 'hint' }, 'No tasks or page chats yet. Start a task with + New task, or ask about a page with Ctrl+E.')]),
+        all.length > shown.length ? h('button', { class: 'hub-all', onclick: () => ((showAll = true), renderTasks()) }, 'Show all ' + all.length) : '',
       );
+      if (had && had.isConnected) had.focus();
+      // the open chat shows its latest words
+      const talk = tasksWrap.querySelector('.hs-talk');
+      if (talk) talk.scrollTop = talk.scrollHeight;
     };
 
     const renderDocs = () => {
@@ -285,7 +390,15 @@
     };
 
     const load = async () => {
+      drawn = '';
       renderTasks();
+      loadChats();
+      // the page chats are listed again every so often while Hub is on screen
+      if (!chatsT)
+        chatsT = setInterval(() => {
+          if (!box.isConnected) return clearInterval(chatsT), (chatsT = 0);
+          loadChats();
+        }, 10000);
       docsGrid.replaceChildren(h('div', { style: 'opacity:.6;padding:12px 4px;font-size:13px' }, 'Loading playbooks...'));
       try {
         docsCache = (await api.invoke('md:list')) || [];
@@ -295,7 +408,7 @@
       renderDocs();
     };
 
-    return { box, load, render };
+    return { box, load, render, sessions: renderTasks };
   }
 
   window.KaniHub = { create };
