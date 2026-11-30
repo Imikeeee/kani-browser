@@ -1919,6 +1919,10 @@ async function showHome(quiet) {
         working,
         date,
         seedDock: S.settings.homeDock,
+        // the dock: Ctrl+click and middle click open behind, right-click is a menu, + lists the open tabs
+        openBg,
+        menu,
+        tabs: () => S.tabs,
         onOpenMail: () => openSheet('mail'),
         onOpenHub: () => (isOpen('claude') ? claudeShow('page') : claudeOpen()),
         onOpenTasks: () => taskPanel(),

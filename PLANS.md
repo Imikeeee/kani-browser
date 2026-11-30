@@ -29,6 +29,7 @@ asks for something new. Order inside a section = build order.
 - [ ] Choose per shelf: big-first mosaic, even grid, or plain list.
 - [ ] Your own feeds on home (RSS, subreddits, YouTube channels) next to Hacker News.
 - [x] Glass Studio home (Sean 11-29, picked concept 2): search + Ask AI / Run in AI tab + model pill in the middle (the real bar laid over it, Alt+Enter asks), Localhost rail left (Start/Stop), Mail + Active AI rail right, frosted dock of pinned sites at the bottom (kani_dock_v1, + adds, right-click or × removes, Undo). No shelves or Most used outside Wild. ui/home-bento.js.
+- [x] Dock upgrade (11-30): middle click and Ctrl+click on a tile open it in a tab behind (Shift+click still beside). The hover × is gone (it sat on the icon and removed tiles by accident): right-click a tile > Open in a new tab / Remove from the dock, Delete on a focused tile, and "Removed X · Undo" stays in the dock for 5 seconds. + opens a panel above the dock (Esc or a click outside shuts it): one field filters or takes an address (Enter pins it), pills for Bookmarks / History / Open tabs / Custom (address + name), one click pins, ✓ marks what is in the dock (click again takes it off, with Undo). Not built: rename a tile, drag to reorder.
 
 ## Look
 

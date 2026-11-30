@@ -1056,17 +1056,66 @@ body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparen
 .gs-ico b { font-size: 16px; font-weight: 700; color: var(--b); }
 .gs-lbl { font-size: 11px; color: var(--b2); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gs-app:hover .gs-lbl { color: var(--b); }
-.gs-x { position: absolute; top: 2px; right: 8px; width: 18px; height: 18px; border-radius: 50%; font-size: 12px; line-height: 1; display: grid; place-items: center; color: var(--a); background: var(--b2); opacity: 0; transition: opacity .12s; }
-.gs-app:hover .gs-x, .gs-app:focus-visible .gs-x { opacity: 1; }
-.gs-x:hover { background: var(--c); }
+/* a tile just pinned pops in once, so the eye finds where it went */
+.gs-app.fresh { animation: gs-pop .32s cubic-bezier(.2, .8, .2, 1); }
+@keyframes gs-pop { from { opacity: 0; transform: translateY(8px) scale(.86); } }
 .gs-sep { flex: none; width: 1px; height: 36px; margin: 0 6px; background: color-mix(in oklch, var(--b) 14%, transparent); }
 .gs-add { flex: none; width: 46px; height: 46px; border-radius: 13px; font-size: 22px; color: var(--b2); border: 1px dashed color-mix(in oklch, var(--b) 26%, transparent); }
 .gs-add:hover { color: var(--c); border-color: var(--c); }
-.gs-addform { flex: none; display: flex; align-items: center; gap: 6px; }
-.gs-addform input { width: 170px; height: 34px; padding: 0 10px; border-radius: 9px; font-size: 13px; color: var(--b); background: color-mix(in oklch, var(--b) 8%, transparent); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); user-select: text; }
-.gs-addform input:focus { outline: none; border-color: var(--c); }
-.gs-addform input + input { width: 110px; }
-.gs-undo { flex: none; margin-left: 6px; padding: 6px 11px; border-radius: 99px; font-size: 12px; color: var(--c); background: color-mix(in oklch, var(--c) 12%, transparent); white-space: nowrap; }
+.gs-add.open { color: var(--c); border-style: solid; border-color: var(--c); background: color-mix(in oklch, var(--c) 10%, transparent); }
+/* Removed · Undo: there for five seconds after a tile is taken off, quiet until the pointer is on it */
+.gs-undo { flex: none; display: flex; align-items: center; gap: 8px; margin-left: 6px; padding: 6px 12px; border-radius: 99px; font-size: 12px; white-space: nowrap; color: var(--b2); background: color-mix(in oklch, var(--b) 7%, transparent); border: 1px solid color-mix(in oklch, var(--b) 10%, transparent); animation: gs-pop .24s cubic-bezier(.2, .8, .2, 1); }
+.gs-undo span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.gs-undo b { font-weight: 650; color: var(--c); }
+.gs-undo:hover, .gs-undo:focus-visible { color: var(--b); border-color: color-mix(in oklch, var(--c) 45%, transparent); outline: none; }
+
+/* the + picker: a panel that stands on the dock. A field on top (filter, or an address), pills for the list
+   (Bookmarks, History, Open tabs, Custom), one click on a row pins it. home-bento.js sets its left and --gs-pick-h. */
+.gs > .gs-dockrow.picking { z-index: 4; }
+.gs-pick {
+  position: absolute; left: 0; bottom: calc(100% + 10px); width: min(430px, 100%); height: var(--gs-pick-h, 400px);
+  display: flex; flex-direction: column; border-radius: 16px; overflow: hidden;
+  background: var(--a2); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent);
+  box-shadow: 0 14px 30px -14px rgb(0 0 0 / .5), inset 0 1px 0 color-mix(in oklch, var(--b) 9%, transparent);
+  animation: gs-rise .18s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes gs-rise { from { opacity: 0; transform: translateY(8px); } }
+.gs-pick.custom { height: auto; }
+body.glass .gs-pick { /* slop-ok: the frosted panel of the Glass Studio home Sean picked; matches .gs-dock under it */ background: color-mix(in oklch, var(--a) 62%, transparent); -webkit-backdrop-filter: blur(26px) saturate(1.25); backdrop-filter: blur(26px) saturate(1.25); }
+/* Clear: no blur of our own (it paints black over a see-through window), so the veil is nearly solid to keep the list readable */
+body.clear .gs-pick { background: color-mix(in oklch, var(--a) 93%, transparent); border-color: color-mix(in oklch, var(--b) 18%, transparent); }
+.gs-pick-q { flex: none; height: 36px; margin: 10px 10px 0; padding: 0 12px; border-radius: 10px; font-size: 13.5px; color: var(--b); background: color-mix(in oklch, var(--b) 7%, transparent); border: 1px solid color-mix(in oklch, var(--b) 12%, transparent); user-select: text; }
+.gs-pick-q::placeholder { color: var(--b2); }
+.gs-pick-q:focus { outline: none; border-color: color-mix(in oklch, var(--c) 70%, transparent); }
+.gs-pick-tabs { flex: none; display: flex; gap: 2px; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; }
+.gs-pick-tabs button { flex: none; padding: 4px 11px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--b2); white-space: nowrap; }
+.gs-pick-tabs button:hover, .gs-pick-tabs button:focus-visible { color: var(--b); background: color-mix(in oklch, var(--b) 7%, transparent); outline: none; }
+.gs-pick-tabs button.on { color: var(--c); background: color-mix(in oklch, var(--c) 14%, transparent); }
+.gs-pick-list { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 1px; }
+.gs-pick-list::-webkit-scrollbar-thumb { background: color-mix(in oklch, var(--b) 18%, transparent); background-clip: padding-box; border-color: transparent; }
+.gs-pick-list .gs-empty { padding: 10px 8px; }
+.gs-pick-row { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border-radius: 9px; text-align: left; }
+.gs-pick-row:hover, .gs-pick-row.sel, .gs-pick-row:focus-visible { background: color-mix(in oklch, var(--b) 8%, transparent); outline: none; }
+.gs-pick-fav { flex: none; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; overflow: hidden; background: color-mix(in oklch, var(--b) 9%, transparent); }
+.gs-pick-fav img { width: 16px; height: 16px; object-fit: contain; }
+.gs-pick-fav b { font-size: 11.5px; font-weight: 700; color: var(--b); }
+.gs-pick-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.gs-pick-t b, .gs-pick-t span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gs-pick-t b { font-size: 13px; font-weight: 550; color: var(--b); }
+.gs-pick-t span { font-size: 11px; color: var(--b2); }
+/* the mark at the row's end: + while the pointer (or the arrow keys) is on it, a tick once it is in the dock */
+.gs-pick-mark { flex: none; min-width: 20px; text-align: center; font-size: 13px; color: var(--b2); opacity: 0; }
+.gs-pick-row:hover .gs-pick-mark, .gs-pick-row.sel .gs-pick-mark, .gs-pick-row:focus-visible .gs-pick-mark { opacity: 1; }
+.gs-pick-row.in .gs-pick-mark { opacity: 1; color: var(--c); font-weight: 700; }
+.gs-pick-row.in .gs-pick-t b { color: var(--b2); }
+.gs-pick-custom { display: flex; flex-direction: column; gap: 10px; padding: 0 10px 12px; }
+.gs-pick-custom .gs-pick-q { margin: 0; }
+.gs-pick-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
+.gs-pick-foot .gs-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-pick-go { flex: none; padding: 6px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--a); background: var(--c); }
+.gs-pick-go:hover { background: color-mix(in oklch, var(--c) 86%, var(--b)); }
+.gs-pick-go:disabled { color: var(--b2); background: color-mix(in oklch, var(--b) 9%, transparent); }
+@media (prefers-reduced-motion: reduce) { .gs-app.fresh, .gs-undo, .gs-pick { animation: none; } }
 
 /* typing in the bar: the rails and dock step back, the dispatch bar stays */
 #home.typing .gs-rail, #home.typing .gs-dock, #home.typing .gs-date, #home.typing .gs-keys, #home.typing .gs-flow { opacity: .22; }

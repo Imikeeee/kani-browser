@@ -16,6 +16,17 @@
   // One listener for the whole page: a click anywhere outside the model list shuts it.
   let pickOut = () => {};
   document.addEventListener('pointerdown', (e) => pickOut(e), true);
+  // The dock's + picker, while it is open: a press outside shuts it, and so does Esc, caught before Kani's own Esc
+  // (which would close the new tab under it).
+  let addOut = () => {};
+  let addEsc = () => {};
+  document.addEventListener('pointerdown', (e) => addOut(e), true);
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && addEsc(e), true);
+  // What the picker listed last time, so it opens full and refreshes after; and the list it was left on.
+  const addSeen = { marks: null, history: null };
+  let addTab = 'marks';
+  const ADD_TABS = [['marks', 'Bookmarks'], ['history', 'History'], ['tabs', 'Open tabs'], ['custom', 'Custom']];
+  const ADD_EMPTY = { marks: 'No bookmarks yet. Ctrl+D on a page saves one.', history: 'Nothing visited yet.', tabs: 'No pages open in other tabs.' };
   // Shown until T3's own model list arrives (chat:opts); ids are swapped for T3's when it does.
   // Each one is an account and a model: { acct, acctName, claude, id, name }. Same model on two accounts = two rows.
   const MODELS = [
@@ -47,8 +58,28 @@
   const fixUrl = (s) => {
     s = String(s || '').trim();
     if (!s) return '';
-    if (!/^[a-z][\w+.-]*:/i.test(s)) s = (/^localhost|^127\.|^\d+\.\d+\.\d+\.\d+/.test(s) ? 'http://' : 'https://') + s;
+    // name:port (localhost:4200) is a place and a port, not a scheme
+    if (!/^[a-z][\w+.-]*:(?!\d)/i.test(s)) s =(/^localhost|^127\.|^\d+\.\d+\.\d+\.\d+/.test(s) ? 'http://' : 'https://') + s;
     try { return new URL(s).href; } catch { return ''; }
+  };
+  // Typed text that is an address by itself (a scheme, localhost, an IP, or name.tld with no spaces), made whole; else ''.
+  const urlLike = (s) => {
+    s = String(s || '').trim();
+    if (!s || /\s/.test(s)) return '';
+    return /^[a-z][\w+.-]*:\/\/\S/i.test(s) || /^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?(\/|$)/i.test(s) || /^[^/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s) ? fixUrl(s) : '';
+  };
+  // Two addresses are the same pin with or without the last slash.
+  const norm = (u) => (fixUrl(u) || String(u || '')).replace(/\/+$/, '');
+  const same = (a, b) => norm(a) === norm(b);
+  // An address as he would say it: no http://, no last slash.
+  const bare = (u) => String(u || '').replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  // A short name for a tile: the site's own word (dash.cloudflare.com: Cloudflare, x.com: X).
+  const siteName = (url) => {
+    const host = hostOf(url);
+    if (/^[\d.]+$/.test(host)) return host;
+    const p = host.split('.');
+    const w =(p.length > 2 && p[p.length - 2].length > 3 ? p[p.length - 2] : p[0]) || 'Site';
+    return w.charAt(0).toUpperCase() + w.slice(1);
   };
 
   // The dock lives in localStorage (kani_dock_v1). The first time, it starts from the old settings dock if there was one.
@@ -292,73 +323,245 @@
     );
 
     /* ---------- bottom: the dock ---------- */
+    // Click opens here (Shift: beside). Ctrl+click and middle click open the site in a tab behind this one.
+    // Nothing on a tile removes it by a slip of the hand: right-click has Remove, and a removed tile can be put back.
+    const openBg = o.openBg || ((url) => url && api.send('nav:go', { text: url, newTab: true, bg: true }));
     const dockEl = h('div', { class: 'gs-dock' });
+    const dockRow = h('div', { class: 'gs-dockrow' }, dockEl);
+    addOut = addEsc = () => {}; // a picker left open on a home that was redrawn is gone with it
     let undo = null; // the last one taken off, with where it was
     let undoT = 0;
-    let adding = false;
-    const remove = (i) => {
+    let fresh = ''; // the address just pinned: its tile pops in once
+    let adder = null; // the + picker, while it is open
+    const remove = (item) => {
       const list = dockGet();
+      const i = list.findIndex((x) => x.url === item.url && x.name === item.name);
+      if (i < 0) return;
       undo = { item: list[i], at: i };
       list.splice(i, 1);
       dockSet(list);
       clearTimeout(undoT);
       undoT = setTimeout(() => ((undo = null), drawDock()), 5000);
       drawDock();
+      dockEl.scrollLeft = dockEl.scrollWidth; // the Undo pill is at the end
     };
-    const icon = (item) => {
-      const box = h('span', { class: 'gs-ico' });
-      const host = hostOf(item.url);
-      const letter = h('b', null, (item.name || host || '?').trim().charAt(0).toUpperCase());
-      if (host && !/^(localhost|127\.)/.test(host)) box.append(h('img', { src: `https://www.google.com/s2/favicons?domain=${host}&sz=64`, alt: '', draggable: 'false', onerror: () => box.replaceChildren(letter) }));
-      else box.append(letter);
+    const putBack = () => {
+      if (!undo) return;
+      const l = dockGet();
+      l.splice(Math.min(undo.at, l.length), 0, undo.item);
+      dockSet(l);
+      undo = null;
+      clearTimeout(undoT);
+      drawDock();
+    };
+    const pin = (name, url) => {
+      const list = dockGet();
+      if (list.some((x) => same(x.url, url))) return;
+      list.push({ name: name || siteName(url), url });
+      dockSet(list);
+      fresh = url;
+      drawDock();
+      dockEl.scrollLeft = dockEl.scrollWidth;
+    };
+    // A site's picture: Kani's own saved icon if it has one, else (dock tiles only) the public favicon, else its letter.
+    const favBox = (cls, url, name, src, remote) => {
+      const box = h('span', { class: cls });
+      const host = hostOf(url);
+      const letter = h('b', null, (name || host || '?').trim().charAt(0).toUpperCase());
+      const tries = [src, remote && host && !/^(localhost|127\.)/.test(host) ? `https://www.google.com/s2/favicons?domain=${host}&sz=64` : ''].filter(Boolean);
+      const next = () => {
+        const s = tries.shift();
+        box.replaceChildren(s ? h('img', { src: s, alt: '', draggable: 'false', onerror: next }) : letter);
+      };
+      next();
       return box;
     };
-    const addForm = () => {
-      const url = h('input', { placeholder: 'Address', spellcheck: 'false' });
-      const name = h('input', { placeholder: 'Name', spellcheck: 'false' });
-      const done = () => ((adding = false), drawDock());
-      const save = () => {
-        const u = fixUrl(url.value);
-        if (!u) return url.focus();
-        const list = dockGet();
-        list.push({ name: name.value.trim() || hostOf(u).split('.')[0] || 'Site', url: u });
-        dockSet(list);
-        done();
+    const tileMenu = (item) =>
+      o.menu &&
+      o.menu([
+        ['Open in a new tab', () => openBg(item.url)],
+        '-',
+        ['Remove from the dock', () => remove(item)],
+      ]);
+    const tile = (item) => {
+      const go = (e) => (e.ctrlKey || e.metaKey ? openBg(item.url) : leaveTo(item.url, e));
+      return h(
+        'div',
+        {
+          class: 'gs-app' + (fresh && item.url === fresh ? ' fresh' : ''),
+          title: item.url + '\nClick opens · Ctrl+click or middle click opens it behind · right-click for more',
+          tabindex: '0',
+          onclick: go,
+          onmousedown: (e) => e.button === 1 && e.preventDefault(), // no scroll puck under a middle click
+          onauxclick: (e) => e.button === 1 && (e.preventDefault(), e.stopPropagation(), openBg(item.url)),
+          onkeydown: (e) => (e.key === 'Enter' ? go(e) : e.key === 'Delete' && remove(item)),
+          oncontextmenu: (e) => (e.preventDefault(), e.stopPropagation(), tileMenu(item)),
+        },
+        favBox('gs-ico', item.url, item.name, '', true),
+        h('span', { class: 'gs-lbl' }, item.name || hostOf(item.url)),
+      );
+    };
+
+    // The + picker: a panel above the dock. One field filters the list (or takes an address: Enter pins it), and the
+    // pills pick the list: Bookmarks, History, Open tabs, or Custom (an address and a name of your own).
+    const uniq = (list) => {
+      const seen = new Set();
+      return list.filter((r) => r.url && !seen.has(norm(r.url)) && seen.add(norm(r.url)));
+    };
+    const iconOf = (icons, url) => {
+      let host = '';
+      try { host = new URL(url).host; } catch {}
+      return icons[host] || icons[host.replace(/^www\./, '')] || '';
+    };
+    const flatMarks = (tree, icons) => {
+      const out = [];
+      const walk = (nodes) => nodes.forEach((n) => (n.children ? walk(n.children) : n.url && !/placeholder\.url/.test(n.url) && out.push({ title: n.title || hostOf(n.url), url: n.url, icon: iconOf(icons, n.url), named: true })));
+      walk(Array.isArray(tree) ? tree : []);
+      return uniq(out);
+    };
+    const pageRows = (list, icon) => uniq((list || []).filter((v) => v && /^(https?|file):/i.test(v.url || '')).map((v) => ({ title: v.title || v.url, url: v.url, icon: v[icon] || '' })));
+    const load = {
+      marks: () => api.invoke('marks:get').then((r) => flatMarks(r && r.tree, (r && r.icons) || {})),
+      // with words, main searches the whole history; rows found only inside a page's text (snip) are left out
+      history: (q) => api.invoke('history', q || '').then((rows) => pageRows((rows || []).filter((v) => !v.snip), 'icon')),
+    };
+    const place = () => {
+      if (!adder) return;
+      const el = adder.el;
+      const row = dockRow.getBoundingClientRect();
+      const d = dockEl.getBoundingClientRect();
+      const w = el.offsetWidth;
+      // its right edge on the dock's (where + is); a dock narrower than the panel has it centred over it
+      const left = d.width < w ? d.left + d.width / 2 - w / 2 : d.right - w;
+      el.style.left = Math.round(Math.max(0, Math.min(left - row.left, row.width - w))) + 'px';
+      // as tall as the room above the dock, and clear of the search field where that sits above it
+      const top = wrap.getBoundingClientRect().top + 12;
+      const keys = center.lastElementChild.getBoundingClientRect();
+      const floor = !wrap.classList.contains('mid') && keys.bottom < row.top ? Math.max(top, keys.bottom + 12) : top;
+      el.style.setProperty('--gs-pick-h', Math.max(240, Math.min(420, Math.round(row.top - 10 - floor))) + 'px');
+    };
+    const closeAdder = (refocus) => {
+      if (!adder) return;
+      adder.el.remove();
+      adder = null;
+      addOut = addEsc = () => {};
+      dockRow.classList.remove('picking');
+      drawDock();
+      if (refocus === true) dockEl.querySelector('.gs-add').focus();
+    };
+    const openAdder = () => {
+      if (adder) return closeAdder();
+      const input = h('input', { class: 'gs-pick-q', spellcheck: 'false' });
+      const name = h('input', { class: 'gs-pick-q', placeholder: 'Name (optional)', spellcheck: 'false' });
+      const hint = h('span', { class: 'gs-meta' });
+      const goBtn = h('button', { class: 'gs-pick-go', onclick: () => addCustom() }, 'Add to dock');
+      const custom = h('div', { class: 'gs-pick-custom', hidden: '' }, name, h('div', { class: 'gs-pick-foot' }, hint, goBtn));
+      const pills = h('div', { class: 'gs-pick-tabs' });
+      const listEl = h('div', { class: 'gs-pick-list' });
+      const el = h('div', { class: 'gs-pick', role: 'dialog', 'aria-label': 'Add a site to the dock' }, input, pills, listEl, custom);
+      const me = (adder = { el, paint: () => paint() });
+      let rows = []; // what the list shows now
+      let sel = 0;
+      let found = null; // History as main found it for the words typed: { q, rows }
+      let findT = 0;
+      let seq = 0;
+
+      const act = (r) => {
+        if (r.custom) return pin('', r.url), closeAdder(true);
+        const cur = dockGet().find((x) => same(x.url, r.url));
+        // a bookmark has a name he gave it; a page from History or a tab has a page title, so the site names the tile
+        if (cur) remove(cur);
+        else pin(r.named && r.title.length <= 20 ? r.title : '', r.url);
+        input.focus();
       };
-      const keys = (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') save();
-        else if (e.key === 'Escape') done();
+      const addCustom = () => {
+        const u = fixUrl(input.value);
+        if (!u) return input.focus();
+        pin(name.value.trim(), u);
+        closeAdder(true);
       };
-      url.onkeydown = name.onkeydown = keys;
-      setTimeout(() => url.focus(), 0);
-      return h('div', { class: 'gs-addform' }, url, name, h('button', { class: 'gs-act', onclick: save }, 'Add'), h('button', { class: 'gs-act', title: 'Cancel (Esc)', onclick: done }, '×'));
+      const rowEl = (r, i, on) =>
+        h(
+          'button',
+          { class: 'gs-pick-row' + (i === sel ? ' sel' : '') + (on ? ' in' : ''), title: r.url + (r.custom ? '' : on ? '\nIn the dock. Click takes it off (Undo puts it back).' : '\nClick adds it to the dock'), onclick: () => ((sel = i), act(r)) },
+          r.custom ? h('span', { class: 'gs-pick-fav' }, h('b', null, '+')) : favBox('gs-pick-fav', r.url, r.title, r.icon),
+          h('span', { class: 'gs-pick-t' }, h('b', null, r.title), h('span', null, r.custom ? 'Custom address' : hostOf(r.url) || r.url)),
+          h('span', { class: 'gs-pick-mark' }, r.custom ? 'Enter' : on ? '✓' : '+'),
+        );
+      const paint = () => {
+        const q = input.value.trim();
+        const pinned = dockGet();
+        const isIn = (u) => pinned.some((x) => same(x.url, u));
+        const isCustom = addTab === 'custom';
+        pills.replaceChildren(...ADD_TABS.map(([k, label]) => h('button', { class: k === addTab ? 'on' : '', onclick: () => ((addTab = k), (sel = 0), refresh(), input.focus()) }, label)));
+        input.placeholder = isCustom ? 'Address, like example.com' : 'Filter, or type an address';
+        el.classList.toggle('custom', isCustom);
+        listEl.hidden = isCustom;
+        custom.hidden = !isCustom;
+        if (isCustom) {
+          const u = fixUrl(q);
+          hint.textContent = !q ? 'Any address: a site, one page, localhost:3000.' : !u ? 'That is not an address yet.' : isIn(u) ? 'Already in the dock.' : bare(u);
+          goBtn.disabled = !u || isIn(u);
+          return;
+        }
+        const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+        const src = addTab === 'tabs' ? pageRows(o.tabs ? o.tabs() : [], 'favicon') : addTab === 'history' && found && found.q === q ? found.rows : addSeen[addTab];
+        const typed = urlLike(q);
+        rows = typed && !isIn(typed) ? [{ custom: true, title: 'Add ' + bare(typed), url: typed }] : [];
+        if (src) rows.push(...src.filter((r) => words.every((w) => (r.title + ' ' + r.url).toLowerCase().includes(w))).slice(0, 80));
+        sel = Math.max(0, Math.min(sel, rows.length - 1));
+        if (!rows.length) return listEl.replaceChildren(h('div', { class: 'gs-empty' }, !src ? 'Loading…' : q ? 'Nothing here matches. A full address and Enter adds it.' : ADD_EMPTY[addTab]));
+        listEl.replaceChildren(...rows.map((r, i) => rowEl(r, i, isIn(r.url))));
+      };
+      const find = () => {
+        clearTimeout(findT);
+        const q = input.value.trim();
+        if (addTab !== 'history' || !q || urlLike(q)) return;
+        findT = setTimeout(() => {
+          const mine = ++seq;
+          load.history(q).then((r) => mine === seq && adder === me && ((found = { q, rows: r }), paint())).catch(() => {});
+        }, 140);
+      };
+      // The list it showed last time is drawn at once; the fresh one replaces it when main answers.
+      const refresh = () => {
+        paint();
+        const k = addTab;
+        if (load[k])
+          load[k]()
+            .then((r) => ((addSeen[k] = r), adder === me && addTab === k && paint()))
+            .catch(() => addSeen[k] || ((addSeen[k] = []), adder === me && paint()));
+        find();
+      };
+      input.addEventListener('input', () => ((sel = 0), paint(), find()));
+      el.addEventListener('keydown', (e) => {
+        e.stopPropagation(); // Kani's own keys (Enter, arrows, Delete) are for the page under it
+        if (addTab === 'custom') return e.key === 'Enter' && (e.target === input || e.target === name) && addCustom();
+        if (e.target !== input) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!rows.length) return;
+          sel = (sel + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length;
+          [...listEl.children].forEach((x, i) => x.classList.toggle('sel', i === sel));
+          listEl.children[sel].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter' && rows[sel]) act(rows[sel]);
+      });
+      el.addEventListener('contextmenu', (e) => e.stopPropagation()); // the field's own cut/copy/paste, not the home menu
+      addOut = (e) => el.isConnected && !el.contains(e.target) && !dockEl.contains(e.target) && closeAdder();
+      addEsc = (e) => el.isConnected && (e.preventDefault(), e.stopPropagation(), closeAdder(true));
+      dockRow.classList.add('picking');
+      dockRow.append(el);
+      drawDock();
+      refresh();
+      place();
+      setTimeout(() => input.focus(), 0);
     };
     const drawDock = () => {
-      const list = dockGet();
-      const apps = list.map((item, i) =>
-        h(
-          'div',
-          { class: 'gs-app', title: item.url + '\nClick opens · Shift+click beside · right-click removes', tabindex: '0', onclick: (e) => !e.target.closest('.gs-x') && leaveTo(item.url, e), onkeydown: (e) => (e.key === 'Enter' ? leaveTo(item.url, e) : e.key === 'Delete' && remove(i)), oncontextmenu: (e) => (e.preventDefault(), e.stopPropagation(), remove(i)) },
-          icon(item),
-          h('span', { class: 'gs-lbl' }, item.name || hostOf(item.url)),
-          h('button', { class: 'gs-x', title: 'Remove from the dock', onclick: (e) => (e.stopPropagation(), remove(i)) }, '×'),
-        ),
-      );
-      const tail = adding
-        ? addForm()
-        : h('button', { class: 'gs-add', title: 'Add a site to the dock', onclick: () => ((adding = true), drawDock()) }, '+');
-      const undoBtn = undo
-        ? h('button', { class: 'gs-undo', onclick: () => {
-            const l = dockGet();
-            l.splice(Math.min(undo.at, l.length), 0, undo.item);
-            dockSet(l);
-            undo = null;
-            clearTimeout(undoT);
-            drawDock();
-          } }, 'Removed ' + (undo.item.name || 'site') + ' · Undo')
-        : null;
-      dockEl.replaceChildren(...(apps.length ? apps : [h('span', { class: 'gs-empty' }, 'Pin a site with +')]), h('span', { class: 'gs-sep' }), tail, ...(undoBtn ? [undoBtn] : []));
+      const apps = dockGet().map(tile);
+      fresh = '';
+      const add = h('button', { class: 'gs-add' + (adder ? ' open' : ''), title: adder ? 'Close (Esc)' : 'Add a site to the dock', onclick: openAdder }, '+');
+      const undoBtn = undo ? h('button', { class: 'gs-undo', title: 'Put it back where it was', onclick: putBack }, h('span', null, 'Removed ' + (undo.item.name || 'site')), h('b', null, 'Undo')) : null;
+      dockEl.replaceChildren(...(apps.length ? apps : [h('span', { class: 'gs-empty' }, 'Pin a site with +')]), h('span', { class: 'gs-sep' }), add, ...(undoBtn ? [undoBtn] : []));
+      if (adder) adder.paint(), place();
     };
     drawDock();
 
@@ -371,7 +574,7 @@
       drawFlow(on);
     };
     // still: the first layout is set at once, nothing glides into place on a new tab
-    wrap = h('div', { class: 'gs still' + (folded.left ? ' fold-left' : '') + (folded.right ? ' fold-right' : '') }, aura, left, center, right, h('div', { class: 'gs-dockrow' }, dockEl), flowBtn);
+    wrap = h('div', { class: 'gs still' + (folded.left ? ' fold-left' : '') + (folded.right ? ' fold-right' : '') }, aura, left, center, right, dockRow, flowBtn);
     drawFlow(flowGet());
 
     // Lay the real bar over the slot: its top, left and width follow the slot (resizes, scrolling, rails folding).
@@ -390,6 +593,7 @@
     const ro = new ResizeObserver(() => {
       size();
       align();
+      place();
       if (first && wrap.clientWidth) (first = false), requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('still')));
     });
     ro.observe(slot);
