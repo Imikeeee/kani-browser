@@ -1377,7 +1377,7 @@ async function openBar(m) {
   const tile = m === 'newtile';
   if (tile) m = 'new';
   bar.tile = tile;
-  q.placeholder = m === 'claude' ? 'What should Claude do? It works in tabs of its own while you watch' : 'Search, type an address, or > for every command';
+  q.placeholder = m === 'claude' ? 'What should Claude do? It works in tabs of its own while you watch' : m === 'new' && document.body.classList.contains('gstudio') ? 'Search or type an address' : 'Search, type an address, or > for every command';
   taskPickShut();
   $('#hint').replaceChildren(...(m === 'claude' ? ['Enter starts it', 'Pause or Stop ends it', 'Esc to close'] : tile ? ['Enter adds it as a tile', 'Ctrl+Enter in a tab of its own', 'Esc to close'] : ['Enter to open', 'Ctrl+Enter in a new tab', 'Shift+Enter beside this page', 'Esc to close']).map((s) => h('span', null, s)));
   if (m === 'claude') $('#hint').append(taskWhereBtn, taskPickBtn), taskWhereDraw(), pickLoad().then(taskPickDraw);
@@ -1410,6 +1410,13 @@ async function openBar(m) {
 q.addEventListener('input', () => {
   bar.touched = true;
   fill();
+});
+// Glass Studio: Alt+Enter on the new tab asks the AI what is typed instead of searching it.
+q.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.altKey || bar.mode !== 'new' || !document.body.classList.contains('gstudio') || homeEl.hidden) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  homeAsk('ask', (S.settings.claude || {}).model);
 });
 q.addEventListener('keydown', (e) => {
   const n = bar.items.length;
@@ -1688,29 +1695,27 @@ async function showHome(quiet) {
   const title = wild
     ? h('h1', null, h('span', null, now.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + part), h('b', null, now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })))
     : h('h1', null, date);
-  const bentoEl = window.KaniHomeBento
+  // Glass Studio (every look but Wild): the search + AI bar in the middle, Localhost left, Mail and AI right, a dock below.
+  const studio = !wild && window.KaniHomeBento
     ? window.KaniHomeBento.create({
         h,
         api,
         leaveTo,
         tasksAll,
         working,
-        dockItems: S.settings.homeDock,
-        onRemoveDock: (url) => {
-          const cur = Array.isArray(S.settings.homeDock) ? S.settings.homeDock : window.KaniHomeBento.DEFAULT_DOCK;
-          const next = cur.filter((x) => x.url !== url);
-          S.settings.homeDock = next;
-          api.send('settings:set', { homeDock: next });
-          showHome(true);
-        },
+        date,
+        seedDock: S.settings.homeDock,
         onOpenMail: () => openSheet('mail'),
-        onOpenHub: () => {
-          claudeView = 'docs';
-          claudeOpen();
-        },
+        onOpenHub: () => (ui === 'claude' || isDocked('claude') ? claudeShow('page') : claudeOpen()),
+        onOpenTasks: () => taskPanel(),
+        onSearch: () => openBar('new'),
+        onAsk: (mode, model) => homeAsk(mode, model),
+        modelNow: () => (S.settings.claude || {}).model,
+        modelList: homeModels,
       })
     : null;
-  const col = h('div', { class: 'col' }, title, h('div', { class: 'body' }, bentoEl, nav, grid, more));
+  document.body.classList.toggle('gstudio', !!studio);
+  const col = studio || h('div', { class: 'col' }, title, h('div', { class: 'body' }, nav, grid, more));
   if (wild) {
     const scenes = [['garden', 'Night garden'], ['sea', 'Deep sea'], ['reef', 'Coral reef'], ['desert', 'Night desert'], ['aurora', 'Northern lights'], ['cycle', 'Always changing']];
     const cur = S.settings.wildScene || 'cycle';
@@ -1755,13 +1760,43 @@ async function showHome(quiet) {
   homeEl.replaceChildren(col, ...(S.settings.homePad ? [padBox()] : []));
   if (!quiet) M.animate(homeEl, { opacity: [0, 1] }, SOFT);
   if (wild && shelfShut) shut();
-  else pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
+  else if (!studio) pick(names.includes(lastShelf) ? lastShelf : names[0], quiet);
   if (renameShelf) {
     const el = [...nav.children].find((x) => x.dataset.name === renameShelf);
     renameShelf = '';
     if (el && el.rename) el.rename();
   }
 
+}
+
+// Glass Studio's model pill: the Claude models of the account the panel uses (T3's chat:opts), Opus, Fable and Sonnet.
+async function homeModels() {
+  const known = await pickLoad();
+  if (!known || !known.accounts) return null;
+  const acct = pickAcct(known, pickFit(known, S.settings.claude, true).acct);
+  const list = ((acct && acct.models) || []).filter((m) => /opus|fable|sonnet/i.test(m.name));
+  return list.map((m) => ({ id: m.id, name: m.name }));
+}
+// Glass Studio's Ask AI / Run in AI tab: what is typed in the bar goes to the AI sidebar (Ctrl+E), or as a task, on
+// the model picked on home. The pick is remembered the way the panel's own picker remembers it.
+async function homeAsk(mode, model) {
+  const text = (ui === 'bar' ? q.value : '').trim();
+  const known = await pickLoad();
+  if (known && model) {
+    const key = mode === 'task' ? 'claudeTask' : 'claude';
+    const p = pickFit(known, { ...(S.settings[key] || S.settings.claude || {}), model });
+    S.settings[key] = p;
+    api.send('chat:set', mode === 'task' ? { ...p, task: true } : p);
+  }
+  if (ui === 'bar') (q.value = ''), fill();
+  if (mode === 'task') {
+    if (!text) return openBar('claude');
+    return claudeTask(text);
+  }
+  claudeView = 'page';
+  if (ui === 'claude' || isDocked('claude')) claudeShow('page');
+  else await openSheet('claude');
+  if (text) claudeAsk(text);
 }
 
 // A picture made in the background lands on its tile.
@@ -2094,7 +2129,7 @@ async function buildMarks(startFolder, keep) {
     const el = h('div', { class: 'row', title: m.url, onclick: (e) => leaveTo(m.url, e) }, fav(icons[host], host || m.title), h('div', null, h('div', { class: 'name' }, m.title), h('div', { class: 'host' }, where ? `${host}, ${where}` : host)));
     const home = cols.find((f) => f.items.includes(m));
     onMenu(el, () => {
-      const dockCur = Array.isArray(S.settings.homeDock) ? S.settings.homeDock : (window.KaniHomeBento ? window.KaniHomeBento.DEFAULT_DOCK : []);
+      const dockCur = window.KaniHomeBento ? window.KaniHomeBento.dockGet() : [];
       const pinned = dockCur.some((x) => x.url === m.url);
       return [
         ['Open in a new tab', () => openBg(m.url)],
@@ -2103,8 +2138,7 @@ async function buildMarks(startFolder, keep) {
           pinned ? 'Unpin from Home Dock' : 'Pin to Home Dock',
           () => {
             const next = pinned ? dockCur.filter((x) => x.url !== m.url) : [...dockCur, { name: m.title || host || 'Site', url: m.url }];
-            S.settings.homeDock = next;
-            api.send('settings:set', { homeDock: next });
+            if (window.KaniHomeBento) window.KaniHomeBento.dockSet(next);
             say(pinned ? 'Removed from Home Dock' : 'Pinned to Home Dock');
           },
         ],

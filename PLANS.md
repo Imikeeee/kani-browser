@@ -28,6 +28,7 @@ asks for something new. Order inside a section = build order.
 - [ ] Drag a card onto a shelf name to move it there. Drag to reorder inside a shelf.
 - [ ] Choose per shelf: big-first mosaic, even grid, or plain list.
 - [ ] Your own feeds on home (RSS, subreddits, YouTube channels) next to Hacker News.
+- [x] Glass Studio home (Sean 11-29, picked concept 2): search + Ask AI / Run in AI tab + model pill in the middle (the real bar laid over it, Alt+Enter asks), Localhost rail left (Start/Stop), Mail + Active AI rail right, frosted dock of pinned sites at the bottom (kani_dock_v1, + adds, right-click or × removes, Undo). No shelves or Most used outside Wild. ui/home-bento.js.
 
 ## Look
 
