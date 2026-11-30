@@ -14,7 +14,7 @@
 // colours for a second, and X's reset left the page white until the next switch.)
 function tint(pal) {
   if (window.__kaniTint && window.__kaniTint.set) return window.__kaniTint.set(pal);
-  const K = (window.__kaniTint = { rec: new WeakMap(), kinds: new Set(), pins: new Set(), wait: new Set(), litq: new Set(), queue: new Set(), busy: false, pal: null, sig: '', glass: null });
+  const K = (window.__kaniTint = { rec: new WeakMap(), kinds: new Set(), pins: new Set(), wait: new Set(), litq: new Set(), queue: new Set(), far: new Set(), busy: false, pal: null, sig: '', glass: null });
   // Sites also write colours as oklab(), oklch(), color() and the like (X's top bar): a 1px canvas turns those into
   // red, green, blue; each one is worked out once.
   const seen = new Map();
@@ -62,10 +62,11 @@ function tint(pal) {
   // A part still showing a solid ground the look's ink can't be read on: a row lit white while it is picked or under
   // the pointer (Cloudflare's Ctrl+K list, its light footer bars), a ground still fading in when it was read. Clear
   // painted its white ink on that white. d: it needs dark words, l: light ones.
-  const lit = (el) => {
+  // C: the element's computed style, when the caller already holds it (one getComputedStyle per element per batch).
+  const lit = (el, C) => {
     const P = K.pal;
     if (!P || el === document.documentElement || el === document.body) return null;
-    const bg = parse(getComputedStyle(el).backgroundColor);
+    const bg = parse((C ? C() : getComputedStyle(el)).backgroundColor);
     if (!bg || bg[3] < 0.6 || ratio(P.b, bg) >= 2.5) return null;
     return light(bg) > 0.5 ? 'd' : 'l';
   };
@@ -93,7 +94,8 @@ function tint(pal) {
   const HOVER = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem]';
   const INLINE = new Set(['A', 'SPAN', 'B', 'I', 'EM', 'STRONG', 'SMALL', 'SUP', 'SUB', 'CODE', 'ABBR', 'CITE', 'LABEL', 'TIME', 'S', 'U', 'MARK', 'Q', 'KBD', 'VAR', 'BDI', 'BDO', 'FONT']);
   // What one element is, read from the site's own colours. Reads only: nothing is written while a batch is read.
-  const read = (el) => {
+  // colors: the text colour of parts above, asked once per batch (siblings share a parent); C as for lit().
+  const read = (el, colors, C) => {
     // Nothing inside a text editor (ProseMirror, Lexical, Slate, a plain contenteditable): the editor owns those parts
     // and redraws any it did not change itself, so each mark was wiped by a fresh copy that got marked again, forever.
     // The Grid's journal rebuilt about 1,000 lines a second, and a new task lost its caret to the line under it
@@ -105,7 +107,7 @@ function tint(pal) {
     if (el.nodeType !== 1 || SKIP.has(el.tagName)) return null;
     // some site elements have a 'style' of their own that is not a style (YouTube's yt-attributed-string)
     if (!el.style || typeof el.style.setProperty !== 'function') return null;
-    const cs = getComputedStyle(el);
+    const cs = C ? C() : getComputedStyle(el);
     const root = el === document.documentElement;
     // the nearest part above it that has been sorted (an SVG or the like in between is not)
     let upEl = el.parentElement;
@@ -148,7 +150,13 @@ function tint(pal) {
     // colour is its own, sorted by how strong it is; coloured words and links the site set apart from the words
     // around them take the accent.
     const col = cs.color;
-    if (!root && up.site && (col === up.site || col === getComputedStyle(upEl).color)) {
+    const upCol = () => {
+      if (!colors) return getComputedStyle(upEl).color;
+      let c = colors.get(upEl);
+      if (c == null) colors.set(upEl, (c = getComputedStyle(upEl).color));
+      return c;
+    };
+    if (!root && up.site && (col === up.site || col === upCol())) {
       o.site = up.site;
       o.ki = up.ki;
     } else {
@@ -164,9 +172,9 @@ function tint(pal) {
   // next video), which left those parts near-black on a tinted page. Not while the pointer is on a link or button,
   // though: that ground is its hover, and once taken it never went away again (X's side menu stayed lit after the
   // pointer left). Nor while its colour is still moving: a hover fading out, the pointer already gone.
-  const relook = (el, o) => {
+  const relook = (el, o, C) => {
     if (o.svg || o.mask || (o.bg && o.bg[3] > 0.05) || el === document.documentElement) return false;
-    const now = parse(getComputedStyle(el).backgroundColor);
+    const now = parse((C ? C() : getComputedStyle(el)).backgroundColor);
     if (!now || now[3] <= 0.05 || (el.matches(':hover') && el.closest(HOVER)) || (el.getAnimations && el.getAnimations().length)) return false;
     o.bg = now;
     o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
@@ -198,31 +206,30 @@ function tint(pal) {
       bar(el);
     }
   };
-  // Reads every element under root first, then marks them, so the page is laid out once per batch, not once per element.
-  const sweep = (root) => {
-    const els = [root];
-    if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) els.push(el);
-    const todo = [];
-    const lits = [];
-    for (const el of els) {
-      // one odd element must not stop the rest of the page being sorted
-      try {
-        const had = K.rec.get(el);
-        if (!had) {
-          const o = read(el);
-          if (o) (K.rec.set(el, o), todo.push(el));
-        } else if (relook(el, had)) todo.push(el);
-        const o = K.rec.get(el);
-        if (o && !o.pic && !o.svg && !o.mask) {
-          const v = lit(el);
-          if (v !== (o.kl || null)) lits.push([el, o, v]);
-          // its ground is still fading (a row lighting up as it is picked): look again once it has settled
-          if (el.getAnimations && el.getAnimations().length) settle(el);
-        }
-      } catch (e) {
-        K.err = K.err || String((e && e.stack) || e) + ' @ ' + el.tagName;
+  // One element, read only: sorted if new, looked at again if already sorted. Writes are gathered in todo and lits.
+  const one = (el, todo, lits, colors) => {
+    K.far.delete(el);
+    // one odd element must not stop the rest of the page being sorted
+    try {
+      let cs = null;
+      const C = () => cs || (cs = getComputedStyle(el));
+      const had = K.rec.get(el);
+      if (!had) {
+        const o = read(el, colors, C);
+        if (o) (K.rec.set(el, o), todo.push(el));
+      } else if (relook(el, had, C)) todo.push(el);
+      const o = K.rec.get(el);
+      if (o && !o.pic && !o.svg && !o.mask) {
+        const v = lit(el, C);
+        if (v !== (o.kl || null)) lits.push([el, o, v]);
+        // its ground is still fading (a row lighting up as it is picked): look again once it has settled
+        if (el.getAnimations && el.getAnimations().length) settle(el);
       }
+    } catch (e) {
+      K.err = K.err || String((e && e.stack) || e) + ' @ ' + el.tagName;
     }
+  };
+  const write = (todo, lits) => {
     for (const el of todo) {
       try {
         mark(el, K.rec.get(el));
@@ -234,6 +241,73 @@ function tint(pal) {
       o.kl = v;
       put(el, 'data-kl', v);
     }
+  };
+  // Reads every element under the roots first, then marks them, so the page is laid out once per batch, not once per
+  // element. Each element once per batch, however many of the roots hold it. all: every part now (the first pass, a
+  // rebase). Otherwise only what is on screen or within 400px of it is sorted now; the rest (a feed's next screens on
+  // X, YouTube, Reddit) is sorted in small slices when the page is idle, so scrolling never waits on it.
+  const NEAR = 400;
+  const sweep = (roots, all) => {
+    const done = new Set();
+    const els = [];
+    for (const root of Array.isArray(roots) ? roots : [roots]) {
+      if (!done.has(root)) (done.add(root), els.push(root));
+      if (root.querySelectorAll) for (const el of root.querySelectorAll('*')) if (!done.has(el)) (done.add(el), els.push(el));
+    }
+    let now = els;
+    if (!all && els.length > 60) {
+      const near = new Set();
+      const lo = -NEAR, hi = innerHeight + NEAR;
+      for (const el of els) {
+        if (near.has(el)) continue;
+        let r = null;
+        try {
+          r = el.getBoundingClientRect();
+        } catch (e) {}
+        // near: it and the parts above it in this batch, so a part is never read before the one it sits in
+        if (!r || (r.top < hi && r.bottom > lo)) for (let p = el; p && done.has(p) && !near.has(p); p = p.parentElement) near.add(p);
+      }
+      if (near.size < els.length) {
+        now = [];
+        for (const el of els) near.has(el) ? now.push(el) : K.far.add(el);
+        idle();
+      }
+    }
+    const todo = [];
+    const lits = [];
+    const colors = new Map();
+    for (const el of now) one(el, todo, lits, colors);
+    write(todo, lits);
+  };
+  // The parts left for later, in page order, a slice at a time: under 6ms (3ms while the page scrolls, so a 240Hz frame
+  // still has room), reads first, then writes.
+  const pump = (dl, ms) => {
+    K.idling = false;
+    if (K.off || !K.far.size) return;
+    let budget = ms || 6;
+    if (dl && !dl.didTimeout && dl.timeRemaining) budget = Math.max(1, Math.min(budget, dl.timeRemaining()));
+    const end = performance.now() + budget;
+    const todo = [];
+    const lits = [];
+    const colors = new Map();
+    let n = 0;
+    for (const el of K.far) {
+      if (n++ && performance.now() > end) break;
+      if (!el.isConnected) {
+        K.far.delete(el);
+        continue;
+      }
+      one(el, todo, lits, colors);
+    }
+    write(todo, lits);
+    if (K.dirty) render();
+    idle();
+  };
+  const idle = () => {
+    if (K.idling || K.off || !K.far.size) return;
+    K.idling = true;
+    if (typeof requestIdleCallback === 'function') requestIdleCallback((dl) => pump(dl), { timeout: 150 });
+    else setTimeout(() => pump(null), 16);
   };
   const settle = (el) => {
     if (K.wait.has(el)) return;
@@ -374,7 +448,8 @@ function tint(pal) {
     K.rec = new WeakMap();
     K.pins.clear();
     K.kinds.clear();
-    sweep(document.documentElement);
+    K.far.clear();
+    sweep(document.documentElement, true);
     render(); // a new sheet, on again
     if (K.style.sheet) K.style.sheet.disabled = false;
   };
@@ -396,6 +471,12 @@ function tint(pal) {
       for (let el = e.target, i = 0; el && el.nodeType === 1 && i < 4; el = el.parentElement, i++) K.litq.add(el);
       later();
     }, { capture: true, passive: true });
+    // Scrolling toward parts not sorted yet: a short slice right away, between frames, not only when the page is idle.
+    addEventListener('scroll', () => {
+      if (K.kick || K.off || !K.far.size) return;
+      K.kick = true;
+      setTimeout(() => ((K.kick = false), pump(null, 3)), 0);
+    }, { capture: true, passive: true });
     // The page and its body: a change to their style or class may be the site switching its own light or dark.
     K.top = new MutationObserver(() => ((K.recheck = true), later()));
     K.top.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'dark'] });
@@ -408,9 +489,9 @@ function tint(pal) {
       K.busy = false;
       // a site that rebuilds its head took the sheet with it
       if (!K.style.isConnected) (document.head || document.documentElement).append(K.style);
-      const qd = [...K.queue];
+      const qd = [...K.queue].filter((n) => n.isConnected);
       K.queue.clear();
-      for (const n of qd) if (n.isConnected) sweep(n);
+      if (qd.length) sweep(qd);
       // just these parts, not all under them (the pointer's way across the page)
       const lq = [...K.litq].filter((el) => el.isConnected).map((el) => [el, K.rec.get(el)]).filter(([, o]) => o && !o.pic && !o.svg && !o.mask);
       K.litq.clear();
@@ -442,7 +523,7 @@ function tint(pal) {
     }
     if (!K.swept) {
       K.swept = true;
-      sweep(document.documentElement);
+      sweep(document.documentElement, true);
     }
     render();
     watch();
@@ -530,6 +611,8 @@ function undo() {
   }
   const K = window.__kaniTint;
   if (!K) return true;
+  K.off = true;
+  if (K.far) K.far.clear();
   if (K.obs) K.obs.disconnect();
   if (K.top) K.top.disconnect();
   if (K.drop) K.drop();

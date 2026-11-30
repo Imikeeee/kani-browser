@@ -1247,7 +1247,12 @@ function actions() {
   if (t) add('Close tab', 'Ctrl+W', () => api.send('tab:close', t.id));
   add('Reopen closed tab', 'Ctrl+Shift+T', () => api.send('tab:reopen'));
   PAIRS.forEach((p, i) => add('Colour: ' + p.name, '', () => api.send('settings:set', { pair: i, custom: null, swap: false, hue: 0 }), { pair: p }));
-  add('Roll the colours', '', () => rollLook());
+  add('Roll a new look', '> roll', () => rollLook());
+  add('Switch to Clear glass', '> clear', () => api.send('settings:set', { material: 'clear' }));
+  add('Switch to Matte', '> matte', () => api.send('settings:set', { material: 'matte' }));
+  if (t && t.url) add('Copy clean link', 'Ctrl+Shift+C', () => api.send('tab:copy-clean'));
+  if (t) add(t.muted ? 'Unmute tab' : 'Mute tab', '> mute', () => api.send('tab:mute', t.id));
+  if (t) add('Screenshot this tab', '> screenshot', () => setTimeout(() => api.send('tab:screenshot'), 250));
   add(S.settings.linkPeek === false ? 'Link previews: turn on' : 'Link previews: turn off', 'rest on a link to see its page', () => api.send('settings:set', { linkPeek: S.settings.linkPeek === false }));
   add(S.settings.siteAccent ? 'Accent from the look' : 'Accent from the site you are on', '', () => api.send('settings:set', { siteAccent: !S.settings.siteAccent }));
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));

@@ -1664,6 +1664,26 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
       }
     } catch {}
   });
+  // Hover prefetch: rest on a web link for 120ms and the page itself is fetched into the cache, so the click lands
+  // at once. One <link rel=prefetch> per address, the last 10 kept; done in a world of our own so the page never sees it.
+  const pf = [];
+  let pfTimer = null;
+  on('update-target-url', (_e, url) => {
+    clearTimeout(pfTimer);
+    if (!url || !/^https:\/\//.test(url) || pf.includes(url)) return;
+    pfTimer = setTimeout(() => {
+      if (wc.isDestroyed() || url === wc.getURL() || pf.includes(url)) return;
+      pf.push(url);
+      if (pf.length > 10) pf.shift();
+      wc.executeJavaScriptInIsolatedWorld(1013, [{ code: `(() => {
+        const u = ${JSON.stringify(url)}, all = (window.__kaniPf = window.__kaniPf || []);
+        if (all.some((l) => l.href === u)) return;
+        const l = document.createElement('link'); l.rel = 'prefetch'; l.href = u; l.as = 'document';
+        (document.head || document.documentElement).appendChild(l); all.push(l);
+        while (all.length > 10) all.shift().remove();
+      })()` }]).catch(() => {});
+    }, 120);
+  });
   const paint = () => {
     if (t.painted) return;
     enter(t.w);
@@ -2195,6 +2215,7 @@ function onKey(e, input, tab) {
   else if (c && !s && k === 'e') cmd('claude');
   else if (c && !s && k === 'f') cmd('find');
   else if (c && s && k === 'x') pass.openPopup(win);
+  else if (c && s && k === 'c') copyClean();
   else if (c && !s && k === '.') {
     emojiTab = tab && tab.url ? tab.id : 0;
     cmd('emoji', { page: !!emojiTab });
@@ -2584,6 +2605,38 @@ async function savePage() {
 function viewSource() {
   const t = tabs.get(activeId);
   if (t && isWeb(t.url)) createTab('view-source:' + t.url, { at: order.indexOf(activeId) + 1 });
+}
+// Ctrl+Shift+C: the address without the tracking tags sites and mailers add (utm_*, fbclid…); real ones (v=, t=, q=) stay.
+const TRACKING = /^(utm_.+|fbclid|gclid|dclid|si|igshid|mc_cid|mc_eid|ref_src|ref_url)$/i;
+function cleanUrl(u) {
+  try {
+    const x = new URL(u);
+    for (const k of [...x.searchParams.keys()]) if (TRACKING.test(k)) x.searchParams.delete(k);
+    if (![...x.searchParams.keys()].length) x.search = '';
+    return x.toString();
+  } catch { return u; }
+}
+function copyClean() {
+  const t = tabs.get(activeId);
+  if (!t || !isWeb(t.url)) return cmd('say', 'No link to copy');
+  clipboard.writeText(cleanUrl(t.url));
+  cmd('say', 'Copied clean link');
+}
+// The page in the active tab as a PNG on the Desktop (Downloads if there is no Desktop).
+async function screenshotTab() {
+  const t = tabs.get(activeId);
+  if (!t) return cmd('say', 'No tab to capture');
+  try {
+    const img = await t.view.webContents.capturePage();
+    if (img.isEmpty()) return cmd('say', 'Could not capture this tab');
+    let dir = app.getPath('desktop');
+    if (!fs.existsSync(dir)) dir = app.getPath('downloads');
+    let host = 'tab';
+    try { host = new URL(t.url).hostname.replace(/^www\./, '') || 'tab'; } catch {}
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    fs.writeFileSync(path.join(dir, `Kani ${host} ${stamp}.png`), img.toPNG());
+    cmd('say', 'Screenshot saved');
+  } catch { cmd('say', 'Could not save the screenshot'); }
 }
 function muteTab(id) {
   const t = tabs.get(id);
@@ -3421,6 +3474,8 @@ function setupIpc() {
   on('tab:activate', (id) => activate_(id));
   on('tab:menu', (id) => tabMenu(id));
   on('tab:mute', (id) => muteTab(id));
+  on('tab:copy-clean', () => copyClean());
+  on('tab:screenshot', () => screenshotTab());
   on('tab:translate', (id) => translateTab(id));
   on('tab:tile', (id) => tile(id));
   on('tab:untile', (id) => untile(id));
