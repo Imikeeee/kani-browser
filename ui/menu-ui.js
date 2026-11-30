@@ -35,6 +35,11 @@ function draw() {
         continue;
       }
       const row = el('div', 'r' + (r.off ? ' off' : '') + (r.head ? ' head' : '') + (deep ? ' in' : '') + (open.has(r.key) ? ' open' : ''));
+      if (r.dot) {
+        const d = el('b', 'dot');
+        if (r.dot !== true) d.style.setProperty('--dot', r.dot);
+        row.append(d);
+      }
       row.append(el('span', '', r.label));
       if (r.hint) row.append(el('i', '', r.hint));
       if (r.sub) row.append(el('i', 'more', '›'));

@@ -87,7 +87,7 @@ function close(picked) {
 }
 
 // template: the same shape Electron's menus take (label, click, enabled, type: 'separator', role, submenu),
-// plus hint (small text on the right) and head (a quiet line that cannot be picked).
+// plus hint (small text on the right), head (a quiet line that cannot be picked) and dot (a colour mark before the label).
 // opts: at {x, y} in screen points (default: the pointer), target (webContents that cut/copy/paste act on), onClose.
 async function popup(parent, template, opts = {}) {
   if (!parent || parent.isDestroyed()) return;
@@ -117,6 +117,8 @@ async function popup(parent, template, opts = {}) {
           }),
         };
       const row = { key, label: String(it.label || '').slice(0, 90), off: it.enabled === false, hint: it.hint ? String(it.hint).slice(0, 24) : '', head: !!it.head };
+      // dot: a small round mark before the label (a workspace's colour); true takes the look's accent
+      if (it.dot) row.dot = /^#[0-9a-f]{3,8}$/i.test(it.dot) ? it.dot : true;
       if (Array.isArray(it.submenu)) row.sub = conv(it.submenu, key + '.');
       else if (it.click) picks.set(key, it.click);
       if (it.hover) hovers.set(key, it.hover);
@@ -135,4 +137,4 @@ async function popup(parent, template, opts = {}) {
 
 const shot = async () => (mw && mw.isVisible() ? (await mw.webContents.capturePage()).toPNG() : null);
 const open = (key) => mw && mw.webContents.executeJavaScript(`(() => { const i = flat.findIndex((f) => f.r.label.startsWith(${JSON.stringify(key)})); if (i >= 0) go(i); })()`);
-module.exports = { popup, setLook, close, shot, open, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };
+module.exports = { popup, setLook, close, shot, open, isOpen: () => !!cur, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };

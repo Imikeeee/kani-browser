@@ -80,7 +80,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, restoreSession: true, compactMode: false, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -238,8 +238,9 @@ function saveSoonText(name, make) {
 const winState = () => ({
   bounds: win.isMaximized() || win.isMinimized() ? win.getNormalBounds() : win.getBounds(),
   max: win.isMaximized(),
+  ws: wsNow(),
   active: order.indexOf(activeId),
-  tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group, color: t.color || undefined })),
+  tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group, color: t.color || undefined, ws: t.ws && t.ws !== 'main' ? t.ws : undefined, pin: t.pin || undefined })),
   trees: [...trees].map(([, t]) => {
     const kept = order.filter((id) => tabs.get(id).url);
     const map = (n) => (n.id != null ? { id: kept.indexOf(n.id) } : { dir: n.dir, kids: n.kids.map(map), ...(sizesOk(n) ? { sizes: n.sizes } : {}) });
@@ -1431,6 +1432,203 @@ app.on('login', (event, wc, _details, authInfo, callback) => {
     .then((v) => (Array.isArray(v) ? callback(v[0], v[1]) : callback()));
 });
 
+/* ---------- workspaces and Essentials ---------- */
+
+// Workspaces (Sean 11-30): named sets of tabs inside one window. Every tab is in one (t.ws) and the strip shows the
+// tabs of the workspace in hand, plus the Essentials (t.pin), which stay in sight in every workspace. The list is
+// shared by all windows (settings.workspaces: id, name, icon, color); each window is in a workspace of its own (w.ws).
+// Not the same thing as the saved sets further down (spaces.json), which reopen a whole window.
+const WS_MAX = 9; // one per Ctrl+Alt+1..9
+const PIN_MAX = 12;
+function wsList() {
+  const seen = new Set();
+  const out = [];
+  for (const x of Array.isArray(settings.workspaces) ? settings.workspaces : []) {
+    if (!x || typeof x.id !== 'string' || !/^[a-z0-9-]{1,24}$/.test(x.id) || seen.has(x.id)) continue;
+    seen.add(x.id);
+    out.push({ id: x.id, name: String(x.name || '').trim().slice(0, 32) || x.id, icon: String(x.icon || '').slice(0, 8), color: HEX.test(x.color || '') ? x.color : '' });
+  }
+  if (!seen.has('main')) out.unshift({ id: 'main', name: 'Main', icon: '', color: '' });
+  return out.slice(0, WS_MAX);
+}
+const wsNow = () => (here && here.ws && wsList().some((x) => x.id === here.ws) ? here.ws : 'main');
+const isPin = (id) => !!(tabs.get(id) && tabs.get(id).pin);
+const inView = (t, ws = wsNow()) => !!t && (!!t.pin || (t.ws || 'main') === ws);
+// What the strip shows: the Essentials, then the workspace's own tabs.
+const visIds = () => {
+  const ws = wsNow();
+  return order.filter((id) => inView(tabs.get(id), ws));
+};
+// A workspace's own tabs (no Essentials), in strip order.
+const wsIds = (ws = wsNow()) => order.filter((id) => tabs.has(id) && !tabs.get(id).pin && (tabs.get(id).ws || 'main') === ws);
+// Essentials always sit first in the window's list, so the strip's order is the list's order.
+function pinsFirst() {
+  if (order.some((id, i) => isPin(id) && i > 0 && !isPin(order[i - 1]))) order = [...order.filter(isPin), ...order.filter((id) => !isPin(id))];
+}
+// The tab you are on goes out of sight (an Essential "closed", a tab moved to another workspace): the workspace's
+// tab you used last takes over, else the next one along, else home.
+function stepAway(id) {
+  const own = wsIds().filter((x) => x !== id);
+  const i = order.indexOf(id);
+  const next = mru.find((x) => own.includes(x)) || own.find((x) => order.indexOf(x) > i) || own[own.length - 1];
+  if (next) return activate_(next);
+  activeId = null;
+  layoutViews();
+  win.webContents.focus();
+  push();
+}
+function switchWs(id) {
+  if (!wsList().some((x) => x.id === id)) return;
+  if (id === wsNow()) return push();
+  here.ws = id;
+  const own = wsIds(id);
+  const next = mru.find((x) => own.includes(x)) || own[0];
+  if (next) return activate_(next);
+  // an empty workspace opens on a fresh Home tab
+  createTab('');
+}
+const WS_COLOURS = ['#4fa8ff', '#8e4ec6', '#2fbf8f', '#f5a524', '#e93d82', '#12a594', '#f0643c', '#5b5bd6'];
+const askName = async (msg, value, yes) => {
+  const v = await askBox({ who: 'Workspace', msg, fields: [{ value: value || '' }], yes });
+  return String((Array.isArray(v) ? v[0] : v) || '').trim().slice(0, 32);
+};
+// name not given: asks for one. go: switch to it once made. Gives back the new workspace, or null.
+async function newWs(name, go = true) {
+  const w = here;
+  if (wsList().length >= WS_MAX) return cmd('say', 'Nine workspaces is the most'), null;
+  name = typeof name === 'string' ? name.trim().slice(0, 32) : await askName('A name for the new workspace', '', 'Create');
+  if (!name || !wins.has(w)) return null;
+  enter(w);
+  const list = wsList();
+  if (list.length >= WS_MAX) return null;
+  let wid = 'w' + Date.now().toString(36);
+  while (list.some((x) => x.id === wid)) wid += 'x';
+  const one = { id: wid, name, icon: '', color: WS_COLOURS.find((c) => !list.some((x) => x.color === c)) || WS_COLOURS[list.length % WS_COLOURS.length] };
+  settings.workspaces = [...list, one];
+  if (go) switchWs(one.id);
+  else push();
+  return one;
+}
+async function renameWs(id, name) {
+  const w = here;
+  const was = wsList().find((x) => x.id === id);
+  if (!was) return;
+  name = typeof name === 'string' ? name.trim().slice(0, 32) : await askName('A new name for "' + was.name + '"', was.name, 'Rename');
+  if (!name || !wins.has(w)) return;
+  enter(w);
+  settings.workspaces = wsList().map((x) => (x.id === id ? { ...x, name } : x));
+  push();
+}
+function colourWs(id, color) {
+  settings.workspaces = wsList().map((x) => (x.id === id ? { ...x, color: HEX.test(color || '') ? color : '' } : x));
+  push();
+}
+// Removing a workspace closes nothing: its tabs go to Main, and so does any window that was in it.
+function deleteWs(id) {
+  const was = wsList().find((x) => x.id === id);
+  if (!was || id === 'main') return;
+  let n = 0;
+  for (const t of tabs.values()) if ((t.ws || 'main') === id) (t.ws = 'main'), n++;
+  for (const w of wins) if (w.ws === id) w.ws = 'main';
+  settings.workspaces = wsList().filter((x) => x.id !== id);
+  push();
+  cmd('say', '"' + was.name + '" removed' + (n ? ', its ' + (n === 1 ? 'tab is' : n + ' tabs are') + ' in Main' : ''));
+}
+function moveTab(id, ws) {
+  const t = tabs.get(id);
+  if (!t || t.pin || !order.includes(id) || !wsList().some((x) => x.id === ws) || (t.ws || 'main') === ws) return;
+  if (t.group) {
+    t.group = 0;
+    tidyGroups();
+  }
+  t.ws = ws;
+  if (id === activeId) return stepAway(id);
+  layoutViews();
+  push();
+}
+// Essentials: a tab pinned as a small tile at the start of the strip, in sight in every workspace.
+function pinTab(id, on) {
+  const t = tabs.get(id);
+  if (!t || !t.url || !order.includes(id) || !!t.pin === !!on) return;
+  if (on && order.filter(isPin).length >= PIN_MAX) return cmd('say', 'Twelve Essentials is the most');
+  if (on && t.group) {
+    t.group = 0;
+    tidyGroups();
+  }
+  t.pin = !!on;
+  if (!on) t.ws = wsNow();
+  // a new Essential goes last among them; one taken off is the first tab after them
+  order = order.filter((x) => x !== id);
+  order.splice(order.filter(isPin).length, 0, id);
+  pinsFirst();
+  layoutViews();
+  push();
+}
+// Ctrl+W and the strip's own close: an Essential is not closed, you only step away from it.
+function closeOrLeave(id) {
+  if (!isPin(id)) return closeTab(id);
+  if (id === activeId) stepAway(id);
+}
+function wsMenu(at) {
+  const list = wsList();
+  const cur = wsNow();
+  const me = list.find((x) => x.id === cur);
+  const n = wsIds(cur).length;
+  const b = win.getContentBounds();
+  const ok = at && Number.isFinite(at.x) && Number.isFinite(at.y);
+  const row = (cols) => ({ swatches: cols.map(([name, c]) => ({ label: name, color: c, on: me.color === c, click: () => colourWs(cur, c) })) });
+  menu.popup(win, [
+    { label: 'Workspaces', head: true },
+    ...list.map((x, i) => ({ label: x.name, dot: x.color || true, hint: x.id === cur ? 'here' : 'Ctrl+Alt+' + (i + 1), click: () => switchWs(x.id) })),
+    { type: 'separator' },
+    { label: 'New workspace…', enabled: list.length < WS_MAX, click: () => newWs() },
+    { label: 'Rename "' + me.name + '"…', click: () => renameWs(cur) },
+    { label: 'Colour of "' + me.name + '"', submenu: [row(TAB_COLOURS.slice(0, 8)), row(TAB_COLOURS.slice(8, 16)), row(TAB_COLOURS.slice(16)), { label: "The look's accent", hint: me.color ? '' : 'on', click: () => colourWs(cur, '') }] },
+    { label: 'Delete "' + me.name + '"', hint: cur === 'main' ? 'always kept' : n ? (n === 1 ? '1 tab goes' : n + ' tabs go') + ' to Main' : '', enabled: cur !== 'main', click: () => deleteWs(cur) },
+  ], ok ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {});
+}
+
+// Compact mode: the strip is out of sight and comes back while the pointer is at its edge of the window. Pages are
+// native views over the UI and take the pointer, so the UI can not see it there: main watches where the pointer is
+// (only while Compact is on) and tells each window near, in or out.
+let edgeTimer = null;
+function edgeTick() {
+  const p = screen.getCursorScreenPoint();
+  const pos = settings.tabPos || 'top';
+  for (const w of wins) {
+    const W = w.win;
+    if (!W || W.isDestroyed() || (!SHOT && (W.isMinimized() || !W.isVisible()))) continue;
+    // a maximized window hangs a few points off its screen: the edge that counts is the one you can see
+    const b = W.getContentBounds();
+    // (a test run's window stands off every screen: there its own edges count)
+    const a = SHOT ? b : screen.getDisplayMatching(b).workArea;
+    const x0 = Math.max(b.x, a.x), y0 = Math.max(b.y, a.y);
+    const x1 = Math.min(b.x + b.width, a.x + a.width), y1 = Math.min(b.y + b.height, a.y + a.height);
+    const inside = p.x >= x0 && p.y >= y0 && p.x < x1 && p.y < y1;
+    const d = pos === 'bottom' ? y1 - 1 - p.y : pos === 'left' ? p.x - x0 : pos === 'right' ? x1 - 1 - p.x : p.y - y0;
+    const state = !inside ? (menu.isOpen() ? 'in' : 'out') : d <= 8 && (W.isFocused() || SHOT) ? 'near' : 'in';
+    if (state === w.edge) continue;
+    w.edge = state;
+    W.webContents.send('cmd', 'edge', state);
+  }
+}
+function edgeWatch() {
+  const on = !!settings.compactMode && !SHOT;
+  if (on && !edgeTimer) edgeTimer = setInterval(edgeTick, 70);
+  else if (!on && edgeTimer) {
+    clearInterval(edgeTimer);
+    edgeTimer = null;
+    for (const w of wins) w.edge = '';
+  }
+}
+function setCompact(on) {
+  settings.compactMode = on === undefined ? !settings.compactMode : !!on;
+  edgeWatch();
+  push();
+  // said without taking the keyboard from the page (cmd() would)
+  if (win && !win.isDestroyed()) win.webContents.send('cmd', 'say', settings.compactMode ? 'Compact: the tab bar comes back at its edge (Ctrl+Shift+S)' : 'Compact off');
+}
+
 /* ---------- state out ---------- */
 
 function shownIds() {
@@ -1443,7 +1641,9 @@ function shownIds() {
 function snapshot() {
   return {
     activeId,
-    mru: mru.filter((id) => tabs.has(id)),
+    mru: mru.filter((id) => inView(tabs.get(id))),
+    ws: wsNow(),
+    workspaces: wsList().map((x) => ({ ...x, n: wsIds(x.id).length })),
     shown: shownIds(),
     private: !!(here && here.private),
     settings,
@@ -1457,7 +1657,7 @@ function snapshot() {
       return { n: dls.length, active: live.length, pct: total ? Math.round((live.reduce((a, d) => a + d.got, 0) / total) * 100) : -1 };
     })(),
     // A tab whose page is gone (a site closed the tab it opened) is left out until it is tidied away.
-    tabs: order.filter((id) => live(tabs.get(id))).map((id) => {
+    tabs: visIds().filter((id) => live(tabs.get(id))).map((id) => {
       const t = tabs.get(id);
       const nav = t.view.webContents.navigationHistory;
       return {
@@ -1475,6 +1675,8 @@ function snapshot() {
         lang: t.lang && t.lang !== 'en' ? Tr.nameOf(t.lang) || t.lang : '',
         translated: t.tr ? t.tr.state : '',
         group: t.group,
+        pin: !!t.pin,
+        ws: t.ws || 'main',
         claude: !!t.claude,
         task: t.task || '',
         phone: t.phone ? `${t.phone}, ${phoneOf(t.phone).w} × ${phoneOf(t.phone).h}` : '',
@@ -1578,7 +1780,7 @@ function tidyGroups() {
   for (const t of tabs.values()) if (t.group && count[t.group] < 2) t.group = 0;
 }
 
-function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load, adopt } = {}) {
+function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load, adopt, ws, pin = false } = {}) {
   const id = nextId++;
   const view = new WebContentsView({
     // adopt: the page Chromium already made for a tab a site opened; it loads itself.
@@ -1588,10 +1790,11 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   view.setBackgroundColor('#ffffff');
   if (SHOT) view.webContents.setAudioMuted(true); // a test run is never heard
   const app = isApp(url);
-  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, usedAt: Date.now(), snap: '', app, painted: false, w: here };
+  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, usedAt: Date.now(), snap: '', app, painted: false, w: here, ws: ws || wsNow(), pin: !!pin && !!url };
   tabs.set(id, t);
   if (!app && isWeb(url)) viewGround(t, lookOf(url)); // a new tab of a tinted site never starts white
   order.splice(at, 0, id);
+  pinsFirst(); // opened from an Essential: the first tab after them
   win.contentView.addChildView(view);
   view.setVisible(false);
 
@@ -1800,6 +2003,8 @@ let mru = [];
 function activate_(id) {
   if (!tabs.has(id)) return;
   const was = activeId;
+  // a tab of another workspace: that workspace comes with it
+  if (!inView(tabs.get(id))) here.ws = tabs.get(id).ws || 'main';
   activeId = id;
   bgRun = 0;
   mru = [id, ...mru.filter((x) => x !== id && tabs.has(x))];
@@ -1930,13 +2135,18 @@ function closeTab(id) {
   tidyGroups();
   if (activeId !== id) return push();
   activeId = null;
-  // Closing a new tab you never used goes back to the tab you were on; otherwise to the neighbour.
-  if (order.length) activate_((!t.url && mru.find((x) => x !== id && order.includes(x))) || order[Math.min(i, order.length - 1)]);
-  else if (wins.size > 1) {
+  // Closing a new tab you never used goes back to the tab you were on; otherwise to the neighbour in this
+  // workspace. Its last tab closed: home (the Essentials stay where they are, other workspaces keep their tabs).
+  const vis = visIds();
+  const own = vis.filter((x) => !isPin(x));
+  const next = (!t.url && mru.find((x) => x !== id && vis.includes(x))) || own.find((x) => order.indexOf(x) >= i) || own[own.length - 1];
+  if (next) activate_(next);
+  else if (!order.length && wins.size > 1) {
     // the last tab of one of several windows takes its window with it
     push();
     win.close();
   } else {
+    layoutViews();
     win.webContents.focus();
     push();
   }
@@ -1968,7 +2178,7 @@ function go({ text, newTab, beside, bg }) {
   const blank = !!cur && !cur.url && !cur.app;
   // One tab per Kani panel: asking again brings it forward.
   if (isApp(url)) {
-    const have = order.find((id) => tabs.get(id).url === url);
+    const have = visIds().find((id) => tabs.get(id).url === url);
     const unused = blank ? activeId : null;
     if (have) activate_(have);
     else createTab(url, { at: activeId ? order.indexOf(activeId) + 1 : order.length });
@@ -1977,6 +2187,8 @@ function go({ text, newTab, beside, bg }) {
   }
   const t = tabs.get(activeId);
   if (blank && !bg) newTab = beside = false;
+  // an Essential is never tiled: "beside" it is a tab of its own
+  if (beside && t && t.pin) (beside = false), (newTab = true);
   if (beside && t && t.group && t.url && shownIds().length < MAX_TILES) return splitTile(createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }), activeId, 'right');
   if (beside && t && shownIds().length < MAX_TILES) return cmd('tile', createTab(url, { activate: false, at: order.indexOf(activeId) + 1 }));
   // bg: a middle click, or "Open in a new tab": the tab opens behind, you stay where you are.
@@ -2034,7 +2246,7 @@ function tile(id) {
   const a = tabs.get(activeId);
   const b = tabs.get(id);
   // an empty new tab has no page, so it never goes in a tile (it showed as a dead "New tab" tile)
-  if (a && b && a !== b && a.url && b.url && shownIds().length < MAX_TILES) {
+  if (a && b && a !== b && a.url && b.url && !a.pin && !b.pin && shownIds().length < MAX_TILES) {
     if (!a.group) a.group = nextGroup++;
     b.group = a.group;
     order = order.filter((x) => x !== id);
@@ -2119,6 +2331,7 @@ function splitTile(id, target, side) {
   const a = tabs.get(target);
   const b = tabs.get(id);
   if (!a || !b || a === b || !b.url || (!a.url && side !== 'center')) return;
+  if (a.pin || b.pin) return push(); // Essentials are not tiled
   if (side === 'center') {
     if (b.group && b.group === a.group) trees.set(a.group, swapLeaf(treeOf(a.group), id, target));
     else if (a.group) {
@@ -2171,8 +2384,9 @@ function untile(id) {
 }
 
 function step(delta) {
-  if (order.length < 2) return;
-  activate_(order[(order.indexOf(activeId) + delta + order.length) % order.length]);
+  const vis = visIds();
+  if (!vis.length || (vis.length === 1 && vis[0] === activeId)) return;
+  activate_(vis[(vis.indexOf(activeId) + delta + vis.length) % vis.length]);
 }
 
 const activeWc = () => {
@@ -2196,11 +2410,17 @@ function onKey(e, input, tab) {
   const s = input.shift;
   const wc = activeWc();
   let hit = true;
-  if (c && !s && k === 't') newTab();
+  // Ctrl+Alt+1..9: the workspace at that place in the list
+  if (c && input.alt && !s && /^Digit[1-9]$/.test(input.code || '')) {
+    const to = wsList()[+input.code.slice(5) - 1];
+    if (to) switchWs(to.id);
+  }
+  else if (c && s && !input.alt && k === 's') setCompact();
+  else if (c && !s && k === 't') newTab();
   else if (c && s && k === 't') closed.length && reopenLast();
   else if (c && k === 'n') newWindow(s);
   else if (c && s && k === 'm') activeId && splitView(activeId);
-  else if (c && !s && k === 'w') activeId && closeTab(activeId);
+  else if (c && !s && k === 'w') activeId && closeOrLeave(activeId);
   else if (input.alt && !c && !s && k === 'p') activeId && pipToggle(tabs.get(activeId));
   else if ((c && (k === 'l' || k === 'k')) || k === 'f6') cmd('bar', 'edit');
   else if (c && (k === ' ' || (!s && k === 'g'))) cmd('overview');
@@ -2223,7 +2443,10 @@ function onKey(e, input, tab) {
   // Ctrl+Tab: straight to the next tab along the strip; with Shift, the one before. (Ctrl+PageDown and
   // Ctrl+PageUp do the same.) No waiting, nothing to hold.
   else if (c && (k === 'tab' || k === 'pagedown' || k === 'pageup')) step(k === 'pageup' || (k === 'tab' && s) ? -1 : 1);
-  else if (c && /^[1-9]$/.test(k)) activate_(k === '9' ? order[order.length - 1] : order[+k - 1]);
+  else if (c && /^[1-9]$/.test(k)) {
+    const vis = visIds();
+    activate_(k === '9' ? vis[vis.length - 1] : vis[+k - 1]);
+  }
   else if ((c && k === 'r') || k === 'f5') wc && wc.reload();
   else if (input.alt && k === 'arrowleft') back(wc);
   else if (input.alt && k === 'arrowright') wc && wc.navigationHistory.goForward();
@@ -2272,12 +2495,25 @@ function tabMenu(id) {
   const wc = t.view.webContents;
   const shown = shownIds();
   const at = order.indexOf(id);
-  const right = order.slice(at + 1);
+  // "other tabs" and "to the right" are this workspace's: Essentials and other workspaces are never closed by them
+  const own = wsIds();
+  const others = own.filter((x) => x !== id);
+  const right = t.pin ? [] : own.slice(own.indexOf(id) + 1);
+  const spots = wsList().filter((x) => x.id !== (t.ws || 'main'));
   const items = [
     { label: 'Reload', hint: 'Ctrl+R', enabled: !!t.url && !t.app, click: () => wc.reload() },
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
     { label: 'Give Claude a task…', hint: 'Ctrl+Shift+E', click: () => cmd('bar', 'claude') },
+    { type: 'separator' },
+    { label: t.pin ? 'Unpin from Essentials' : 'Pin to Essentials', hint: t.pin ? '' : 'in every workspace', enabled: !!t.url, click: () => pinTab(id, !t.pin) },
+    ...(t.pin ? [] : [{ label: 'Move to workspace', submenu: [
+      ...spots.map((x) => ({ label: x.name, dot: x.color || true, click: () => moveTab(id, x.id) })),
+      { label: 'New workspace…', enabled: wsList().length < WS_MAX, click: async () => {
+        const made = await newWs(undefined, false);
+        if (made) moveTab(id, made.id);
+      } },
+    ] }]),
     { type: 'separator' },
     ...colourItems(t),
     { type: 'separator' },
@@ -2286,7 +2522,8 @@ function tabMenu(id) {
     { label: 'Copy address', enabled: !!t.url && !t.app, click: () => clipboard.writeText(t.url) },
     { type: 'separator' },
   ];
-  if (id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) {
+  const tiles = !t.pin && !isPin(activeId);
+  if (tiles && id !== activeId && !shown.includes(id) && shown.length < MAX_TILES) {
     items.push({ label: 'Tile with the page you\'re on', submenu: [
       { label: 'On the right', hint: 'Shift+click', click: () => splitTile(id, activeId, 'right') },
       { label: 'On the left', click: () => splitTile(id, activeId, 'left') },
@@ -2294,7 +2531,7 @@ function tabMenu(id) {
       { label: 'Below', click: () => splitTile(id, activeId, 'bottom') },
     ] });
   }
-  if (id !== activeId && !shown.includes(id) && shown.length > 1) items.push({ label: 'Put in place of the page you\'re on', click: () => splitTile(id, activeId, 'center') });
+  if (tiles && id !== activeId && !shown.includes(id) && shown.length > 1) items.push({ label: 'Put in place of the page you\'re on', click: () => splitTile(id, activeId, 'center') });
   if (t.group) items.push({ label: 'Stop tiling this tab', click: () => cmd('untile', id) });
   if (t.group) items.push({ label: 'Stop tiling all of these', click: () => {
     const g = t.group;
@@ -2306,7 +2543,7 @@ function tabMenu(id) {
     ...markItems(t),
     { type: 'separator' },
     { label: 'Close', hint: 'Ctrl+W', click: () => closeTab(id) },
-    { label: 'Close other tabs', enabled: order.length > 1, click: () => order.filter((x) => x !== id).forEach(closeTab) },
+    { label: 'Close other tabs', enabled: others.length > 0, click: () => others.forEach(closeTab) },
     { label: 'Close tabs to the right', enabled: right.length > 0, click: () => right.forEach(closeTab) },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && reopenLast() },
   );
@@ -2653,6 +2890,11 @@ function stripMenu() {
     { label: 'New private window', hint: 'Ctrl+Shift+N', click: () => newWindow(true) },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && reopenLast() },
     { type: 'separator' },
+    { label: 'Workspaces', submenu: [
+      ...wsList().map((x, i) => ({ label: x.name, dot: x.color || true, hint: x.id === wsNow() ? 'here' : 'Ctrl+Alt+' + (i + 1), click: () => switchWs(x.id) })),
+      { label: 'New workspace…', enabled: wsList().length < WS_MAX, click: () => newWs() },
+    ] },
+    { label: settings.compactMode ? 'Compact mode: turn off' : 'Compact mode', hint: 'Ctrl+Shift+S', click: () => setCompact() },
     ...spaceItems(),
     { type: 'separator' },
     { label: 'See every tab', hint: 'Ctrl+Space', enabled: order.length > 0, click: () => cmd('overview') },
@@ -3146,6 +3388,9 @@ function loadData() {
   settings = { ...DEFAULTS, ...(saved.settings || {}) };
   // Dev only: --level=0|1 opens the --open site with the blocking slider at that level.
   if (SHOT && arg('material')) settings.material = arg('material');
+  // --tabpos=top|bottom|left|right and --compact=1 picture the strip where it can be put, and Compact mode
+  if (SHOT && arg('tabpos')) settings.tabPos = arg('tabpos');
+  if (SHOT && arg('compact')) settings.compactMode = true;
   if (SHOT && arg('tones')) settings.custom = { a: '#' + arg('tones').split(',')[0], b: '#' + arg('tones').split(',')[1], dark: false, name: 'shot', id: 'shot' };
   if (SHOT && arg('pair') && arg('do') !== 'lookpair') settings.pair = +arg('pair') || 0;
   if (SHOT && arg('level') && arg('open')) settings[arg('level') === '0' ? 'paused' : 'light'] = [hostOf(arg('open'))];
@@ -3270,6 +3515,7 @@ function createWindow(init = {}) {
     return { action: 'deny' };
   });
   W.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  edgeWatch();
   return w;
 }
 
@@ -3310,11 +3556,11 @@ async function saveSpace() {
   if (!order.length) return;
   const w = here;
   const t = tabs.get(activeId);
-  const name = await askBox({ who: 'Workspace', msg: 'A name for these ' + order.length + ' tabs', fields: [{ value: (t && hostOf(t.url)) || '' }], yes: 'Save' });
+  const name = await askBox({ who: 'Saved set', msg: 'A name for these ' + order.length + ' tabs', fields: [{ value: (t && hostOf(t.url)) || '' }], yes: 'Save' });
   if (!name || !String(name).trim()) return;
   enter(w);
   const st = winState();
-  const one = { name: String(name).trim().slice(0, 60), tabs: st.tabs, trees: st.trees, active: st.active, t: Date.now() };
+  const one = { name: String(name).trim().slice(0, 60), tabs: st.tabs.map(({ ws, pin, ...x }) => x), trees: st.trees, active: st.active, t: Date.now() };
   spaces = [one, ...spaces.filter((x) => x.name !== one.name)].slice(0, 40);
   saveSpaces();
   cmd('say', 'Saved "' + one.name + '"');
@@ -3331,11 +3577,11 @@ function openSpace(name) {
   createWindow({ restore: true, tabs: sp.tabs, trees: sp.trees, active: sp.active, bounds: { x: b.x + 36, y: b.y + 36, width: b.width, height: b.height }, max: win.isMaximized() });
 }
 const spaceItems = () => [
-  { label: 'Save these tabs as a workspace…', enabled: order.length > 0 && !here.private, click: () => saveSpace() },
+  { label: 'Save this window as a set…', enabled: order.length > 0 && !here.private, click: () => saveSpace() },
   ...(spaces.length
     ? [
-      { label: 'Open a workspace', submenu: spaces.map((x) => ({ label: x.name, hint: x.tabs.length + ' tabs', click: () => openSpace(x.name) })) },
-      { label: 'Remove a workspace', submenu: spaces.map((x) => ({ label: x.name, click: () => ((spaces = spaces.filter((y) => y !== x)), saveSpaces()) })) },
+      { label: 'Open a saved set', submenu: spaces.map((x) => ({ label: x.name, hint: x.tabs.length + ' tabs', click: () => openSpace(x.name) })) },
+      { label: 'Remove a saved set', submenu: spaces.map((x) => ({ label: x.name, click: () => ((spaces = spaces.filter((y) => y !== x)), saveSpaces()) })) },
     ]
     : []),
 ];
@@ -3394,13 +3640,17 @@ function tabOut(id, pt) {
   const left = order.length;
   if (activeId === id) {
     activeId = null;
-    if (left) activate_(order[Math.min(i, left - 1)]);
+    const own = wsIds();
+    const next = own.find((x) => order.indexOf(x) >= i) || own[own.length - 1] || visIds()[0];
+    if (next) activate_(next);
   }
   layoutViews();
   const fromWin = win;
   const dest = to || createWindow({ bounds: place, max, private: !!from.private, ses: from.ses });
   enter(dest);
   t.w = dest;
+  t.pin = false;
+  t.ws = wsNow();
   order.push(id);
   win.contentView.addChildView(t.view);
   activate_(id);
@@ -3435,10 +3685,13 @@ function setupIpc() {
         ? arg('open') ? [{ url: arg('open') }] : ['https://en.wikipedia.org/wiki/Web_browser', 'https://news.ycombinator.com', 'https://proton.me/pass', 'https://motion.dev'].map((url) => ({ url }))
         : init.tabs || [];
       const groups = {};
+      const known = new Set(wsList().map((x) => x.id));
+      if (typeof init.ws === 'string' && known.has(init.ws)) here.ws = init.ws;
       list.forEach((s, i) => {
-        const group = s.group ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
+        const pin = !!s.pin && !!s.url;
+        const group = s.group && !pin ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
 
-        const made = createTab(s.url, { activate: false, lazy: !SHOT && i !== (init.active || 0), title: s.title || '', group });
+        const made = createTab(s.url, { activate: false, lazy: !SHOT && i !== (init.active || 0), title: s.title || '', group, pin, ws: typeof s.ws === 'string' && known.has(s.ws) ? s.ws : 'main' });
         if (s.color) tabs.get(made).color = String(s.color);
       });
       tidyGroups();
@@ -3452,7 +3705,14 @@ function setupIpc() {
           if (g && ids.every((id) => tabs.get(id) && tabs.get(id).group === g)) trees.set(g, t);
         } catch {}
       }
-      if (order.length) activate_(order[Math.max(0, Math.min(SHOT ? 0 : init.active || 0, order.length - 1))]);
+      if (order.length) {
+        // the tab you were on last time, if it is in the workspace the window was in; else that workspace's first
+        const want = order[Math.max(0, Math.min(SHOT ? 0 : init.active || 0, order.length - 1))];
+        const mine = visIds();
+        if (mine.includes(want)) activate_(want);
+        else if (wsIds()[0] || mine[0]) activate_(wsIds()[0] || mine[0]);
+        else createTab('');
+      }
       // Opened by double-clicking a file: that file is the tab you land on.
       const first = SHOT || !init.first ? null : handed(process.argv);
       if (first) createTab(first);
@@ -3470,7 +3730,25 @@ function setupIpc() {
     if (cover) win.webContents.focus();
     else if (activeWc()) activeWc().focus();
   });
-  on('tab:close', (id) => closeTab(id));
+  on('tab:close', (id) => closeOrLeave(id));
+  on('ws:menu', (at) => wsMenu(at));
+  // Where the pointer is over this window, in the UI's own points; null when it is somewhere else.
+  handle('cursor', () => {
+    const p = screen.getCursorScreenPoint();
+    const b = win.getContentBounds();
+    const x = p.x - b.x, y = p.y - b.y;
+    return x >= 0 && y >= 0 && x < b.width && y < b.height ? { x, y } : null;
+  });
+  on('ws:do', ({ op, id, ws, name, color, on: flag } = {}) => {
+    if (op === 'switch') switchWs(String(ws || ''));
+    else if (op === 'new') newWs(typeof name === 'string' ? name : undefined);
+    else if (op === 'rename') renameWs(String(ws || wsNow()), typeof name === 'string' ? name : undefined);
+    else if (op === 'color') colourWs(String(ws || wsNow()), color);
+    else if (op === 'delete') deleteWs(String(ws || ''));
+    else if (op === 'move') moveTab(id, String(ws || ''));
+    else if (op === 'pin') pinTab(id, flag === undefined ? !isPin(id) : !!flag);
+    else if (op === 'compact') setCompact(flag === undefined ? undefined : !!flag);
+  });
   on('tab:activate', (id) => activate_(id));
   on('tab:menu', (id) => tabMenu(id));
   on('tab:mute', (id) => muteTab(id));
@@ -3482,6 +3760,7 @@ function setupIpc() {
   // A layout picked in the grid and the cards clicked into it, in order. One card: that page on its own.
   on('tab:layout', ({ ids, kind } = {}) => {
     if (!Array.isArray(ids) || !ids.length || ids.length > MAX_TILES || new Set(ids).size !== ids.length || !ids.every((id) => tabs.has(id))) return;
+    if (ids.length > 1 && ids.some(isPin)) return push(); // Essentials are not tiled
     if (ids.length === 1) {
       tabs.get(ids[0]).group = 0;
       tidyGroups();
@@ -3521,7 +3800,7 @@ function setupIpc() {
   });
   on('tab:split', ({ id, target, side } = {}) => ['left', 'right', 'top', 'bottom', 'center'].includes(side) && splitTile(id, target, side));
   on('tab:untile-all', () => {
-    for (const id of order) tabs.get(id).group = 0;
+    for (const id of visIds()) tabs.get(id).group = 0;
     tidyGroups();
     rects = {};
     layoutViews();
@@ -3533,6 +3812,7 @@ function setupIpc() {
     const a = tabs.get(old);
     const b = tabs.get(id);
     if (!a || !b || a === b) return;
+    if (a.pin || b.pin) return push(); // Essentials are not tiled
     const ia = order.indexOf(old);
     const ib = order.indexOf(id);
     if (b.group && b.group === a.group) {
@@ -3576,6 +3856,8 @@ function setupIpc() {
   on('ui:zoom', (by) => zoomBy(+by || 0));
   on('settings:set', (patch) => {
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
+    if (patch && 'workspaces' in patch) settings.workspaces = wsList();
+    if (patch && 'compactMode' in patch) edgeWatch();
     applyLook();
     if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
     if (patch && ('material' in patch || 'siteLook' in patch)) for (const host of new Set([...tabs.values()].filter((t) => !t.lazy && !t.app).map((t) => hostOf(t.url)))) showLook(host, lookOf('https://' + host + '/'));
@@ -3746,7 +4028,12 @@ function setupIpc() {
     const from = order.indexOf(id);
     if (from < 0 || !Number.isInteger(to)) return;
     order.splice(from, 1);
-    order.splice(Math.max(0, Math.min(to, order.length)), 0, id);
+    // "to" is a place among the tabs in sight (Essentials, then this workspace), not in the window's whole list
+    const vis = visIds();
+    const before = vis[Math.max(0, to)];
+    if (before === undefined) order.splice(vis.length ? order.indexOf(vis[vis.length - 1]) + 1 : order.length, 0, id);
+    else order.splice(order.indexOf(before), 0, id);
+    pinsFirst();
     push();
   });
   handle('suggest', (q) => suggest(q));
@@ -4298,6 +4585,50 @@ function shotRun() {
       if (arg('compose')) setTimeout(() => win.webContents.executeJavaScript("[...document.querySelectorAll('header .opt')].find((b) => b.textContent === 'Compose').click()"), 6500);
       // --compose=2: one person already picked in To and "ma" typed after it, so the offers are pictured
       if (arg('compose') === '2') setTimeout(() => win.webContents.executeJavaScript("(() => { const i = document.querySelector('.rcpt input'); i.value = 'dana@example.com,'; i.dispatchEvent(new Event('input')); i.value = 'ma'; i.dispatchEvent(new Event('input')); })()"), 7200);
+    }
+    // --do=edge (with --compact=1): the pointer is said to be at the strip's edge, on the strip, then off the window, and
+    // what the UI did each time is printed. Nothing is moved on the real screen.
+    if (act === 'edge') {
+      const real = screen.getCursorScreenPoint;
+      const b = () => win.getContentBounds();
+      const pos = settings.tabPos || 'top';
+      const at = (d) => (pos === 'bottom' ? { x: b().x + 400, y: b().y + b().height - 1 - d } : pos === 'left' ? { x: b().x + d, y: b().y + 400 } : pos === 'right' ? { x: b().x + b().width - 1 - d, y: b().y + 400 } : { x: b().x + 400, y: b().y + d });
+      const ui = () => win.webContents.executeJavaScript("JSON.stringify({ compact: compactOn(), up: document.documentElement.classList.contains('strip-up'), covered: covers.size, hover: stripHover })");
+      const step = (ms, name, p) => setTimeout(async () => {
+        if (p) (screen.getCursorScreenPoint = () => p), edgeTick();
+        console.log('edge ' + name + ':', here.edge, await ui());
+      }, ms);
+      step(4000, 'start (far from the edge)', at(300));
+      step(4300, 'at the edge', at(3));
+      step(5000, 'at the edge, 0.7 s on', null);
+      step(5100, 'off the window', { x: b().x - 500, y: b().y - 500 });
+      step(6200, 'off the window, 1.1 s on', null);
+      setTimeout(() => (screen.getCursorScreenPoint = real), 6400);
+    }
+    // --do=ws: two Essentials, a second workspace with one tab moved into it, then back to Main; prints what each
+    // step left in sight. --wsend=dev stays in the second workspace for the picture, --wsmenu=1 opens the switcher's menu.
+    if (act === 'ws') {
+      const say = (what) => console.log('ws ' + what + ':', JSON.stringify({ ws: wsNow(), active: activeId && hostOf(tabs.get(activeId).url), sight: visIds().map((id) => (isPin(id) ? '*' : '') + (hostOf(tabs.get(id).url) || 'home')), all: order.length }));
+      setTimeout(() => (pinTab(order[0], true), pinTab(order[1], true), say('pinned 2')), 2600);
+      setTimeout(async () => {
+        const dev = await newWs('Dev', false);
+        await newWs('Personal', false);
+        moveTab(order[3], dev.id);
+        say('moved one to Dev');
+        switchWs(dev.id);
+        say('in Dev');
+        activate_(order[0]);
+        closeOrLeave(order[0]);
+        say('Ctrl+W on an Essential');
+        closeTab(activeId);
+        say('closed the last Dev tab');
+        createTab('https://example.com');
+        if (arg('wsend') !== 'dev') (switchWs('main'), say('back in Main'));
+        // what state.json would keep: the window's workspace, and each tab's workspace and whether it is an Essential
+        const st = winState();
+        console.log('ws kept:', JSON.stringify({ ws: st.ws, tabs: st.tabs.map((t) => (t.pin ? '*' : '') + hostOf(t.url) + '@' + (t.ws || 'main')), list: settings.workspaces.map((x) => x.name) }));
+        if (arg('wsmenu')) setTimeout(() => wsMenu(null), 800);
+      }, 3400);
     }
     // --do=space: tiles two tabs, keeps the window as a workspace, opens it again and prints both windows.
     if (act === 'space') {
@@ -5309,7 +5640,8 @@ app.whenReady().then(async () => {
     // nothing else
   } else {
     const wantRestore = settings.restoreSession !== false;
-    const first = createWindow({ restore: wantRestore, first: true, tabs: wantRestore ? saved.tabs : [], active: wantRestore ? saved.active : 0, trees: wantRestore ? saved.trees : {}, bounds: saved.bounds, max: saved.max });
+    const first = createWindow({ restore: wantRestore, first: true, tabs: wantRestore ? saved.tabs : [], active: wantRestore ? saved.active : 0, trees: wantRestore ? saved.trees : {}, ws: wantRestore ? saved.ws : undefined, bounds: saved.bounds, max: saved.max });
+    edgeWatch();
     // The other windows from last time, each where it was.
     if (wantRestore) for (const m of SHOT ? [] : saved.more || []) if (m && Array.isArray(m.tabs) && m.tabs.length) createWindow({ restore: true, ...m, first: false });
     enter(first);

@@ -22,6 +22,8 @@ body { font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif; font-size:
 .r.off { opacity: .4; }
 .r.head { font-size: 12px; opacity: .6; padding-bottom: 4px; }
 .r.in { padding-left: 24px; }
+/* a workspace's colour before its name */
+.r b.dot { flex: none; width: 8px; height: 8px; margin-right: -9px; border-radius: 50%; background: var(--dot, var(--c)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--dot, var(--c)) 22%, transparent); }
 .r .more { transition: transform .12s; opacity: .7; }
 .r.open .more { transform: rotate(90deg); }
 .sep { height: 1px; margin: 5px 10px; background: color-mix(in oklch, var(--a) 76%, var(--b)); }

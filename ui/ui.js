@@ -86,6 +86,10 @@ function fav(src, label) {
 const stage = $('#stage');
 const panes = $('#panes');
 const tabsEl = $('#tabs');
+const pinsEl = $('#pins'); // Essentials: pinned tabs as small tiles, in sight in every workspace
+const wsBtn = $('#ws'); // the workspace you are in; click for the others
+const stripBox = $('#strip');
+const isVert = () => !!S && (S.settings.tabPos === 'left' || S.settings.tabPos === 'right');
 const groupEls = new Map(); // task group key -> its label in the strip
 const barEl = $('#bar');
 const q = $('#q');
@@ -254,7 +258,7 @@ async function growLink(a, back) {
 // The pinned colour controls in Look get a ground only once the list scrolls under them (see .pin.stuck).
 document.addEventListener('scroll', (e) => {
   // the list that scrolls is the Look body itself (.scroll.look), so the pin is looked for in it, not under a .look inside it
-  const pin = e.target.querySelector && e.target.querySelector(e.target.matches('.look') ? '.pin' : '.look .pin');
+  const pin = e.target.querySelector && e.target.matches && e.target.querySelector(e.target.matches('.look') ? '.pin' : '.look .pin');
   if (pin) pin.classList.toggle('stuck', e.target.scrollTop > 4);
 }, true);
 
@@ -719,7 +723,8 @@ function makeTab(t) {
       return;
     }
     if (selTabs.size) { selTabs.clear(); selAnchor = null; syncSelTabs(); }
-    if (e.shiftKey) {
+    // Essentials are never tiled: Shift+click on one, or while on one, just goes to the tab
+    if (e.shiftKey && me && !me.pin && !(active() && active().pin)) {
       if (ui) await closeUi();
       return retile(S.shown.includes(id) && me.group ? 'untile' : 'tile', id);
     }
@@ -771,13 +776,19 @@ function addr(u) {
 }
 
 function renderTabs(anim) {
-  const n = S.tabs.length;
-  const k = S.shown.length;
+  // Essentials (pinned) are small tiles of their own before the tabs; the strip's room is shared by the rest.
+  const pins = S.tabs.filter((t) => t.pin);
+  const strip = S.tabs.filter((t) => !t.pin);
+  const n = strip.length;
+  const k = strip.filter((t) => S.shown.includes(t.id)).length;
+  const vert = isVert();
+  pinsEl.hidden = !pins.length;
+  renderWs();
   const untileBtn = $('#b-untile');
   if (untileBtn) untileBtn.hidden = !S.tabs.some((t) => t.group);
-  const used = ['#nav', '#plus', '#b-untile', '#tools', '#win'].reduce((a, s) => a + ($(s) && !$(s).hidden ? $(s).offsetWidth : 0), 0) + (findEl.hidden ? 0 : 240);
+  const used = ['#ws', '#nav', '#plus', '#b-untile', '#tools', '#win'].reduce((a, s) => a + ($(s) && !$(s).hidden ? $(s).offsetWidth : 0), 0) + (findEl.hidden ? 0 : 240) + (pins.length ? pins.length * 35 + 10 : 0);
   // a task group's label sits before its first tab (Claude in Kani, any model): its width comes off the tabs'
-  const groupKeys = S.tabs.filter((t, i) => t.task && (!S.tabs[i - 1] || S.tabs[i - 1].task !== t.task)).map((t) => t.task);
+  const groupKeys = strip.filter((t, i) => t.task && (!strip[i - 1] || strip[i - 1].task !== t.task)).map((t) => t.task);
   const labelsW = groupKeys.reduce((a, k) => a + ((groupEls.get(k) && groupEls.get(k).offsetWidth) || 110) + 4, 0);
   const avail = $('#strip').clientWidth - used - 130 - n * 4 - labelsW;
   let wide = k ? Math.min(k === 1 ? 340 : 240, Math.max(120, (avail - (n - k) * 36) / k)) : 0;
@@ -787,6 +798,8 @@ function renderTabs(anim) {
     wide = 120;
     small = Math.max(18, (avail - k * wide) / Math.max(1, n - k));
   }
+  // short of room: the workspace is its dot alone
+  wsBtn.classList.toggle('tight', !vert && n > k && small < (wsBtn.classList.contains('tight') ? 66 : 52));
   for (const [id, el] of tabEls) {
     if (S.tabs.some((t) => t.id === id)) continue;
     tabEls.delete(id);
@@ -794,9 +807,11 @@ function renderTabs(anim) {
   }
   for (const [k, el] of groupEls) if (!groupKeys.includes(k)) groupEls.delete(k), el.remove();
   let prev = null;
+  let prevPin = null;
   for (const t of S.tabs) {
-    const ti = S.tabs.indexOf(t);
-    if (t.task && (!S.tabs[ti - 1] || S.tabs[ti - 1].task !== t.task)) {
+    const seq = t.pin ? pins : strip;
+    const ti = seq.indexOf(t);
+    if (!t.pin && t.task && (!strip[ti - 1] || strip[ti - 1].task !== t.task)) {
       const g = (S.taskGroups || []).find((x) => x.key === t.task) || { key: t.task, label: t.task, color: '' };
       let lab = groupEls.get(g.key);
       if (!lab) groupEls.set(g.key, (lab = h('button', { class: 'tgl' })));
@@ -813,11 +828,22 @@ function renderTabs(anim) {
     if (fresh) {
       el = makeTab(t);
       tabEls.set(t.id, el);
-      el.style.width = '0px';
+      if (!t.pin) el.style.width = '0px';
     }
-    const after = prev ? prev.nextSibling : tabsEl.firstChild;
-    if (el !== after) tabsEl.insertBefore(el, after);
-    prev = el;
+    const box = t.pin ? pinsEl : tabsEl;
+    const last = t.pin ? prevPin : prev;
+    const after = last ? last.nextSibling : box.firstChild;
+    if (el !== after) box.insertBefore(el, after);
+    if (t.pin) prevPin = el;
+    else prev = el;
+    // pinned or taken off: the tab changes shape where it lands
+    if (el.classList.contains('pin') !== !!t.pin) {
+      el.classList.toggle('pin', !!t.pin);
+      el.style.width = el.style.paddingLeft = '';
+      el.classList.remove('tiny');
+      delete el.dataset.w;
+      M.animate(el, { scale: [0.7, 1], opacity: [0.4, 1] }, SP);
+    }
     const shown = S.shown.includes(t.id);
     const host = hostOf(t.url);
     if (el.dataset.fav !== (t.favicon || host || t.url)) {
@@ -838,7 +864,7 @@ function renderTabs(anim) {
     el.classList.toggle('asleep', !!t.asleep);
     el.title = t.asleep ? t.title + ' (asleep: loads again when you open it)' : el.title;
     // Tabs tiled together sit joined, with one line under them.
-    const ix = S.tabs.indexOf(t);
+    const ix = ti;
     const same = (o) => !!t.group && !!o && o.group === t.group;
     el.classList.toggle('grp', !!t.group);
     // Claude's own tabs sit together with its mark (PLANS.md, Claude in Kani, step 4)
@@ -846,13 +872,13 @@ function renderTabs(anim) {
     // its colour: a soft wash (right-click > Colour; the site's own by default)
     el.classList.toggle('tt', !!t.color);
     if (t.color) el.style.setProperty('--tt', t.color);
-    el.classList.toggle('cll', !!t.claude && !t.task && !(S.tabs[ix - 1] && S.tabs[ix - 1].claude));
+    el.classList.toggle('cll', !!t.claude && !t.task && !(seq[ix - 1] && seq[ix - 1].claude));
     // in a task group: its dotted line in the group's colour
     const tg = t.task && (S.taskGroups || []).find((x) => x.key === t.task);
     el.classList.toggle('tg', !!tg);
     if (tg) el.style.setProperty('--tg', tg.color);
-    el.classList.toggle('gl', same(S.tabs[ix - 1]));
-    el.classList.toggle('gr', same(S.tabs[ix + 1]));
+    el.classList.toggle('gl', same(seq[ix - 1]));
+    el.classList.toggle('gr', same(seq[ix + 1]));
     const snd = t.muted ? 'muted' : t.audible ? 'sound' : '';
     if (el.dataset.snd !== snd) {
       el.dataset.snd = snd;
@@ -861,8 +887,9 @@ function renderTabs(anim) {
       b.title = t.muted ? 'Unmute tab' : 'Mute tab';
       b.replaceChildren(...(snd ? [ico(snd)] : []));
     }
-    const vert = S.settings.tabPos === 'left' || S.settings.tabPos === 'right';
-    if (vert) {
+    if (t.pin) {
+      // an Essential: a fixed small tile, its size is the style sheet's
+    } else if (vert) {
       el.style.paddingLeft = '10px';
       el.style.width = '';
       el.classList.remove('tiny');
@@ -895,6 +922,107 @@ function renderTabs(anim) {
   $('#b-mail').classList.toggle('live', here('mail'));
 }
 
+// The workspace you are in: its colour and name at the start of the strip.
+function renderWs() {
+  const list = S.workspaces || [];
+  const me = list.find((x) => x.id === S.ws) || list[0] || { name: 'Main', color: '', icon: '' };
+  wsBtn.style.setProperty('--ws', me.color || 'var(--c)');
+  const text = (me.icon ? me.icon + ' ' : '') + me.name;
+  if ($('span', wsBtn).textContent !== text) $('span', wsBtn).textContent = text;
+  const tip = 'Workspace: ' + me.name + (list.length > 1 ? '\n' + list.map((x, i) => 'Ctrl+Alt+' + (i + 1) + '  ' + x.name).join('\n') : '\nClick to add another, or to rename this one');
+  if (wsBtn.dataset.says !== tip) {
+    wsBtn.dataset.says = tip;
+    wsBtn.title = tip;
+  }
+}
+// Its menu opens from the button: under it, or over it when the strip is along the bottom.
+function wsMenuOpen() {
+  const r = wsBtn.getBoundingClientRect();
+  const rows = (S.workspaces || []).length;
+  api.send('ws:menu', S.settings.tabPos === 'bottom' ? { x: r.left, y: r.top - (176 + rows * 30) } : { x: r.left, y: r.bottom + 6 });
+}
+wsBtn.addEventListener('click', wsMenuOpen);
+wsBtn.addEventListener('contextmenu', (e) => (e.preventDefault(), wsMenuOpen()));
+// The wheel over it steps through the workspaces.
+let wsWheel = 0;
+wsBtn.addEventListener('wheel', (e) => {
+  const list = (S && S.workspaces) || [];
+  if (list.length < 2 || !e.deltaY || Date.now() - wsWheel < 260) return;
+  wsWheel = Date.now();
+  const i = list.findIndex((x) => x.id === S.ws);
+  api.send('ws:do', { op: 'switch', ws: list[(i + (e.deltaY > 0 ? 1 : -1) + list.length) % list.length].id });
+}, { passive: true });
+
+/* ---------- compact mode: the strip out of sight, back at its edge ---------- */
+
+// Compact (Ctrl+Shift+S): the page takes the whole window and the strip lies over it, frosted, only while the
+// pointer is at the strip's edge or the bar is open. Pages are native views that sit above the UI, so the strip can
+// only lie over a picture of them: the same cover every panel uses. Find lives in the strip and needs the live page,
+// and home has nothing to make room for, so with either of those the strip stands where it always does.
+let stripUp = false;
+let stripHover = false;
+let stripT = 0;
+let edgeT = 0;
+let edgeNow = '';
+const compactOn = () => document.documentElement.classList.contains('compact');
+const stripKeep = () => ui === 'bar' || !!tabDrag || stripHover;
+async function stripShow() {
+  clearTimeout(stripT);
+  stripT = 0;
+  if (stripUp || !compactOn()) return;
+  stripUp = true;
+  await coverOn('strip');
+  if (!stripUp) return;
+  document.documentElement.classList.add('strip-up');
+}
+function stripDrop(now) {
+  clearTimeout(stripT);
+  stripT = 0;
+  if (!stripUp) return;
+  const go = () => {
+    stripT = 0;
+    if (!now && stripKeep()) return;
+    stripUp = false;
+    document.documentElement.classList.remove('strip-up');
+    // the pages come back once the strip has slid away
+    setTimeout(() => stripUp || coverOff('strip'), now ? 0 : 220);
+  };
+  if (now) go();
+  else stripT = setTimeout(go, 280);
+}
+// The bar has closed (perhaps by a key, the pointer never moved): the strip stays only if the pointer rests on it.
+// Main says where the pointer is; the UI has not seen it while a page had it.
+const onStrip = (x, y, m = 26) => {
+  const r = stripBox.getBoundingClientRect();
+  return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
+};
+async function stripSettle() {
+  if (!stripUp) return;
+  const p = await api.invoke('cursor').catch(() => null);
+  stripHover = !!p && onStrip(p.x, p.y);
+  if (stripUp && !stripKeep()) stripDrop();
+}
+function chromeSync() {
+  const want = !!S.settings.compactMode && findEl.hidden && !!active() && !blankActive();
+  if (want === compactOn()) return;
+  document.documentElement.classList.toggle('compact', want);
+  if (!want) stripDrop(true);
+  else if (ui === 'bar') stripShow();
+}
+// Where the UI itself has the pointer (home, a panel, the few points around a page), it sees the edge on its own.
+document.addEventListener('mousemove', (e) => {
+  if (!S || !compactOn()) return;
+  if (!stripUp) {
+    const pos = S.settings.tabPos || 'top';
+    const d = pos === 'bottom' ? innerHeight - e.clientY : pos === 'left' ? e.clientX : pos === 'right' ? innerWidth - e.clientX : e.clientY;
+    if (d <= 8) stripShow();
+    return;
+  }
+  stripHover = onStrip(e.clientX, e.clientY);
+  if (stripHover) (clearTimeout(stripT), (stripT = 0));
+  else if (!stripT) stripDrop();
+}, true);
+
 /* ---------- dragging a tab: along the strip to move it, down onto a page to tile it ---------- */
 
 // Down onto a page, like T3's lanes: near an edge of a page, the half it would take lights up; in the
@@ -905,7 +1033,7 @@ stage.append(dropEl);
 
 function tabDragStart(el, t, e) {
   // the bar over a new tab does not stop a tab being picked up (it closes once the tab is lifted toward the page)
-  if (e.button !== 0 || e.target.closest('button') || (ui && ui !== 'bar')) return;
+  if (e.button !== 0 || e.target.closest('button') || (ui && ui !== 'bar') || el.classList.contains('pin')) return;
   tabDrag = { id: t.id, el, x: e.clientX, y: e.clientY, on: false, ptr: e.pointerId, re: false, at: 0, panes: null, hit: null };
   el.setPointerCapture(e.pointerId);
 }
@@ -926,9 +1054,16 @@ async function tabDragMove(e) {
   }
   if (out) return;
   const st = stage.getBoundingClientRect();
-  const below = e.clientY > st.top + 6;
-  // Sideways along the strip: the tab moves to where the pointer is.
-  if (!d.on && !below && (d.re || Math.abs(e.clientX - d.x) > 10)) {
+  // "below": off the strip and over the pages, wherever the strip is (top, bottom, left, right, or lying over the
+  // page in Compact). A strip down a side is walked along by height, not by width.
+  const sr = stripBox.getBoundingClientRect();
+  const vert = isVert();
+  const onStrip = e.clientX >= sr.left - 6 && e.clientX <= sr.right + 6 && e.clientY >= sr.top - 6 && e.clientY <= sr.bottom + 6;
+  const below = !onStrip && e.clientX >= 0 && e.clientX <= innerWidth && e.clientY >= 0 && e.clientY <= innerHeight;
+  const along = vert ? e.clientY : e.clientX;
+  const mid = (r) => (vert ? r.top + r.height / 2 : r.left + r.width / 2);
+  // Along the strip: the tab moves to where the pointer is.
+  if (!d.on && !below && (d.re || Math.abs(along - (vert ? d.y : d.x)) > 10)) {
     d.re = true;
     d.el.classList.add('lift');
     // Held over a tab of a tiled set that is not on screen: after a moment that set opens, so the tab can be
@@ -937,7 +1072,7 @@ async function tabDragMove(e) {
     const over = S.tabs.find((t) => {
       if (t.id === d.id) return false;
       const r = tabEls.get(t.id).getBoundingClientRect();
-      return e.clientX >= r.left && e.clientX <= r.right;
+      return vert ? e.clientY >= r.top && e.clientY <= r.bottom : e.clientX >= r.left && e.clientX <= r.right;
     });
     const set = over && over.group && (!me || over.group !== me.group) && !S.shown.includes(over.id) ? over : null;
     if ((set && set.id) !== d.spring) {
@@ -962,7 +1097,7 @@ async function tabDragMove(e) {
       const rest = ids.filter((id) => !selTabs.has(id));
       const to = rest.filter((id) => {
         const r = tabEls.get(id).getBoundingClientRect();
-        return r.left + r.width / 2 < e.clientX;
+        return mid(r) < along;
       }).length;
       if (to !== ids.indexOf(group[0])) {
         d.at = Date.now();
@@ -973,7 +1108,7 @@ async function tabDragMove(e) {
     const to = ids.filter((id) => {
       if (id === d.id) return false;
       const r = tabEls.get(id).getBoundingClientRect();
-      return r.left + r.width / 2 < e.clientX;
+      return mid(r) < along;
     }).length;
     if (to !== ids.indexOf(d.id)) {
       d.at = Date.now();
@@ -982,7 +1117,7 @@ async function tabDragMove(e) {
     return;
   }
   if (!d.on) {
-    if (!below || Math.abs(e.clientY - d.y) < 12 || !active()) return;
+    if (!below || Math.abs(vert ? e.clientX - d.x : e.clientY - d.y) < 12 || !active() || active().pin) return;
     clearTimeout(d.springT);
     // an empty new tab has no page to tile
     const me = S.tabs.find((t) => t.id === d.id);
@@ -1237,8 +1372,8 @@ function actions() {
   const a = [];
   const add = (title, key, run, more) => a.push({ kind: 'Action', title, sub: key, run, ...more });
   if (S.tabs.length > 1) add('Step back', 'Ctrl+Space', () => openOver(), { stay: true });
-  if (t && S.shown.length < 4) {
-    S.tabs.filter((x) => !S.shown.includes(x.id)).slice(0, 4).forEach((x) => add('Tile beside: ' + x.title, '', () => retile('tile', x.id), { icon: x.favicon, host: hostOf(x.url) }));
+  if (t && !t.pin && S.shown.length < 4) {
+    S.tabs.filter((x) => !x.pin && !S.shown.includes(x.id)).slice(0, 4).forEach((x) => add('Tile beside: ' + x.title, '', () => retile('tile', x.id), { icon: x.favicon, host: hostOf(x.url) }));
   }
   if (t && t.group) {
     add('Untile this page', '', () => retile('untile', t.id));
@@ -1272,6 +1407,15 @@ function actions() {
   for (const [p, label] of [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left (vertical)'], ['right', 'Right (vertical)']]) {
     if ((S.settings.tabPos || 'top') !== p) add('Tabs: ' + label, 'move the tab bar', () => api.send('settings:set', { tabPos: p }));
   }
+  // Workspaces, Essentials and Compact mode
+  const wsl = S.workspaces || [];
+  wsl.forEach((x, i) => x.id !== S.ws && add('Workspace: ' + x.name, 'Ctrl+Alt+' + (i + 1), () => api.send('ws:do', { op: 'switch', ws: x.id })));
+  if (wsl.length < 9) add('New workspace', 'a named set of tabs of its own', () => setTimeout(() => api.send('ws:do', { op: 'new' }), 220));
+  add('Rename this workspace', (wsl.find((x) => x.id === S.ws) || { name: '' }).name, () => setTimeout(() => api.send('ws:do', { op: 'rename' }), 220));
+  if (S.ws !== 'main') add('Delete this workspace', 'its tabs go to Main', () => api.send('ws:do', { op: 'delete', ws: S.ws }));
+  if (t && t.url) add(t.pin ? 'Unpin from Essentials' : 'Pin to Essentials', t.pin ? '' : 'stays in every workspace', () => api.send('ws:do', { op: 'pin', id: t.id }));
+  if (t && !t.pin) wsl.forEach((x) => x.id !== S.ws && add('Move this tab to workspace: ' + x.name, '', () => api.send('ws:do', { op: 'move', id: t.id, ws: x.id })));
+  add(S.settings.compactMode ? 'Compact mode: turn off' : 'Compact mode', 'Ctrl+Shift+S', () => api.send('ws:do', { op: 'compact' }));
   add(S.settings.shields === false ? 'Shields: turn on' : 'Shields: turn off', 'strip URL trackers, GPC, WebRTC IP lock', () => api.send('settings:set', { shields: S.settings.shields === false }));
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));
   return a;
@@ -1435,10 +1579,13 @@ async function openBar(m) {
   if (ui === 'bar' && bar.mode === m) return q.select();
   if (ui) await closeUi(true);
   ui = 'bar';
+  if (compactOn()) stripShow();
   bar.tile = tile;
   Sound.play('barOpen');
   bar.mode = m;
   bar.blank = m === 'new' && blankActive();
+  bar.none = m === 'new' && !active(); // opened as home because there was no tab to be on
+
   bar.touched = false;
   if (S.tabs.length) await coverOn('ui');
   const a = active();
@@ -4730,8 +4877,17 @@ function buildClaude(root) {
     }
     peekOn = false;
   };
-  const stepRow = (s) =>
-    h('li', { class: (s.live ? 'now' : '') + (s.error ? ' bad' : '') + (s.verb === 'You said' ? ' me' : ''), title: s.error && s.error !== 1 ? s.error : '' }, h('b', null, s.verb), h('span', null, s.what || ''), h('i', null, s.live ? 'now' : s.error ? 'could not' : s.how || ''));
+  const stepRow = (s) => {
+    const sym = s.error || s.verb === 'Stopped' ? '✕' : s.verb === 'Paused' ? '⏸' : s.verb === 'You said' ? '→' : s.live ? '●' : '✓';
+    const cls = [
+      s.live ? 'now' : '',
+      s.error || s.verb === 'Stopped' ? 'bad' : '',
+      s.verb === 'You said' ? 'me' : '',
+      s.verb === 'Paused' ? 'pause' : '',
+      !s.live && !s.error && s.verb !== 'You said' && s.verb !== 'Paused' && s.verb !== 'Stopped' ? 'ok' : '',
+    ].filter(Boolean).join(' ');
+    return h('li', { class: cls, title: s.error && s.error !== 1 ? s.error : '' }, h('em', { class: 'sym', 'aria-hidden': 'true' }, sym), h('b', null, s.verb), h('span', null, s.what || ''), h('i', null, s.live ? 'now' : s.error ? 'could not' : s.how || ''));
+  };
   // which account, model and reasoning a task runs on, at the right of its top line
   const taskBy = (by) => {
     const [a, m, e] = pickName(by);
@@ -5373,6 +5529,8 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       h('h2', null, 'Tab bar'),
       h('p', null, 'Place your tabs along the top, bottom, or vertically on the left or right edge.'),
       seg('tabPos', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]),
+      h('p', null, 'Compact puts the tab bar out of sight so the page fills the window. It comes back while the pointer is at its edge, and with the address bar or Find (Ctrl+Shift+S).'),
+      seg('compactMode', [[false, 'Always in sight'], [true, 'Compact']]),
       h('h2', null, 'Shields'),
       h('p', null, 'Auto-strip tracking parameters from URLs, trim cross-origin referrers, send Global Privacy Control (Sec-GPC: 1), and lock WebRTC against local IP leaks.'),
       seg('shields', [[true, 'On'], [false, 'Off']]),
@@ -5650,7 +5808,7 @@ async function closeUi(keep) {
   if (!was) return;
   ui = null;
   if (was === 'bar') bar.tile = false;
-  if (was === 'bar' && keep && (homeUnder || (!S.tabs.length && bar.mode === 'new'))) {
+  if (was === 'bar' && keep && (homeUnder || (!active() && bar.mode === 'new'))) {
     // Nothing is open, so home stays where it is and the next surface opens over it.
   } else if (was === 'bar') {
     Sound.play('barClose');
@@ -5682,8 +5840,9 @@ async function closeUi(keep) {
     }
   }
   renderTabs();
+  stripSettle();
   if (!keep) coverOff('ui');
-  if (!keep && !S.tabs.length) {
+  if (!keep && !active()) {
     if (homeEl.hidden) openBar('new');
     else {
       ui = 'bar';
@@ -5861,6 +6020,7 @@ function openFind() {
   if (findEl.hidden) {
     Sound.play('findOpen');
     findEl.hidden = false;
+    chromeSync();
     M.animate(findEl, { opacity: [0, 1] }, SP);
     renderTabs();
   }
@@ -5873,6 +6033,7 @@ function closeFind() {
   findEl.hidden = true;
   setFindRep(false);
   $('#count').textContent = '';
+  chromeSync();
   renderTabs();
 }
 findq.addEventListener('input', () => doFind(true));
@@ -5966,7 +6127,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     // Esc on a new tab you have not used closes it: you are back where you were.
     if (ui === 'bar' && bar.mode === 'new' && blankActive()) return api.send('tab:close', S.activeId);
-    if (ui === 'bar' && !S.tabs.length) return q.select();
+    if (ui === 'bar' && !active()) return q.select();
     if (ui) return closeUi();
   }
   if (ui !== 'over') return;
@@ -5988,6 +6149,13 @@ api.on('cmd', (name, a) => {
     say: () => say(a),
     zoomkey: () => (inClaude() ? claudeZoom(a) : api.send('ui:zoom', a)),
     again: () => api.send('ui:ready'),
+    // Compact: main watches the pointer over the pages. near: at the strip's edge; out: off the window.
+    edge: () => {
+      edgeNow = a;
+      clearTimeout(edgeT);
+      if (a === 'near') edgeT = setTimeout(() => edgeNow === 'near' && compactOn() && ((stripHover = true), stripShow()), 60);
+      else if (a === 'out') ((stripHover = false), stripDrop());
+    },
     bar: () => openBar(a || 'edit'),
     overview: () => openOver(),
     marks: () => openSheet('marks'),
@@ -6043,6 +6211,7 @@ api.on('state', (s) => {
   const first = !S;
   const was = S;
   S = s;
+  chromeSync();
   Sound.setLevel(S.settings.sound);
   showClaudeZoom();
   if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw(), tasksDraw();
@@ -6059,7 +6228,8 @@ api.on('state', (s) => {
   if (was) {
     const a0 = was.tabs.find((t) => t.id === was.activeId);
     const a1 = active();
-    if (S.tabs.length > was.tabs.length) Sound.play('tabOpen');
+    if (S.ws !== was.ws) Sound.play('tabSwitch');
+    else if (S.tabs.length > was.tabs.length) Sound.play('tabOpen');
     else if (S.tabs.length < was.tabs.length) Sound.play('tabClose');
     else if (S.shown.length > was.shown.length && S.shown.length > 1) Sound.play('tile');
     else if (S.shown.length < was.shown.length) Sound.play('untile');
@@ -6068,15 +6238,24 @@ api.on('state', (s) => {
   }
   applyLook();
   renderTabs(first ? false : undefined);
+  // Another workspace: its tabs come in from the side it lies on in the list.
+  if (was && was.ws !== S.ws) {
+    const at = (list, id) => (list || []).findIndex((x) => x.id === id);
+    const dir = at(S.workspaces, S.ws) >= at(was.workspaces, was.ws) ? 1 : -1;
+    M.animate(tabsEl, isVert() ? { opacity: [0.3, 1], y: [dir * 14, 0] } : { opacity: [0.3, 1], x: [dir * 22, 0] }, SOFT);
+    M.animate(wsBtn, { scale: [0.9, 1] }, SP);
+  }
   if (ui === 'over' && !S.tabs.length) {
     ui = null;
     mode = 'page';
     coverOff('ui');
   }
   layoutPanes(covers.size > 0);
+  // A tab picked from the strip while it lies over the page (Compact): its last picture stands in until the strip goes.
+  if (stripUp && was && S.activeId !== was.activeId) for (const id of S.shown) api.invoke('thumb', id).then((src) => src && setShot(id, src));
   // The new tab you are on shows home and the bar; leaving it (another tab, a page, closing it) puts them away.
   if (blankActive() && !ui && !tabDrag && Date.now() - blankHold > 900) openBar('new');
-  else if (!blankActive() && ui === 'bar' && bar.mode === 'new' && bar.blank && S.tabs.length) closeUi();
+  else if (!blankActive() && ui === 'bar' && bar.mode === 'new' && (bar.blank || bar.none) && active()) closeUi();
   if (ui === 'over') markPick();
   if (ui === 'shield' && shieldDraw) shieldDraw();
   if (isOpen('downloads') && downDraw) downDraw();
@@ -6101,7 +6280,8 @@ api.on('state', (s) => {
   sb.classList.toggle('n', n > 0);
   sb.dataset.n = n > 999 ? '999+' : n || '';
   sendRects();
-  if (!S.tabs.length && !ui) openBar('new');
+  // nothing to be on (no tabs, or only Essentials left in this workspace): home
+  if (!active() && !ui) openBar('new');
 });
 
 new ResizeObserver(() => {

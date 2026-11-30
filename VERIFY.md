@@ -9,6 +9,10 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 - Reference: the garden (Sean's favourite) until refs/ has pictures; fresh-eyes reviewer per verify skill 1b
 
 ## Breakages (trigger -> check, date)
+- a new setting the UI sets -> its key must be in DEFAULTS in main.js: settings:set drops any key that is not, without a word
+  (tabPos, shields and restoreSession were missing, so the tab bar never moved off the top until Nov 30) (Nov 30)
+- anything laid over a page (Compact's strip) -> pages are native views above the UI: it shows only over the cover (coverOn),
+  and whatever turns it on must turn it off by keyboard too, or the page stays a frozen picture (Nov 30)
 - tools/wild-shot.html capture -> a WebGL frame must be copied to 2D before the screenshot, else all-black (Nov 21)
 - a button that sends to main and seems dead -> its channel is missing from preload.js SEND (claude:halt was, so every
   Stop in Tasks did nothing until Nov 30); grep the channel in preload.js before blaming the handler (Nov 30)

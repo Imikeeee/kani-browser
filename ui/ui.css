@@ -1660,7 +1660,13 @@ body.clear .tab.tt.on { background-color: color-mix(in oklch, var(--tt) 34%, tra
 .claude .tk-acts .opt { height: 26px; padding: 0 10px; font-size: 12px; }
 .claude .tk-acts .opt.stop { background: var(--c); color: var(--a); font-weight: 650; }
 .claude .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.claude .steps li { display: flex; gap: 7px; padding: 3px 0 3px 10px; border-left: 2px solid var(--a3); color: var(--b2); font-size: 12.5px; line-height: 1.35; }
+.claude .steps li { display: flex; align-items: baseline; gap: 7px; padding: 3px 0 3px 10px; border-left: 2px solid var(--a3); color: var(--b2); font-size: 12.5px; line-height: 1.35; }
+.claude .steps li .sym { flex: none; width: 13px; text-align: center; font-style: normal; font-size: 11px; opacity: .72; }
+.claude .steps li.ok .sym { color: var(--b2); opacity: .65; }
+.claude .steps li.now .sym { color: var(--c); opacity: 1; animation: ag-pulse 1.4s ease-in-out infinite; }
+.claude .steps li.me .sym { color: var(--c); opacity: 1; }
+.claude .steps li.bad .sym { color: #f87171; opacity: 1; }
+.claude .steps li.pause .sym { color: #fbbf24; opacity: 1; }
 .claude .steps li b { flex: none; color: var(--b); font-weight: 500; }
 .claude .steps li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .claude .steps li i { flex: none; font-style: normal; font-variant-numeric: tabular-nums; }
@@ -1805,3 +1811,68 @@ body.glass .claude :is(.mc-new, .mc-bar, .ag, .hs), body.clear .claude :is(.mc-n
 }
 /* the looks by tones, then mood: a quiet small label over each mood's strips */
 h4.mood { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .02em; opacity: .55; }
+
+/* ---------- Workspaces: the one you are in, at the start of the strip ---------- */
+#strip > #ws {
+  width: auto; max-width: 150px; height: 32px; padding: 0 11px 0 10px; display: flex; align-items: center; gap: 8px;
+  font-size: 12.5px; font-weight: 500; color: var(--b); white-space: nowrap;
+  background: color-mix(in oklch, var(--ws, var(--c)) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ws, var(--c)) 26%, transparent);
+}
+#strip > #ws:hover { background: color-mix(in oklch, var(--ws, var(--c)) 22%, transparent); color: var(--b); }
+#strip > #ws:active { transform: scale(.97); }
+#ws i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ws, var(--c)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ws, var(--c)) 24%, transparent); }
+#ws span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#ws.tight { padding: 0 12px; }
+#ws.tight span { display: none; }
+
+/* ---------- Essentials: pinned tabs as small glass tiles, in sight in every workspace ---------- */
+#pins {
+  display: flex; gap: 3px; flex: none; height: 32px; padding-right: 6px; margin-right: 2px;
+  border-right: 1px solid color-mix(in oklch, var(--b) 13%, transparent); -webkit-app-region: no-drag;
+}
+.tab.pin {
+  width: 32px !important; padding: 0 !important; gap: 0; justify-content: center; border-radius: 9px; color: var(--b);
+  background-color: color-mix(in oklch, var(--b) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 11%, transparent), inset 0 1px 0 color-mix(in oklch, var(--b) 14%, transparent);
+  backdrop-filter: blur(12px) saturate(1.4);
+}
+.tab.pin .name, .tab.pin .host, .tab.pin .x, .tab.pin .snd { display: none !important; }
+.tab.pin .fav { width: 18px; height: 18px; }
+.tab.pin:hover { background-color: color-mix(in oklch, var(--b) 14%, transparent); }
+.tab.pin.tt { background-color: color-mix(in oklch, var(--tt) 22%, transparent); }
+.tab.pin.tt:hover { background-color: color-mix(in oklch, var(--tt) 32%, transparent); }
+.tab.pin.on, .tab.pin.tt.on {
+  background-color: color-mix(in oklch, var(--c) 22%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--c) 72%, transparent);
+}
+/* one that is playing sound: a small light in its corner */
+.tab.pin[data-snd="sound"] { background-image: radial-gradient(circle at calc(100% - 6px) 6px, var(--c) 0 2.5px, transparent 3.2px); }
+body.clear .tab.pin:not(.on) { background-color: color-mix(in oklch, var(--b) 9%, transparent); }
+
+/* the strip down a side: the workspace as a row of its own, the Essentials as a grid of four above the tabs */
+html[data-tab-pos="left"] #win,
+html[data-tab-pos="right"] #win { order: -4; }
+html[data-tab-pos="left"] #strip > #ws,
+html[data-tab-pos="right"] #strip > #ws { order: -3; width: 100%; max-width: none; height: 34px; }
+html[data-tab-pos="left"] #pins,
+html[data-tab-pos="right"] #pins {
+  order: -2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; height: auto; margin: 0; padding: 0 0 7px;
+  border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--b) 12%, transparent);
+}
+html[data-tab-pos="left"] #pins .tab.pin,
+html[data-tab-pos="right"] #pins .tab.pin { width: 100% !important; height: 40px; border-radius: 10px; }
+
+/* ---------- Compact mode: the page fills the window, the strip lies over it at its edge ---------- */
+html.compact #stage { inset: 4px; }
+html.compact #strip {
+  position: fixed; z-index: 25; opacity: 0; pointer-events: none; -webkit-app-region: no-drag;
+  background: color-mix(in oklch, var(--a) 76%, transparent);
+  backdrop-filter: blur(26px) saturate(1.6);
+  transition: transform .26s cubic-bezier(.2, .9, .25, 1), opacity .16s ease;
+}
+html.compact[data-tab-pos="top"] #strip { top: 0; left: 0; right: 0; transform: translateY(-102%); box-shadow: 0 1px 0 color-mix(in oklch, var(--b) 15%, transparent), 0 20px 44px -20px rgb(0 0 0 / .6); }
+html.compact[data-tab-pos="bottom"] #strip { transform: translateY(102%); box-shadow: 0 -1px 0 color-mix(in oklch, var(--b) 15%, transparent), 0 -20px 44px -20px rgb(0 0 0 / .6); }
+html.compact[data-tab-pos="left"] #strip { transform: translateX(-102%); box-shadow: 1px 0 0 color-mix(in oklch, var(--b) 15%, transparent), 20px 0 44px -20px rgb(0 0 0 / .6); }
+html.compact[data-tab-pos="right"] #strip { transform: translateX(102%); box-shadow: -1px 0 0 color-mix(in oklch, var(--b) 15%, transparent), -20px 0 44px -20px rgb(0 0 0 / .6); }
+html.compact.strip-up #strip { transform: none; opacity: 1; pointer-events: auto; -webkit-app-region: drag; }
