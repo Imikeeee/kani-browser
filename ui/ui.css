@@ -929,9 +929,8 @@ body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparen
 .gs-fold:hover { color: var(--c); background: color-mix(in oklch, var(--b) 9%, transparent); }
 .gs-edge { display: none; }
 .gs.fold-left .gs-left > :not(.gs-edge), .gs.fold-right .gs-right > :not(.gs-edge) { display: none; }
-.gs.fold-left .gs-left, .gs.fold-right .gs-right { align-self: center; padding: 0; border-radius: 99px; overflow: visible; }
-.gs.fold-left .gs-edge, .gs.fold-right .gs-edge { display: flex; align-items: center; justify-content: center; width: 100%; padding: 18px 0; border-radius: 99px; font-size: 12px; font-weight: 600; letter-spacing: .03em; color: var(--b2); writing-mode: vertical-rl; white-space: nowrap; }
-.gs-left .gs-edge span { transform: rotate(180deg); }
+.gs.fold-left .gs-left, .gs.fold-right .gs-right { align-self: start; padding: 0; border-radius: 99px; overflow: visible; width: auto; }
+.gs.fold-left .gs-edge, .gs.fold-right .gs-edge { display: inline-flex; align-items: center; justify-content: center; padding: 7px 14px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--b2); white-space: nowrap; }
 .gs-edge:hover, .gs-edge:focus-visible { color: var(--c); background: color-mix(in oklch, var(--b) 7%, transparent); outline: none; }
 
 /* Flow: a calm two-tone light drifting slowly behind home, from the look's own accent and ground (kani_home_flow) */
