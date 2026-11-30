@@ -992,7 +992,7 @@ function serveMail(req) {
   const html = mailPages.get(u.pathname.slice(1));
   if (html == null) return new Response('Gone', { status: 404 });
   const img = u.searchParams.get('img') === '1';
-  const page = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>html{background:#fff;color:#111}body{margin:16px 18px;font:15px/1.5 'Segoe UI',Arial,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{max-width:100%}blockquote{margin:0 0 0 .8em;padding-left:.8em;border-left:2px solid #ccc;color:#555}</style>` + html;
+  const page = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>html{background:#121318;color:#e6e7ec;color-scheme:dark}body{margin:18px 22px;font:14.5px/1.6 'Segoe UI Variable Text','Segoe UI',Arial,sans-serif;overflow-wrap:anywhere}a{color:#8eb8ff}img{max-width:100%;height:auto}img:not([src]),img[src=""]{display:none}table{max-width:100%}blockquote{margin:0 0 0 .8em;padding-left:.8em;border-left:2px solid rgba(255,255,255,.22);color:rgba(230,231,236,.72)}::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:99px}</style>` + html;
   return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:${img ? ' https: http:' : ''}` } });
 }
 async function mailOp(op) {
