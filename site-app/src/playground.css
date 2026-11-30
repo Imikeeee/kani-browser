@@ -119,8 +119,7 @@
 
 /* ---------- stage ---------- */
 .k-stage { position: relative; flex: 1; min-height: 0; display: flex; padding: 0 6px 6px; gap: 6px; }
-.k-panes { flex: 1; min-width: 0; display: flex; gap: 6px; transition: margin .3s ease; }
-.kw.docked .k-panes { margin-right: 386px; }
+.k-panes { flex: 1; min-width: 0; display: flex; gap: 6px; margin-left: var(--dl, 0px); margin-right: var(--dr, 0px); transition: margin .3s ease; }
 .k-pane { flex: 1; min-width: 0; border-radius: 8px; overflow: hidden; position: relative; box-shadow: 0 0 0 1px var(--line-k); }
 .k-panes.tiled .k-pane.on { box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--c) 70%, transparent); }
 
@@ -216,10 +215,31 @@
 }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(6px); } }
 .kw.clear :is(.k-sheet, .k-dock) { background: color-mix(in oklch, var(--a) 62%, transparent); -webkit-backdrop-filter: blur(26px) saturate(1.5); backdrop-filter: blur(26px) saturate(1.5); } /* slop-ok: Kani Clear panels are glass in ui.css */
-.k-look { left: 6px; width: 410px; }
-.k-dock { right: 6px; width: 380px; }
-.k-mail { left: 6px; right: 6px; }
-.kw.docked .k-mail { right: 392px; }
+/* Where a panel sits: docked beside the page, floating over it, or across the window */
+:is(.k-sheet, .k-dock)[data-at='left'] { left: 6px; width: var(--w); }
+:is(.k-sheet, .k-dock)[data-at='right'] { right: 6px; width: var(--w); }
+:is(.k-sheet, .k-dock)[data-at='full'] { left: calc(6px + var(--dl, 0px)); right: calc(6px + var(--dr, 0px)); transition: left .3s ease, right .3s ease; }
+:is(.k-sheet, .k-dock)[data-at='float'] { /* slop-ok: floating panel drop shadow, from ui.css */
+  z-index: 4; top: 26px; bottom: 34px; left: 50%; translate: -50% 0; width: min(var(--fw), calc(100% - 64px));
+  border-radius: 14px; box-shadow: 0 0 0 1px var(--line-k), 0 40px 90px -24px rgba(0,0,0,0.75);
+}
+.place-set { display: flex; gap: 1px; margin-right: 2px; }
+.place-set + .sh-ico { margin-left: 2px; }
+/* Docked panels are narrow: the layout pill and the AI tabs take a row of their own */
+.sh-head, .ai-head { flex-wrap: wrap; row-gap: 8px; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-n { display: none; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-lay { order: 9; flex-basis: 100%; margin-left: 0; display: flex; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-lay button { flex: 1; }
+.k-dock:not([data-at='full']) .ai-tabs { order: 9; flex-basis: 100%; }
+.k-dock:not([data-at='full']) .ai-tabs button { flex: 1; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-boxes { flex-direction: row; gap: 4px; padding: 8px 10px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line-k); scrollbar-width: none; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-boxes button { flex: none; gap: 6px; height: 28px; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-boxes button.on { box-shadow: none; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-list { padding: 6px 8px; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-cols[data-lay='command'] .mail-list .mp { display: none; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-cols[data-lay='command'] .mail-list .mr b { flex-basis: 110px; }
+.k-mail:is([data-at='left'], [data-at='right']) .mail-read { padding: 18px 18px; }
 
 .sh-head, .ai-head { display: flex; align-items: center; gap: 4px; padding: 14px 14px 10px 18px; flex: none; }
 .sh-head h3, .ai-head h3 { white-space: nowrap; font-size: 20px; font-weight: 600; letter-spacing: -0.03em; margin-right: 10px; }
@@ -360,6 +380,28 @@ button.sh-ico:hover { background: var(--a2); color: var(--b); }
 
 /* Mail */
 .mail-n { font-size: 12px; color: var(--b2); margin-right: 8px; }
+.mail-lay { margin-left: 14px; padding: 3px; border-radius: 10px; background: color-mix(in oklch, var(--b) 6%, transparent); }
+.kw .mail-lay button { height: 24px; padding: 0 10px; font-size: 12px; border-radius: 7px; background: transparent; }
+.kw .mail-lay button.on { background: var(--c); color: var(--a); }
+.mail-back { display: none; align-self: flex-start; }
+.mail-cols:is([data-lay='stream'], [data-lay='command']) { grid-template-columns: 170px minmax(0, 1fr); }
+.mail-cols:is([data-lay='stream'], [data-lay='command']) .mail-read { display: none; }
+.mail-cols[data-showing] .mail-list { display: none; }
+.mail-cols[data-showing] .mail-read { display: flex; }
+.mail-cols[data-showing] .mail-back { display: inline-flex; align-items: center; }
+.mail-cols:is([data-lay='stream'], [data-lay='command']) :is(.mail-list, .mail-read) { border-right: 0; }
+.mail-cols[data-lay='stream'] .mail-list { padding: 8px 16px; }
+.mail-cols[data-lay='stream'] .mail-list button { max-width: 760px; margin: 0 auto; padding: 12px 14px; border-bottom: 1px solid var(--line-k); border-radius: 0; }
+.mail-cols[data-lay='command'] .mail-list { padding: 0 14px 12px; }
+.mail-day { margin: 12px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--b2); }
+.mail-cols[data-lay='command'] .mail-list button { flex-direction: row; align-items: center; gap: 12px; height: 34px; padding: 0 10px; border-radius: 6px; white-space: nowrap; }
+.mail-cols[data-lay='command'] .mail-list .mr { display: contents; }
+.mail-cols[data-lay='command'] .mail-list .mr b { flex: 0 0 140px; overflow: hidden; text-overflow: ellipsis; }
+.mail-cols[data-lay='command'] .mail-list .mr em { order: 3; margin-left: auto; }
+.mail-cols[data-lay='command'] .mail-list .ms { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mail-cols[data-lay='command'] .mail-list .mp { flex: 1 1 0; min-width: 0; }
+.kw .mail-cols[data-lay='command'] .mail-list button.on { background: var(--c); color: var(--a); }
+.kw .mail-cols[data-lay='command'] .mail-list button.on :is(em, .mp) { color: color-mix(in oklch, var(--a) 75%, transparent); }
 .mail-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 170px 320px 1fr; border-top: 1px solid var(--line-k); }
 .mail-boxes { padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line-k); }
 .mail-boxes button { display: flex; justify-content: space-between; height: 32px; align-items: center; padding: 0 10px; border-radius: 7px; font-size: 13px; color: var(--b2); }

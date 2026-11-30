@@ -24,6 +24,8 @@ const I = {
   send: '<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>',
   dockL: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10"/>',
   dockR: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M9.5 3v10"/>',
+  float: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><rect x="5" y="5.5" width="6" height="5" rx="1" class="fill"/>',
+  full: '<rect x="2.5" y="3" width="11" height="10" rx="1.5" class="fill"/>',
   search: '<circle cx="7" cy="7" r="4"/><path d="m10 10 3 3"/>',
   check: '<path d="m3.5 8.5 3 3 6-7"/>',
   star: '<path d="m8 2.5 1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11.1 4.6 12.9l.7-3.8L2.5 6.5l3.8-.5z"/>',
@@ -67,6 +69,9 @@ const S = {
   busy: false,
   mailSel: 0,
   mailBox: 'all',
+  mailLay: 'stream', // Stream | Split | Command, as in the real Mail header. Split needs Full.
+  place: { mail: 'right', look: 'left', ai: 'right' }, // left | float | full | right, as in the real panel headers
+  mailRead: false, // Stream and Command: a message is open over the list
   nextId: 1,
 };
 
@@ -198,6 +203,7 @@ function build() {
   renderLook();
   renderAi();
   renderMail();
+  layoutPanels();
   apply(true);
   wire();
   scale();
@@ -689,6 +695,10 @@ const PAGES = {
     <nav class="site-nav"><b>Kani</b><span>Download</span><span>Release notes</span><button class="site-cta" data-ring="download">Get VIP</button></nav>
     <article class="site-art site-log">
       <h1>Release notes</h1>
+      <div class="log"><span class="ver">1.0</span><div><b>Glass Studio Home</b><p>A new tab is a frosted studio: every project in one row, the address bar on top, and kani:// tabs for Look, Mail and Settings.</p></div></div>
+      <div class="log"><span class="ver">1.0</span><div><b>Three ways to read Mail</b><p>Stream, Split or Command, picked from the pill in the Mail header. Ctrl+M opens it.</p></div></div>
+      <div class="log"><span class="ver">1.0</span><div><b>120 to 240 FPS Clear tinting</b><p>Clear glass tints from what is on screen first, so the colour follows the page at your monitor's full refresh rate.</p></div></div>
+      <div class="log"><span class="ver">1.0</span><div><b>Clean links and a 400 ms cold start</b><p>Ctrl+Shift+C copies the link without trackers. Kani opens to a ready window in about 400 ms.</p></div></div>
       <div class="log"><span class="ver">0.9</span><div><b>Clear glass everywhere</b><p>Clear now reaches the website under the window, not just the bars.</p></div></div>
       <div class="log"><span class="ver">0.8</span><div><b>Roll picks two, three or four</b><p>Every roll is named and kept beside the built-in sets.</p></div></div>
       <div class="log"><span class="ver">0.7</span><div><b>Unified mail</b><p>Gmail, Proton and Outlook in one inbox. Ctrl+M opens it.</p></div></div>
@@ -727,7 +737,35 @@ npm run app</code></pre></div>
 };
 
 /* ---------- address bar ---------- */
+// Type > for every command, as in the real Kani.
+const CMDS = [
+  { label: 'Roll a new look', sub: 'Look', run: () => { if (!S.look) setOpen('look', true); doRoll(); } },
+  { label: 'Switch to Clear glass', sub: 'Surface', run: () => { S.surface = 'clear'; apply(); toast('Clear glass on'); } },
+  { label: 'Switch to Matte', sub: 'Surface', run: () => { S.surface = 'matte'; apply(); toast('Matte on'); } },
+  { label: 'Open tab grid', sub: 'Ctrl+G', run: () => setOver(true) },
+  { label: 'Open mail', sub: 'Ctrl+M', run: () => { if (S.over) setOver(false); setOpen('mail', true); } },
+  { label: 'Copy clean link', sub: 'Ctrl+Shift+C', run: () => copyClean() },
+];
+function copyClean() {
+  const t = tabById(S.active);
+  const at = t && here(t);
+  let url = at && at.page === 'web' ? at.url : 'https://kani.prettierweb.com/';
+  try {
+    const u = new URL(url);
+    [...u.searchParams.keys()].forEach((k) => { if (/^(utm_|fbclid|gclid|ref$|mc_)/i.test(k)) u.searchParams.delete(k); });
+    u.hash = '';
+    url = u.toString();
+  } catch {}
+  navigator.clipboard?.writeText(url).catch(() => {});
+  toast('Copied clean link');
+}
+function cmdList() {
+  const q = S.barQ.trim().slice(1).trim().toLowerCase();
+  return CMDS.filter((c) => !q || `${c.label} ${c.sub}`.toLowerCase().includes(q));
+}
+const inCmd = () => S.barQ.trim().startsWith('>');
 function barList() {
+  if (inCmd()) return cmdList();
   const q = S.barQ.trim().toLowerCase();
   const cur = tabById(S.active);
   const curUrl = cur && here(cur).url;
@@ -737,6 +775,12 @@ function barList() {
 function renderBarList() {
   const list = barList();
   S.barSel = Math.min(S.barSel, Math.max(list.length - 1, 0));
+  if (inCmd()) {
+    $('#kSug').innerHTML = (list.length ? '<h5>Commands</h5>' : '<h5>No command matches</h5>')
+      + list.map((x) => `<button data-cmd="${CMDS.indexOf(x)}" class="${list[S.barSel] === x ? 'sel' : ''}"><span class="fav">&gt;</span><b>${esc(x.label)}</b><em>${esc(x.sub)}</em></button>`).join('');
+    $('#kNote').hidden = true;
+    return;
+  }
   $('#kSug').innerHTML = (list.length ? '<h5>Your projects</h5>' : '')
     + list.map((x) => `<button data-go="${SUGGEST.indexOf(x)}" class="${list[S.barSel] === x ? 'sel' : ''}"><span class="fav">${esc(x.fav)}</span><b>${esc(x.label)}</b><em>${esc(x.sub)}</em></button>`).join('');
   $('#kNote').hidden = !S.barNote;
@@ -750,7 +794,7 @@ function openBar() {
   S.barNote = false;
   const el = $('#kBar');
   el.innerHTML = `
-    <form class="k-go" id="kGo">${svg('search')}<input id="kGoIn" value="${esc(S.barQ)}" placeholder="Type an address, or pick a project" autocomplete="off" spellcheck="false" aria-label="Address"></form>
+    <form class="k-go" id="kGo">${svg('search')}<input id="kGoIn" value="${esc(S.barQ)}" placeholder="Type an address, pick a project, or &gt; for commands" autocomplete="off" spellcheck="false" aria-label="Address"></form>
     <p class="k-note" id="kNote" hidden>Demo sandbox allows PrettierWeb, Daygo City and CantMute.me. <a href="${DOWNLOAD}" target="_blank" rel="noopener noreferrer">Download Kani</a> for the full web.</p>
     <div class="k-sug" id="kSug"></div>`;
   el.hidden = false;
@@ -765,8 +809,13 @@ function closeBar() {
   $('#kBar').hidden = true;
   $('#kBar').innerHTML = '';
 }
+function runCmd(c) {
+  closeBar();
+  c.run();
+}
 function barGo() {
   const list = barList();
+  if (inCmd()) return list[S.barSel] ? runCmd(list[S.barSel]) : undefined;
   const typed = S.barQ.trim();
   const cur = tabById(S.active);
   const untouched = !typed || typed === (here(cur).url || '');
@@ -788,7 +837,7 @@ function renderLook() {
     <div class="sh-head">
       <h3>Look</h3><span class="sh-tab on">Colours</span><span class="sh-tab">Settings</span>
       <span class="sh-sp"></span>
-      <span class="sh-ico on">${svg('dockL')}</span><span class="sh-ico">${svg('dockR')}</span>
+      ${placeBtns('look')}
       <button class="sh-ico" data-k="look" title="Close (Esc)">${svg('close')}</button>
     </div>
     <div class="lk-body" data-lenis-prevent>
@@ -872,9 +921,9 @@ function renderAi() {
   el.innerHTML = `
     <div class="ai-head">
       <h3>AI Dashboard</h3>
-      <span class="sh-ico">${svg('dockL')}</span><span class="sh-ico on">${svg('dockR')}</span>
-      <button class="sh-ico" data-k="ai" title="Close (Ctrl+E)">${svg('close')}</button>
       <span class="sh-sp"></span>
+      ${placeBtns('ai')}
+      <button class="sh-ico" data-k="ai" title="Close (Ctrl+E)">${svg('close')}</button>
       <div class="ai-tabs">${[['page', 'This page'], ['tasks', 'Tasks'], ['hub', 'Hub']].map(([k, n]) => `<button data-aitab="${k}" class="${S.aiTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     </div>
     <div class="ai-sub">
@@ -940,7 +989,7 @@ function reply(q) {
   if (/tile|split|side/i.test(q)) return { t: 'Shift and click any tab and it sits beside this one. Untile, at the top, puts every tab back.' };
   if (/mail|inbox|email/i.test(q)) return { t: 'Ctrl+M opens every inbox in one sheet. You can read and reply without leaving this tab.' };
   if (/model|opus|fable|sonnet|haiku/i.test(q)) return { t: `You are on ${S.model} at ${S.effort} reasoning, account ${S.acct}. Click the model name below to switch.` };
-  if (page === 'log') return { t: 'Release notes for Kani. Newest first: Clear glass now reaches the website, Roll picks two to four tones, unified mail, and split tiling.' };
+  if (page === 'log') return { t: 'Release notes for Kani. Newest first: Glass Studio Home with kani:// tabs, Mail in Stream, Split or Command, 120 to 240 FPS Clear tinting, Ctrl+Shift+C clean links and a 400 ms cold start.' };
   if (page === 'home') return { t: 'A new tab with every project in one row: PrettierWeb, Daygo City, CantMute.me, Atrium, WinV and the Kani release notes. Press Ctrl+L to type an address.' };
   return { t: m.about };
 }
@@ -993,12 +1042,22 @@ function renderMail() {
   const list = MAIL.map((m, i) => ({ ...m, i })).filter((m) => S.mailBox === 'all' || m.box === S.mailBox);
   if (!list.find((m) => m.i === S.mailSel) && list.length) S.mailSel = list[0].i;
   const m = MAIL[S.mailSel];
+  const lay = S.mailLay;
+  const showing = lay !== 'split' && S.mailRead;
+  // Command groups the list by day, one dense line per message.
+  const day = (t) => (/^\d/.test(t) ? 'Today' : t === 'Yesterday' ? t : { Mon: 'Monday' }[t] || t);
+  let lastDay = '';
+  const row = (x) => {
+    const head = lay === 'command' && day(x.time) !== lastDay ? `<h5 class="mail-day">${(lastDay = day(x.time))}</h5>` : '';
+    return `${head}<button data-msg="${x.i}" class="${x.i === S.mailSel ? 'on' : ''}"><span class="mr"><b>${esc(x.from)}</b><em>${x.time}</em></span><span class="ms">${esc(x.sub)}</span><span class="mp">${esc(x.snip)}</span></button>`;
+  };
   el.innerHTML = `
-    <div class="sh-head"><h3>Mail</h3><span class="sh-sp"></span><span class="mail-n">${MAIL.length} unread</span><button class="sh-ico" data-k="mail" title="Close (Ctrl+M)">${svg('close')}</button></div>
-    <div class="mail-cols">
+    <div class="sh-head"><h3>Mail</h3><div class="seg mail-lay" title="How Mail is laid out">${[['stream', 'Stream'], ['split', 'Split'], ['command', 'Command']].map(([k, n]) => `<button data-lay="${k}" class="${lay === k ? 'on' : ''}">${n}</button>`).join('')}</div><span class="sh-sp"></span><span class="mail-n">${MAIL.length} unread</span>${placeBtns('mail')}<button class="sh-ico" data-k="mail" title="Close (Ctrl+M)">${svg('close')}</button></div>
+    <div class="mail-cols" data-lay="${lay}"${showing ? ' data-showing' : ''}>
       <div class="mail-boxes">${BOXES.map(([k, n]) => `<button data-box="${k}" class="${S.mailBox === k ? 'on' : ''}">${n}<span>${k === 'all' ? MAIL.length : MAIL.filter((x) => x.box === k).length}</span></button>`).join('')}</div>
-      <div class="mail-list" data-lenis-prevent>${list.map((x) => `<button data-msg="${x.i}" class="${x.i === S.mailSel ? 'on' : ''}"><span class="mr"><b>${esc(x.from)}</b><em>${x.time}</em></span><span class="ms">${esc(x.sub)}</span><span class="mp">${esc(x.snip)}</span></button>`).join('')}</div>
+      <div class="mail-list" data-lenis-prevent>${list.map(row).join('')}</div>
       <div class="mail-read">
+        <button class="kb sm mail-back" data-mback>Back</button>
         <h2>${esc(m.sub)}</h2>
         <p class="mail-from"><b>${esc(m.from)}</b> to you · ${m.time}</p>
         <p>${esc(m.snip)}</p>
@@ -1006,6 +1065,59 @@ function renderMail() {
         <div class="mail-reply"><span>Reply to ${esc(m.from.split(' ')[0])}</span><button class="kb">Send</button></div>
       </div>
     </div>`;
+}
+
+/* ---------- panel placement: Dock left | Float | Full | Dock right, as in the real Kani ---------- */
+const PANEL_EL = { mail: '#kMail', look: '#kLook', ai: '#kAi' };
+const DOCK_W = { mail: 380, look: 410, ai: 380 };
+const FLOAT_W = { mail: 820, look: 460, ai: 440 };
+const PLACES = [['left', 'dockL', 'Dock left'], ['float', 'float', 'Floating'], ['full', 'full', 'Full'], ['right', 'dockR', 'Dock right']];
+const placeBtns = (k) => `<span class="place-set">${PLACES.map(([p, ico, say]) => `<button class="sh-ico${S.place[k] === p ? ' on' : ''}" data-put="${p}" data-for="${k}" title="${say}">${svg(ico)}</button>`).join('')}</span>`;
+const isDock = (p) => p === 'left' || p === 'right';
+// Split needs the room of Full; a dock or a float that narrow reads best as Stream.
+function fitMail() {
+  const want = S.place.mail === 'full' ? 'split' : S.mailLay === 'split' ? 'stream' : S.mailLay;
+  if (want === S.mailLay) return;
+  S.mailLay = want;
+  S.mailRead = false;
+  renderMail();
+}
+// Two open panels never share a spot: the other one moves across.
+function claim(k) {
+  for (const o of Object.keys(PANEL_EL)) {
+    if (o === k || !S[o] || S.place[o] !== S.place[k]) continue;
+    S.place[o] = S.place[k] === 'left' ? 'right' : 'left';
+    if (o === 'mail') fitMail();
+  }
+}
+function setPlace(k, p) {
+  if (S.place[k] === p) return;
+  S.place[k] = p;
+  if (k === 'mail') fitMail();
+  claim(k);
+  layoutPanels();
+  const el = $(PANEL_EL[k]);
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = '';
+}
+function layoutPanels() {
+  const kw = $('#kw');
+  let dl = 0;
+  let dr = 0;
+  for (const [k, sel] of Object.entries(PANEL_EL)) {
+    const el = $(sel);
+    const p = S.place[k];
+    el.dataset.at = p;
+    el.style.setProperty('--w', `${DOCK_W[k]}px`);
+    el.style.setProperty('--fw', `${FLOAT_W[k]}px`);
+    $$('[data-put]', el).forEach((b) => b.classList.toggle('on', b.dataset.put === p));
+    if (!S[k] || !isDock(p)) continue;
+    if (p === 'left') dl = DOCK_W[k] + 6;
+    else dr = DOCK_W[k] + 6;
+  }
+  kw.style.setProperty('--dl', `${dl}px`);
+  kw.style.setProperty('--dr', `${dr}px`);
 }
 
 /* ---------- open and close ---------- */
@@ -1016,7 +1128,8 @@ function setOpen(which, on) {
   $('#kLook').hidden = !S.look;
   $('#kMail').hidden = !S.mail;
   $('#kAi').hidden = !S.ai;
-  $('#kw').classList.toggle('docked', S.ai);
+  if (on !== false && S[which]) claim(which);
+  layoutPanels();
   $('#kbLook').classList.toggle('live', S.look);
   $('#kbMail').classList.toggle('live', S.mail);
   $('#kbAi').classList.toggle('live', S.ai);
@@ -1063,6 +1176,16 @@ function wire() {
       return setActive(+d.tab);
     }
     if (d.go !== undefined) return navigate(SUGGEST[+d.go].at);
+    if (d.cmd !== undefined) return runCmd(CMDS[+d.cmd]);
+    if (d.put) return setPlace(d.for, d.put);
+    if (d.lay) {
+      S.mailLay = d.lay;
+      S.mailRead = false;
+      if (d.lay === 'split' && S.place.mail !== 'full') return setPlace('mail', 'full');
+      if (d.lay !== 'split' && S.place.mail === 'full') { S.place.mail = 'right'; claim('mail'); layoutPanels(); }
+      return renderMail();
+    }
+    if (d.mback !== undefined) { S.mailRead = false; return renderMail(); }
     if (d.pick) return pick(d.pick);
     if (d.surf) { S.surface = d.surf; return apply(); }
     if (d.tones !== undefined) { S.tones = +d.tones; return syncLook(); }
@@ -1072,7 +1195,7 @@ function wire() {
     if (d.model) { S.model = d.model; return renderAi(); }
     if (d.eff) { S.effort = d.eff; return renderAi(); }
     if (d.box) { S.mailBox = d.box; return renderMail(); }
-    if (d.msg) { S.mailSel = +d.msg; return renderMail(); }
+    if (d.msg) { S.mailSel = +d.msg; S.mailRead = true; return renderMail(); }
     if (d.ring) return ringCta();
     if (d.peekopen) { closePeek(); return openSite(d.peekopen); }
     if (d.mdc !== undefined) return t.classList.toggle('on');
@@ -1208,6 +1331,7 @@ function wire() {
       if (S.ai) return setOpen('ai', false);
       return undefined;
     }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') { e.preventDefault(); return copyClean(); }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return undefined;
     const key = e.key.toLowerCase();
     if (key === 'l') { e.preventDefault(); return S.bar ? $('#kGoIn').select() : openBar(); }

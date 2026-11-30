@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import Lenis from 'lenis';
+if (new URLSearchParams(location.search).get('embed') === '1') document.documentElement.classList.add('is-embed');
 import './playground.js';
 
 /* ------------------------------------------------------------------ */
