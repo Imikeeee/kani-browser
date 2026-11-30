@@ -3442,6 +3442,12 @@ function setupIpc() {
     tidyGroups();
     activate_(ids[0]);
   });
+  on('session:restore', () => {
+    const list = (saved && Array.isArray(saved.tabs) ? saved.tabs : []).filter((t) => t && t.url);
+    if (!list.length) return;
+    for (const item of list) createTab(item.url, { background: true, title: item.title });
+    push();
+  });
   // The gap between two tiles was dragged (sizes) or double-clicked (null: equal again).
   on('tab:sizes', ({ path, sizes } = {}) => {
     const a = tabs.get(activeId);
@@ -5118,9 +5124,10 @@ app.whenReady().then(async () => {
   if (!SHOT && openApp(process.argv)) {
     // nothing else
   } else {
-    const first = createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max });
+    const wantRestore = settings.restoreSession !== false;
+    const first = createWindow({ restore: wantRestore, first: true, tabs: wantRestore ? saved.tabs : [], active: wantRestore ? saved.active : 0, trees: wantRestore ? saved.trees : {}, bounds: saved.bounds, max: saved.max });
     // The other windows from last time, each where it was.
-    for (const m of SHOT ? [] : saved.more || []) if (m && Array.isArray(m.tabs) && m.tabs.length) createWindow({ restore: true, ...m, first: false });
+    if (wantRestore) for (const m of SHOT ? [] : saved.more || []) if (m && Array.isArray(m.tabs) && m.tabs.length) createWindow({ restore: true, ...m, first: false });
     enter(first);
   }
   shotRun();

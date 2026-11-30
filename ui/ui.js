@@ -5096,6 +5096,12 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         clearBtn('Cookies and site data', 'Signs you out of every site and Proton Pass.', 'sites'),
         clearBtn('Cached files', 'Sites load a little slower once.', 'cache'),
       ),
+      h('h2', null, 'On startup'),
+      h('p', null, 'Choose whether Kani reopens your previous tabs when it starts, or opens a fresh Home tab.'),
+      seg('restoreSession', [[true, 'Restore last session'], [false, 'Fresh home']]),
+      h('div', { class: 'clear', style: 'margin-top:8px' },
+        h('button', { class: 'opt', onclick: (e) => { api.send('session:restore'); e.currentTarget.textContent = 'Session restored'; } }, 'Restore last session now'),
+      ),
       h('h2', null, 'Updates & Feedback'),
       h('div', { class: 'clear' },
         h('button', { class: 'opt', onclick: async (e) => {
