@@ -33,6 +33,11 @@ if (process.platform === 'linux') {
 } else {
   app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
 }
+// Performance: HTTP/3 (QUIC), GPU rasterization, zero-copy uploads, and parallel downloads.
+app.commandLine.appendSwitch('enable-quic');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('enable-parallel-downloading');
 // "Continue with Google" (Sean 11-29, Pinterest): Google's sign-in button asks the browser's own account chooser
 // (FedCM) first. Electron has the API but no chooser, so it failed with NetworkError and the button did nothing.
 // Without FedCM, Google's button opens its normal sign-in window instead. Check: --do=gsi --open=<login page>.
@@ -1619,6 +1624,18 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   on('did-start-loading', () => {
     t.loading = true;
     push();
+  });
+  // Hover preconnect: warm DNS + TLS the instant you hover a link so clicking feels instant.
+  let lastPre = '';
+  on('update-target-url', (_e, url) => {
+    if (!url || !/^https:\/\//.test(url)) return;
+    try {
+      const origin = new URL(url).origin;
+      if (origin !== lastPre) {
+        lastPre = origin;
+        wc.session.preconnect({ url: origin, numSockets: 2 });
+      }
+    } catch {}
   });
   const paint = () => {
     if (t.painted) return;
