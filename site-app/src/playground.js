@@ -149,6 +149,10 @@ function palette() {
 /* ---------- build the window ---------- */
 const desk = document.getElementById('desk');
 const fit = document.getElementById('pgFit');
+if (desk) {
+  desk.addEventListener('pointerdown', () => desk.classList.add('is-active'));
+  desk.addEventListener('pointerleave', () => desk.classList.remove('is-active'));
+}
 
 function build() {
   desk.innerHTML = `
