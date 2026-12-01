@@ -143,7 +143,7 @@ function init(section) {
       });
     if (next.length) commits = next;   // an all-noise page keeps the saved rows rather than emptying the feed
     syncedAt = at;
-    setStatus('live', 'Live from GitHub');
+    setStatus('live', '');
     // restart the one-shot ring on the dot, so every sync that lands is seen once
     status.classList.remove('is-synced');
     void status.offsetWidth;

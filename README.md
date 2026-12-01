@@ -12,6 +12,8 @@
 <p align="center">
   <a href="https://kani.prettierweb.com"><strong>Try Kani Live &rarr; kani.prettierweb.com</strong></a>
   &nbsp;&middot;&nbsp;
+  <a href="https://kani.prettierweb.com/#changelog"><strong>Changelog</strong></a>
+  &nbsp;&middot;&nbsp;
   <a href="./LICENSE">MIT License</a>
   &nbsp;&middot;&nbsp;
   <a href="./SECURITY.md">Security Policy</a>
@@ -42,22 +44,30 @@ Run the benchmark yourself: `node tools/bench.js --runs=3 --no-sites`
 
 ### Highlights
 
-- **Colour & Clear Glass (`Ctrl+,`):** Turn the entire browser and live websites into translucent frosted glass over your desktop, or switch between **Matte**, **Glass**, **Clear**, **Planet**, and **Wild**. Roll OKLCH palettes across **2, 3, or 4 tones** with 1-click `Surface` (`Matte` / `Clear`), `Shift hue`, `Swap`, and `Keep`.
-- **Viewport-First 120–240 FPS Tinting:** `sitelook.js` tints visible viewport elements first and time-slices offscreen DOM nodes during idle/scroll frames, with automatic high-contrast ink protection on light/dark overlays and subframe tinting.
-- **Glass Studio Home (`Ctrl+T`):** Instant cached New Tab paint with a centered Search + AI Dispatch bar (`Alt+Enter` asks AI), collapsible **Localhost** dev-server rail, collapsible **Mail & Active AI** rail, floating customizable shortcut dock, and toggleable ambient **Flow**.
-- **3-Mode Unified Mail (`Ctrl+M`):** Switch between **Stream**, **Split**, and **Command** layouts in one click across all your IMAP/SMTP accounts.
-- **4-Tab Tiling, Multi-Tab Select & `Ctrl+G` Overview Grid:** `Shift+Click` to tile up to 4 tabs side-by-side with 1-click **Untile**; `Ctrl+Click` / `Ctrl+Shift+Click` to multi-select and drag tab groups; `Ctrl+G` to see every tab as a live card.
-- **Real `kani://` Full-Page Tabs:** Click **Full** on Mail, Look, Bookmarks, History, Downloads, Applications, or AI Dashboard to open it as its own real tab (`kani://mail`, `kani://look`, `kani://bookmarks`, `kani://ai`, etc.).
-- **Embedded AI Dashboard (`Ctrl+E`) & Local MCP (`kani-mcp.js`):** Ask about the page you are on, run autonomous browser tasks, switch accounts and models (Claude & Antigravity), and wire any local MCP client into Kani.
-- **Speed & Everyday QoL:**
-  - **Hover Preconnect + Prefetch** on `https://` links so clicks feel instant
-  - **`Ctrl+Shift+C` Clean URL Copy** (strips `utm_*`, `fbclid`, `gclid`, `si`, etc.)
-  - **Command Palette (`Ctrl+L` → `>`):** `> roll`, `> clear`, `> matte`, `> copy`, `> mute`, `> screenshot`
-  - **Link Hover Peek**, **Native Interactive Markdown Reader (`kani-md://`)**, **Session Restore (`On startup`)**, **PiP Back-to-Tab focus**, **Check for updates**, and **Report a bug**
+- **Kani Shields (`34 / 34` checks passing):** Built-in tracker & ad blocking (`29/29`), cosmetic ad-slot hiding, per-session anti-fingerprinting (Canvas & Audio farbling, quantized CPU/RAM, Battery API removed), automatic HTTPS upgrades (with localhost/LAN bypass), 3rd-party subresource cookie stripping, URL tracker stripping (`utm_*`, `fbclid`, `gclid`, `si`), `Sec-GPC: 1`, cross-origin Referrer trimming, WebRTC IP leak lock, and hardware sensor lockdown (USB, HID, Bluetooth, Serial, MIDI).
+- **Isolated Workspace Containers & Per-Container Proxy (`Ctrl+Alt+1..9`):** Up to 9 named workspaces with permanent **Pinned Essentials**, optional per-workspace **Isolated Containers** (`persist:kani-ws-*`), and per-container **SOCKS5 / HTTP proxy routing** with zero leaks.
+- **Tab Bar Anywhere & Compact Auto-Hide (`Ctrl+Shift+S`):** Place tabs on **Top, Bottom, Left, or Right** (vertical sidebar with drag-reorder), or tuck them away in Compact hover-reveal mode.
+- **2D OKLCH Colour Pad, Clear Glass & Acrylic Pop-Outs (`Ctrl+,`):** Drag Ground, Accent & Surface dots live with harmony lines, tune the analogous **Gradient** wash, and tint entire websites (including Shadow DOM: X Chat DMs, Reddit, drawers) with zero-flash first paint.
+- **AI Mission Control (`Ctrl+E`) & Local MCP (`kani-mcp.js`):** Inline `+ New Task` composer, live agent cards with step symbols (`✓` / `●` / `⏸` / `✕` / `→`), mid-flight **Steer / Pause / Stop / Focus**, Shadow DOM MCP reading, and 1-click **Copy MCP JSON** in Hub.
+- **Flagship 3-Pane Unified Mail (`Ctrl+M`):** SVG icon folder rail, avatars, unmistakable Unread vs Read contrast, guaranteed readable dark reader + 1-click `Original` toggle, Send-As alias pills, and Mouse Button 4/5 Back/Forward.
+- **Live Mobile Twin (`Ctrl+Shift+M`) & 4-Tab Tiling:** Desktop + iPhone side-by-side with live scroll/nav sync for `localhost` dev, plus `Shift+Click` 4-tab tiling and `Ctrl+G` tab overview grid.
+- **Custom Keybinds & Everyday QoL:** Click-to-remap 15 shortcuts in `Look → Settings → Keys`, background tab autoplay hold (middle-clicked YouTube waits until viewed), multi-frame & Shadow DOM Find/Replace, Smart Home Dock, Hover Preconnect + Prefetch, and 1-click Report a Bug.
 
 ---
 
-## Quick Start (Windows & Omarchy Linux)
+## Quick Start (Windows, Arch / CachyOS / Omarchy Linux)
+
+### Linux (Arch / CachyOS / Omarchy / Wayland) — 1 Command
+
+```bash
+git clone https://github.com/prettierweb/kani-browser.git
+cd kani-browser
+./install-linux.sh
+```
+
+Installs dependencies, creates a `.desktop` launcher with icon, and adds the `kani` CLI command with Wayland flags.
+
+### Manual / Windows Dev Run
 
 ```bash
 git clone https://github.com/prettierweb/kani-browser.git
