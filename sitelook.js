@@ -239,6 +239,8 @@ function tint(pal) {
       if (fg) o.ki = (sat(fg) > 0.25 || (o.link && !root && up.site) ? 'L' : 't' + q(depth(fg[3] < 1 ? mix(K.base, fg, fg[3]) : fg), 10)) + '-' + q(fg[3], 20);
     }
     if (o.bg && o.bg[3] > 0.05) o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
+    // Small saturated colour swatches, status dots, and toggle switches keep their real colour so pickers stay usable.
+    if (o.bg && o.bg[3] > 0.5 && !o.mask && sat(o.bg) > 0.25 && el.offsetWidth > 0 && el.offsetWidth <= 64 && el.offsetHeight > 0 && el.offsetHeight <= 48 && !el.textContent.trim()) o.swatch = true;
     return o;
   };
   // An element that had no ground when first seen may get one later: sites switch a class (YouTube's theatre mode and
@@ -292,7 +294,7 @@ function tint(pal) {
     const ki = o.ki || null;
     // A pop-out's own box is solid even where the site made it part see-through for its frosting (a drawer at 80%
     // over a blur): Clear has no frosting, and at 80% the page's words came through it.
-    if (o.bg && o.bg[3] > 0.05) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? (o.top ? 'O' : 'o') : o.line ? 'l' : o.pinned ? 'p' : o.front ? 'f' : 'c') + q(away(o.bg), 10) + '-' + q(o.top && o.bg[3] >= 0.5 ? 1 : o.bg[3], 20);
+    if (o.bg && o.bg[3] > 0.05 && !o.swatch) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? (o.top ? 'O' : 'o') : o.line ? 'l' : o.pinned ? 'p' : o.front ? 'f' : 'c') + q(away(o.bg), 10) + '-' + q(o.top && o.bg[3] >= 0.5 ? 1 : o.bg[3], 20);
     put(el, 'data-kg', kg);
     put(el, 'data-ki', ki);
     put(el, 'data-kb', o.bd && o.bw > 0 && o.bd[3] > 0.05 ? '' : null);
