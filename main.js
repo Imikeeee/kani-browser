@@ -81,7 +81,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, filterLists: [],restoreSession: true, compactMode: false, keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -4372,6 +4372,7 @@ function setupIpc() {
     if (patch && 'keybinds' in patch) patch = { ...patch, keybinds: cleanBinds(patch.keybinds) };
     // Your own filter lists (shield.js): https addresses only, each once, 30 at most.
     if (patch && 'filterLists' in patch) patch = { ...patch, filterLists: [...new Set((Array.isArray(patch.filterLists) ? patch.filterLists : []).map((u) => String(u || '').trim()).filter(shield.httpsOnly))].slice(0, 30) };
+    if (patch && 'mailPics' in patch) patch = { ...patch, mailPics: patch.mailPics === 'always' ? 'always' : 'ask' };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     if (patch && 'workspaces' in patch) settings.workspaces = wsList();
     if (patch && 'compactMode' in patch) edgeWatch();

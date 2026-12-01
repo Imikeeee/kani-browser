@@ -729,10 +729,13 @@ body.clear .mday { background: color-mix(in oklch, var(--a) 92%, transparent); }
 @container mread (max-width: 430px) { .mtools { justify-content: space-between; } .mtools .tb span { display: none; } .mtools .tb, .mtools .tb.main { padding: 0 7px; } .mtools .tg { gap: 0; } .mtools .tg + .tg::before { display: none; } .mtools .tg.end { margin-left: 0; } }
 .mattach { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--mline); }
 .mattach .mnote { margin: 8px 0 0; }
-.mheld { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--mline); font-size: 12.5px; color: var(--b2); }
+.mheld { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--mline); font-size: 12.5px; color: var(--b2); }
 .mheld > svg { flex: none; width: 15px; height: 15px; }
-.mheld > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mheld > span { flex: 1; min-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mheld .tb { height: 28px; padding: 0 10px; font-size: 12.5px; color: var(--b); background: color-mix(in oklch, var(--b) 8%, transparent); }
+.mheld .tb { flex: none; }
+.mheld .tb.quiet { background: none; color: var(--b2); }
+.mheld .tb.quiet:hover { color: var(--b); }
 .mheld .tb:hover { background: color-mix(in oklch, var(--b) 14%, transparent); }
 .mattach .mnote:empty { display: none; }
 .mpane .mtext { max-width: none; padding: 20px 22px 26px; border: 1px solid var(--mline); border-top: 0; border-radius: 0 0 14px 14px; background: var(--mcard); font-size: 14.5px; line-height: 1.6; }

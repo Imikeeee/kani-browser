@@ -505,7 +505,7 @@ const KIND = (type, name) => {
 };
 const opening = new Map(); // being fetched right now, so a second ask for the same message waits on the first
 let openedBytes = 0;
-function fetchParsed(a, box, uid) {
+function fetchParsed(a, box, uid, lane) {
   const key = a.id + '|' + box + '|' + uid;
   if (opened.has(key)) return Promise.resolve(opened.get(key));
   if (opening.has(key)) return opening.get(key);
@@ -517,7 +517,7 @@ function fetchParsed(a, box, uid) {
       const parsed = await simpleParser(m.source);
       parsed.bytes = m.source.length;
       return parsed;
-    }, undefined, undefined, 'open'),
+    }, undefined, undefined, lane || 'open'),
     70000,
     'Opening the message',
   )
@@ -538,11 +538,30 @@ function fetchParsed(a, box, uid) {
   return job;
 }
 // Fetch a message before it is asked for (the one under the pointer, the next one down), so opening it is instant.
-async function warm(op) {
+// These wait in a line of their own and go one at a time over a connection of their own (the 'warm' lane), so a
+// message the user clicks never queues behind them. op.first puts one at the head of the line (the neighbours
+// of the message being read, ahead of the top of the list).
+const warmQ = [];
+let warming = false;
+async function warmRun() {
+  if (warming) return;
+  warming = true;
+  for (let j; (j = warmQ.shift()); ) await fetchParsed(j.a, j.box, j.uid, 'warm').catch(() => {});
+  warming = false;
+}
+function warm(op) {
   const a = load().find((x) => x.id === op.acct);
   const uid = String(parseInt(op.uid, 10));
   if (!a || uid === 'NaN') return null;
-  await fetchParsed(a, text(op.box, 200) || 'INBOX', uid).catch(() => {});
+  const box = text(op.box, 200) || 'INBOX';
+  const key = a.id + '|' + box + '|' + uid;
+  if (opened.has(key) || opening.has(key)) return { ok: true };
+  const at = warmQ.findIndex((j) => j.key === key);
+  if (at >= 0 && !op.first) return { ok: true };
+  if (at >= 0) warmQ.splice(at, 1);
+  warmQ[op.first ? 'unshift' : 'push']({ key, a, box, uid });
+  if (warmQ.length > 16) warmQ.length = 16;
+  warmRun();
   return { ok: true };
 }
 // Files a person attached. Pictures that sit inside the message itself are already part of its page.

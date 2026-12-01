@@ -1540,6 +1540,7 @@ function actions() {
   if (t && t.url) add(t.pin ? 'Unpin from Essentials' : 'Pin to Essentials', t.pin ? '' : 'stays in every workspace', () => api.send('ws:do', { op: 'pin', id: t.id }));
   if (t && !t.pin) wsl.forEach((x) => x.id !== S.ws && add('Move this tab to workspace: ' + x.name, '', () => api.send('ws:do', { op: 'move', id: t.id, ws: x.id })));
   add(S.settings.compactMode ? 'Compact mode: turn off' : 'Compact mode', 'Ctrl+Shift+S', () => api.send('ws:do', { op: 'compact' }));
+  add(S.settings.mailPics === 'always' ? 'Mail pictures: ask first' : 'Mail pictures: always show', 'pictures in mail tell the sender you opened it', () => api.send('settings:set', { mailPics: S.settings.mailPics === 'always' ? 'ask' : 'always' }));
   add(S.settings.shields === false ? 'Shields: turn on' : 'Shields: turn off', 'URL trackers, HTTPS upgrades, GPC, WebRTC IP lock, fingerprint noise', () => api.send('settings:set', { shields: S.settings.shields === false }));
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));
   return a;
@@ -2741,6 +2742,19 @@ function buildMail(root) {
     origOf = JSON.parse(localStorage.getItem(ORIG_KEY) || '[]');
   } catch {}
   if (!Array.isArray(origOf)) origOf = [];
+  // Senders whose pictures load without asking.
+  const PICS_KEY = 'kani_mail_pics_senders';
+  let picsOf = [];
+  try {
+    picsOf = JSON.parse(localStorage.getItem(PICS_KEY) || '[]');
+  } catch {}
+  if (!Array.isArray(picsOf)) picsOf = [];
+  const picsKeep = (addr, on) => {
+    picsOf = [...(on ? [addr] : []), ...picsOf.filter((x) => x !== addr)].slice(0, 500);
+    try {
+      localStorage.setItem(PICS_KEY, JSON.stringify(picsOf));
+    } catch {}
+  };
   const origKeep = (addr, on) => {
     origOf = [...(on ? [addr] : []), ...origOf.filter((x) => x !== addr)].slice(0, 300);
     try {
@@ -3268,6 +3282,7 @@ function buildMail(root) {
         if (was.folders) boxes = { ...boxes, ...was.folders };
         drawFlip();
         drawList();
+        warmTop();
       }
     }
     const r = (await mail({ do: 'inbox', ...ask })) || { messages: [], errors: ['Could not check mail.'] };
@@ -3281,6 +3296,7 @@ function buildMail(root) {
     status.textContent = r.errors.length ? r.errors.join(' ') : `${msgs.length} messages across ${accts.length} ${accts.length === 1 ? 'account' : 'accounts'}.`;
     drawFlip();
     drawList();
+    warmTop();
     if (!pane.firstChild) pane.replaceChildren(empty());
   };
 
@@ -3386,10 +3402,15 @@ function buildMail(root) {
   // A message is fetched a moment before it is asked for: the one the pointer rests on, and the one after the
   // one being read. Small ones only, so nothing heavy is pulled down unasked.
   const warmed = new Set();
-  const warm = (m) => {
-    if (!m || !m.size || m.size > 1.5e6 || warmed.has(m)) return;
+  const warm = (m, first) => {
+    if (!m || !m.size || m.size > 1.5e6 || (warmed.has(m) && !first)) return;
     warmed.add(m);
-    mail({ do: 'warm', acct: m.acct, uid: m.uid, box: m.box });
+    mail({ do: 'warm', acct: m.acct, uid: m.uid, box: m.box, first: !!first });
+  };
+  // When a list comes: the six at the top a person is most likely to open, unread ones before read ones.
+  const warmTop = () => {
+    const L = shownList().slice(0, 14);
+    [...L.filter((m) => !m.seen), ...L.filter((m) => m.seen)].slice(0, 6).forEach((m) => warm(m));
   };
   let openDo = {}; // what R, A and F do for the message that is open
   let reading = 0;
@@ -3397,6 +3418,12 @@ function buildMail(root) {
     const mine = ++reading;
     open = m;
     openDo = {};
+    // the ones either side come ahead of everything else waiting, so J and K land on a message already here
+    {
+      const L = shownList();
+      const at = L.indexOf(m);
+      if (at >= 0) (warm(L[at - 1], true), warm(L[at + 1], true));
+    }
     m.seen = true;
     setShow(true);
     drawFlip();
@@ -3448,8 +3475,6 @@ function buildMail(root) {
     const r = (await mail({ do: 'read', acct: m.acct, uid: m.uid, box: m.box })) || { error: 'Could not open it.' };
     if (open !== m || mine !== reading) return;
     if (r.error) return pane.replaceChildren(card(), h('p', { class: 'meta' }, r.error + ' ', again()));
-    const L = shownList();
-    warm(L[L.indexOf(m) + 1]);
     const re = /^re:/i.test(r.subject) ? r.subject : 'Re: ' + r.subject;
     openDo = {
       r: () => write({ from: m.acct, as: r.sentTo, to: r.replyTo, subject: re, inReplyTo: r.id, quote: r }),
@@ -3465,7 +3490,9 @@ function buildMail(root) {
       // ground and ink over whatever the sender set), or with Original pressed, the sender's own on white paper.
       const who = String(m.addr || m.from || '').toLowerCase();
       let orig = !!who && origOf.includes(who);
-      let pics = false;
+      // Pictures kept on the sender's server wait until asked for, unless this sender or every sender was let in.
+      let auto = !r.remote ? '' : S.settings.mailPics === 'always' ? 'all' : who && picsOf.includes(who) ? 'who' : '';
+      let pics = !!auto;
       const src = () => 'kani-mail://m/' + r.page + '?v=' + (orig ? 'orig' : 'kani') + (pics ? '&img=1' : '');
       body = h('iframe', { class: 'mframe' + (orig ? ' orig' : ''), sandbox: 'allow-popups allow-popups-to-escape-sandbox', src: src(), title: 'The message' });
       const origTitle = () => (orig ? 'Shown as its sender made it, on white. Click for Kani\'s colours again.' : 'Show it as its sender made it, on white paper (for a newsletter drawn for white). Kept for this sender.');
@@ -3478,13 +3505,31 @@ function buildMail(root) {
         flip.title = origTitle();
       }, 'orig' + (orig ? ' on' : ''));
       end.push(flip);
-      // Pictures kept on the sender's server wait until asked for: said in one line under the head, with the
-      // button that lets them in.
-      if (r.remote) held = h('div', { class: 'mheld' }, ico('image'), h('span', null, 'Pictures are held back: loading them tells the sender you opened this.'), h('button', { class: 'tb', onclick: () => {
-        pics = true;
-        body.src = src();
-        held.remove();
-      } }, 'Show pictures'));
+      // Said in one line under the head: held back, with the buttons that let them in (this once, for this sender
+      // from now on, or for everyone); or let in by a rule, with the button that takes the rule back.
+      if (r.remote) {
+        held = h('div', { class: 'mheld' });
+        const say = (words) => h('span', { title: words }, words);
+        const letIn = () => {
+          if (pics) return;
+          pics = true;
+          body.src = src();
+        };
+        const drawHeld = () => {
+          if (auto) return held.replaceChildren(ico('image'), say(auto === 'all' ? 'Pictures load on their own in every message.' : 'Pictures load on their own for this sender.'), h('button', { class: 'tb', title: 'Hold pictures back again until you ask', onclick: () => {
+            if (auto === 'all') api.send('settings:set', { mailPics: 'ask' });
+            else picsKeep(who, false);
+            auto = '';
+            held.remove();
+          } }, 'Ask first'));
+          held.replaceChildren(...[ico('image'), say('Pictures are held back: loading them tells the sender you opened this.'),
+            h('button', { class: 'tb', title: 'Load the pictures in this message', onclick: () => (letIn(), held.remove()) }, 'Show pictures'),
+            who && h('button', { class: 'tb quiet', title: 'Load pictures from ' + who + ' without asking, from now on', onclick: () => (picsKeep(who, true), (auto = 'who'), letIn(), drawHeld()) }, 'Always for this sender'),
+            h('button', { class: 'tb quiet', title: 'Load pictures in every message without asking. Faster, but senders can see when you open their mail.', onclick: () => (api.send('settings:set', { mailPics: 'always' }), (auto = 'all'), letIn(), drawHeld()) }, 'Always show'),
+          ].filter(Boolean));
+        };
+        drawHeld();
+      }
     } else body = h('div', { class: 'body mtext' }, r.text || 'This message has no text.');
     pane.classList.toggle('reading', !!r.page);
     pane.replaceChildren(card(r, end, [r.files.length > 0 && h('div', { class: 'mattach' }, fileStrip(m, r, note), note), held]), body);
