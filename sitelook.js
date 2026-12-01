@@ -128,6 +128,11 @@ function tint(pal) {
     return d < 0.13 ? 0 : d;
   };
   const q = (v, n) => Math.max(0, Math.min(n, Math.round(v * n)));
+  // Clear: the colour of a dense pane (a bar the page scrolls under, and what sits in it) where the glass is g: the
+  // glass pulled most of the way to the look's ground, so the pane is the look's colour and not a slab of grey, and
+  // on toward the ground until the look's ink reads on it. (Until 11-30 a bar was the glass's own colour as read off
+  // the screen: neutral grey whatever the look, and light grey when the read came out lighter than the glass is.)
+  const pane = (g) => toward(mix(g, K.pal.a, 0.6), K.pal.a, K.pal.b, 4.5);
 
   const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR', 'TITLE', 'NOSCRIPT']);
   const HOVER = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem]';
@@ -253,13 +258,18 @@ function tint(pal) {
       let cs = null;
       const C = () => cs || (cs = getComputedStyle(el));
       const had = K.rec.get(el);
+      // fresh: sorted in this batch, so the ground read here is still the site's own and its kind's colour takes its
+      // place once the marks are written. Judged as lit on the site's ground, a page shell that opens up kept the
+      // mark for good and every word in it took the wrong ink: YouTube's ytd-app (near-black, or white on its Light
+      // theme) made a light look's words the ground's colour and a dark look's words dark on the glass (11-30).
+      let fresh = false;
       if (!had) {
         const o = read(el, colors, C);
-        if (o) (K.rec.set(el, o), todo.push(el));
-      } else if (relook(el, had, C)) todo.push(el);
+        if (o) (K.rec.set(el, o), todo.push(el), (fresh = true));
+      } else if (relook(el, had, C)) (todo.push(el), (fresh = true));
       const o = K.rec.get(el);
       if (o && !o.pic && !o.svg && !o.mask) {
-        const v = lit(el, C);
+        const v = fresh ? null : lit(el, C);
         if (v !== (o.kl || null)) lits.push([el, o, v]);
         // its ground is still fading (a row lighting up as it is picked): look again once it has settled
         if (el.getAnimations && el.getAnimations().length) settle(el);
@@ -401,11 +411,12 @@ function tint(pal) {
       const open = P.see && dd < 0.06;
       if (type === 'o' || type === 'f') c = clear ? css(P.a, (light(P.a) > 0.5 ? 0.86 : 0.84) * al) : css(ground, al); // menus, dialogs and boxes over other parts never open up
       else if (clear && type === 'l') c = css(P.b, 0.14 * al); // a hairline or thin track is a crisp glass line
-      // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the colour the glass has
-      // on screen where Kani has read it (P.glass; bar() paints the glass's colours right where the bar sits on top),
-      // else the ground pulled most of the way to the grey Windows puts under the blur.
-      else if (clear && type === 'p') c = P.glass ? css(P.glass, 0.88) : css(mix(P.a, light(P.a) < 0.5 ? [34, 34, 34] : [238, 238, 238], 0.6), 0.6);
-      else if (clear) c = open ? 'transparent' : css(P.a, (light(P.a) > 0.5 ? 0.48 : 0.28) * al); // cohesive frosted panes
+      // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the look's ground over the
+      // glass (pane() above; bgRef is the glass as Kani has read it, else as guessed; bar() paints the same from the
+      // glass right where the bar sits).
+      else if (clear && type === 'p') c = css(pane(bgRef), 0.9);
+      // cards and boxes: a lighter pane of the same ground, as Kani's own rails are (ui.css body.clear .gs-rail)
+      else if (clear) c = open ? 'transparent' : css(P.a, (light(P.a) > 0.5 ? 0.5 : 0.42) * al);
       else c = open ? 'transparent' : css(ground, al);
     }
     return `[data-kg="${k}"]${X}{background-color:${c}!important}`;
@@ -447,9 +458,9 @@ function tint(pal) {
     K.dirty = false;
   };
 
-  // Clear's bars: the colours the glass has right where a bar sits, read from the map of the glass main.js hands
-  // over (K.glass), at a few points along the bar, so it looks like the page around it while hiding what scrolls
-  // under. The map is dropped the moment the look changes and the bar shows the sheet's plain colour until a map of
+  // Clear's bars: the look's ground over the colours the glass has right where a bar sits (pane()), read from the map
+  // of the glass main.js hands over (K.glass), at a few points along the bar, so it follows the page around it while
+  // hiding what scrolls under. The map is dropped the moment the look changes and the bar shows the sheet's plain colour until a map of
   // the new look comes. (A picture of the map held to the window was tried first, 11-25: a white or black strip.)
   const BAR = ['background-color', 'background-image'];
   const bar = (el) => {
@@ -468,7 +479,7 @@ function tint(pal) {
     const wide = b.width >= b.height;
     const n = Math.max(1, Math.min(8, Math.ceil((wide ? b.width : b.height) / 150)));
     const stops = [];
-    for (let i = 0; i <= n; i++) stops.push(css(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n), 0.88));
+    for (let i = 0; i <= n; i++) stops.push(css(pane(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n)), 0.9));
     if (!o.own) o.own = BAR.map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
     el.style.setProperty('background-color', 'transparent', 'important');
     el.style.setProperty('background-image', 'linear-gradient(' + (wide ? 'to right' : 'to bottom') + ', ' + stops.join(', ') + ')', 'important');
@@ -571,7 +582,8 @@ function tint(pal) {
     // Taking the tint off leaves it on.
     if (!document.documentElement.hasAttribute('data-kin')) document.documentElement.setAttribute('data-kin', '');
     const sig = JSON.stringify([p.a, p.b, p.c, p.d, p.e, p.see]);
-    if (K.sig && K.sig !== sig) K.drop(); // the glass was read under the last look
+    const relit = K.sig && K.sig !== sig;
+    if (relit) K.drop(); // the glass was read under the last look
     K.pal = p;
     K.sig = sig;
     if (!K.style) {
@@ -594,6 +606,11 @@ function tint(pal) {
     }
     render();
     watch();
+    // parts marked as lit were judged against the last look's ink: looked at again under this one
+    if (relit) {
+      for (const s of [document, ...K.roots]) for (const el of s.querySelectorAll('[data-kl]')) K.litq.add(el);
+      if (K.litq.size) later();
+    }
     return true;
   };
   return K.set(pal);

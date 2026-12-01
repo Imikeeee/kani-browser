@@ -9,6 +9,8 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 - Reference: the garden (Sean's favourite) until refs/ has pictures; fresh-eyes reviewer per verify skill 1b
 
 ## Breakages (trigger -> check, date)
+- tint judging a part by its computed colours -> not in the batch that sorts it: the ground read there is still the site's own
+  (YouTube's ytd-app kept data-kl and every word under it took the wrong ink); probe: no [data-kl] on a settled page (Nov 30)
 - a new setting the UI sets -> its key must be in DEFAULTS in main.js: settings:set drops any key that is not, without a word
   (tabPos, shields and restoreSession were missing, so the tab bar never moved off the top until Nov 30) (Nov 30)
 - anything laid over a page (Compact's strip) -> pages are native views above the UI: it shows only over the cover (coverOn),

@@ -2,7 +2,7 @@
 // its see-through parts kept, and each picture is laid over a stand-in desktop by tools/tint-shot.py.
 //
 //   npx electron tools/tint-shot.js --url=https://x.com/elonmusk --out=<dir> --tones=aefb00,0e140f;5b2bd9,f2eefc
-//     [--see=clear|planet|none] [--theme=dark|follow] [--wait=9000] [--size=1280,860] [--probe=<file.js>] [--early=1] [--hover=x,y;x,y]
+//     [--see=clear|planet|none] [--theme=dark|follow|light] [--wait=9000] [--size=1280,860] [--probe=<file.js>] [--early=1] [--hover=x,y;x,y]
 //
 // It loads the page in the first look, then switches through the others the way Kani does (themeSource, then the
 // tint), taking a picture just after each switch and once it has settled. Last, it plays a site that resets its own
@@ -68,7 +68,7 @@ app.whenReady().then(async () => {
     console.log('shot:', name);
   };
   const tell = (t) => {
-    nativeTheme.themeSource = theme === 'follow' ? (lightHex(t[0]) ? 'light' : 'dark') : 'dark';
+    nativeTheme.themeSource = theme === 'light' ? 'light' : theme === 'follow' ? (lightHex(t[0]) ? 'light' : 'dark') : 'dark'; // light: a site that stays light whatever it is told (YouTube set to its Light theme)
   };
   tell(looks[0]);
   open();
