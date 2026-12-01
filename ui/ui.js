@@ -3574,7 +3574,9 @@ function buildMail(root) {
 
   // The layout. Stream and Command show the list full width and a message (or a reply) over it with Back; Split
   // keeps both side by side.
+  let lastOpen = null;
   const back = h('button', { class: 'opt quiet mback', title: 'Back to the list', onclick: () => {
+    if (open) lastOpen = open;
     open = null;
     openDo = {};
     setShow(false);
@@ -3584,6 +3586,20 @@ function buildMail(root) {
   const hint = h('p', { class: 'mhint' }, ...[['J', 'K', 'move'], ['R', 'reply'], ['C', 'compose'], ['E', 'archive'], ['/', 'search']].map((x) => h('span', null, ...x.slice(0, -1).map((k) => h('kbd', null, k)), ' ' + x[x.length - 1])));
   const box = h('div', { class: 'mailbox' }, h('div', { class: 'left' }, list, hint), reader);
   const bar = h('div', { class: 'mbar' }, acctBar, folderBtn, find);
+  const onMouseNav = (e) => {
+    if (!box.isConnected) return window.removeEventListener('mouseup', onMouseNav, true);
+    if (!box.offsetParent) return;
+    if (e.button === 3 && (box.classList.contains('showing') || open)) {
+      e.preventDefault();
+      e.stopPropagation();
+      back.click();
+    } else if (e.button === 4 && !box.classList.contains('showing') && lastOpen) {
+      e.preventDefault();
+      e.stopPropagation();
+      read(lastOpen);
+    }
+  };
+  window.addEventListener('mouseup', onMouseNav, true);
   function setShow(on) {
     box.classList.toggle('showing', !!on);
   }
