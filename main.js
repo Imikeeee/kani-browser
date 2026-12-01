@@ -988,13 +988,49 @@ function mailPage(html) {
   if (mailPages.size > 8) mailPages.delete(mailPages.keys().next().value);
   return key;
 }
+// How a message is coloured. Kani's way (the default): the look's own ground and ink are put over whatever the
+// sender set, so a message is never black on black (inline color:#000 on our ground) or pale on white (a white
+// table under our ink). The rules sit in a cascade layer: an !important in a layer beats every !important in the
+// sender's own style sheets whatever its selector. Only an !important written on the element itself would still
+// win, so those are taken off the colour properties first (mailCalm). ?v=orig is the other way: the sender's
+// colours untouched, on white paper, for a newsletter that was drawn for white.
+const MAIL_OWN = /^\s*(color|background(-color|-image)?|border(-(top|right|bottom|left))?(-color)?|text-shadow|box-shadow|-webkit-text-fill-color)\s*:/i;
+const mailCalm = (html) => html.replace(/(\sstyle\s*=\s*)("[^"]*"|'[^']*')/gi, (all, pre, v) => {
+  if (!/!\s*important/i.test(v)) return all;
+  let own = false;
+  const calm = v.slice(1, -1).split(';').map((d) => {
+    // a piece with no "name:" is the rest of the one before it (a data: address has a ; in it)
+    if (/^\s*[-a-z]+\s*:/i.test(d)) own = MAIL_OWN.test(d);
+    return own ? d.replace(/!\s*important/gi, '') : d;
+  }).join(';');
+  return pre + v[0] + calm + v[0];
+});
+function mailStyle(orig) {
+  const base = `img{max-width:100%;height:auto}img:not([src]),img[src=""]{display:none}table{max-width:100%}::-webkit-scrollbar{width:8px;height:8px}`;
+  const font = `font:14.5px/1.6 'Segoe UI Variable Text','Segoe UI',Arial,sans-serif;overflow-wrap:anywhere`;
+  if (orig) return `html{background:#fff;color:#1b1b1f;color-scheme:light}body{margin:18px 22px;${font}}a{color:#0b57d0}blockquote{margin:0 0 0 .8em;padding-left:.8em;border-left:2px solid rgba(0,0,0,.2);color:rgba(27,27,31,.72)}::-webkit-scrollbar-thumb{background:rgba(0,0,0,.22);border-radius:99px}` + base;
+  const hex = (x, d) => (/^#[0-9a-f]{6}$/i.test(x || '') ? x : d);
+  const t = shownTones();
+  const a = hex(t.a, '#121318'), b = hex(t.b, '#e6e7ec'), c = hex(t.c, b);
+  const n = parseInt(a.slice(1), 16);
+  const dark = 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) < 128;
+  // the same mix as the reader's card in ui.css (.mcard), so header and message are one sheet
+  const ground = `color-mix(in oklch,${a} 94%,${b})`;
+  const line = `color-mix(in oklch,${b} 22%,transparent)`;
+  return `@layer kani{body{${font}}blockquote{margin:0 0 0 .8em;padding-left:.8em;border-left:2px solid ${line};opacity:.78}`
+    + `html,body,body *,body *::before,body *::after{color:${b} !important;background-color:transparent !important;background-image:none !important;border-color:${line} !important;text-shadow:none !important;box-shadow:none !important;-webkit-text-fill-color:currentcolor !important;text-decoration-color:currentcolor !important}`
+    + `html{background-color:${ground} !important;color-scheme:${dark ? 'dark' : 'light'}}body{margin:0 !important;padding:20px 24px 28px !important}`
+    + `a[href],a[href] *{color:${c} !important;text-decoration:underline !important;text-underline-offset:2px}}`
+    + `::selection{background:${c};color:${a}}::-webkit-scrollbar-thumb{background:${line};border-radius:99px}` + base;
+}
 function serveMail(req) {
   const u = new URL(req.url);
   const html = mailPages.get(u.pathname.slice(1));
   if (html == null) return new Response('Gone', { status: 404 });
   const img = u.searchParams.get('img') === '1';
-  const page = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>html{background:#121318;color:#e6e7ec;color-scheme:dark}body{margin:18px 22px;font:14.5px/1.6 'Segoe UI Variable Text','Segoe UI',Arial,sans-serif;overflow-wrap:anywhere}a{color:#8eb8ff}img{max-width:100%;height:auto}img:not([src]),img[src=""]{display:none}table{max-width:100%}blockquote{margin:0 0 0 .8em;padding-left:.8em;border-left:2px solid rgba(255,255,255,.22);color:rgba(230,231,236,.72)}::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:99px}</style>` + html;
-  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:${img ? ' https: http:' : ''}` } });
+  const orig = u.searchParams.get('v') === 'orig';
+  const page = `<!doctype html><meta charset="utf-8"><base target="_blank"><style>${mailStyle(orig)}</style>` + (orig ? html : mailCalm(html));
+  return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:${img ? ' https: http:' : ''}` } });
 }
 async function mailOp(op) {
   // --do=mailtest: a made-up account and message, so reading and files can be pictured without signing in.
@@ -1007,7 +1043,11 @@ async function mailOp(op) {
     if (op.do === 'move') return { ok: true, box: op.to || 'Elsewhere', uid: 99, from: op.box };
     if (op.do === 'people') return [{ email: 'maya@example.com', name: 'Maya Okafor', w: 9 }, { email: 'mark.ellison@example.com', name: 'Mark Ellison', w: 4 }, { email: 'dana@example.com', name: 'Dana Whitfield', w: 3 }, { email: 'mom@example.com', name: 'Mom', w: 2 }, { email: 'quotes@example.com', name: 'Ruffin Road Metalworks', w: 0 }, { email: 'marketing@example.com', name: '', w: 0 }];
     if (op.do === 'read' && arg('slow')) return new Promise(() => {});
-    if (op.do === 'read') return { subject: 'Your quote, drawing and a walk-through', from: 'Ruffin Road Metalworks <quotes@example.com>', replyTo: 'quotes@example.com', to: 'sean@example.com', others: ['dana@example.com'], date: Date.now(), text: 'Hi Sean', remote: true, page: mailPage('<h2 style="font-family:Georgia">Quote 4127</h2><p>Hi Sean, the price for <b>50 brackets</b> is below. The drawing and a short video of the first piece are attached.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><td>Each</td><td>$7.24</td></tr><tr><td>Total</td><td>$362</td></tr></table><p><a href="https://example.com/">See it online</a></p><img src="https://example.com/track.png" width="1" height="1">'), files: [{ i: 0, name: 'first-piece.png', type: 'image/png', size: 482000, kind: 'image', src: 'data:image/png;base64,' + px }, { i: 1, name: 'bracket-drawing.pdf', type: 'application/pdf', size: 1240000, kind: 'pdf' }, { i: 2, name: 'walk-through.mp4', type: 'video/mp4', size: 18400000, kind: 'video' }, { i: 3, name: 'voice-note.m4a', type: 'audio/mp4', size: 640000, kind: 'audio' }, { i: 4, name: 'parts.step', type: 'application/octet-stream', size: 90000, kind: 'other' }], id: '<x@y>' };
+    // Message 3 is a newsletter drawn for white (its own style sheet, !important and all); message 2 is plain words.
+    if (op.do === 'read' && op.uid === 3) return { subject: 'Last call: 4 nights to Ensenada from $219', from: 'Carnival Cruise Line <offers@example.com>', replyTo: 'offers@example.com', to: 'sean@seankani.com', sentTo: 'sean@seankani.com', others: [], date: Date.now() - 5 * 3600000, text: 'Sail from Long Beach this winter.', remote: true, files: [], id: '<c@y>', page: mailPage('<html><head><style>.wrap{background:#f2f4f7}.btn{background:#0057b8 !important;color:#ffffff !important}.fine{color:#8a8f98 !important}</style></head><body bgcolor="#f2f4f7" style="margin:0"><table class="wrap" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px"><table width="560" bgcolor="#ffffff" cellpadding="0" cellspacing="0"><tr><td bgcolor="#0b2a4a" style="padding:28px 32px;color:#ffffff;font:700 28px Georgia,serif">4 nights to Ensenada<br><span style="font:400 15px Arial;color:#ffd24a">from $219 a person, sailing from Long Beach</span></td></tr><tr><td style="padding:24px 32px;font:15px/1.6 Arial,sans-serif;color:#222222"><p style="color:#000000 !important">Kids sail free on selected dates this winter, and your room upgrade is on us when you book before Friday.</p><table cellpadding="10" cellspacing="0" width="100%" style="border:1px solid #d9dde3"><tr bgcolor="#f7f8fa"><td><b>Dec 8</b></td><td>Long Beach to Ensenada</td><td align="right" style="color:#0057b8"><b>$219</b></td></tr><tr><td><b>Jan 12</b></td><td>Long Beach, Catalina, Ensenada</td><td align="right" style="color:#0057b8"><b>$264</b></td></tr></table><p><a class="btn" href="https://example.com/" style="display:inline-block;padding:12px 22px;border-radius:6px;text-decoration:none">See the dates</a></p><p class="fine" style="font-size:12px">You are getting this because you sailed with us in 2024.</p></td></tr></table></td></tr></table><img src="https://example.com/track.png" width="1" height="1"></body></html>') };
+    if (op.do === 'read' && op.uid === 2) return { subject: 'Lunch Thursday?', from: 'Maya Okafor <maya@example.com>', replyTo: 'maya@example.com', to: 'sean@example.com', others: [], date: Date.now() - 2.1 * 3600000, text: 'The place on Adams has a table at 12:30 if you can get out of the shop by noon. I can pick you up.\n\nIf Thursday is no good, Friday works too.\n\nMaya', remote: false, page: '', files: [], id: '<m@y>' };
+    // The quote is written the way mail programs write it: black words and white cells set on the parts themselves.
+    if (op.do === 'read') return { subject: 'Your quote, drawing and a walk-through', from: 'Ruffin Road Metalworks <quotes@example.com>', replyTo: 'quotes@example.com', to: 'sean@example.com', others: ['dana@example.com'], date: Date.now(), text: 'Hi Sean', remote: true, page: mailPage('<body bgcolor="#ffffff" text="#000000"><h2 style="font-family:Georgia;color:#000000">Quote 4127</h2><p style="color:#000000">Hi Sean, the price for <b>50 brackets</b> is below. The drawing and a short video of the first piece are attached.</p><table border="1" cellpadding="6" bgcolor="#ffffff" style="border-collapse:collapse;color:#111111 !important"><tr><td>Each</td><td>$7.24</td></tr><tr><td>Total</td><td>$362</td></tr></table><p><font color="#333333">Lead time is nine working days from your go-ahead. The price holds until 14 December.</font></p><p><a href="https://example.com/">See it online</a></p><p style="color:#000">Thanks,<br>Ines Ruffin</p><img src="https://example.com/track.png" width="1" height="1"></body>'), files: [{ i: 0, name: 'first-piece.png', type: 'image/png', size: 482000, kind: 'image', src: 'data:image/png;base64,' + px }, { i: 1, name: 'bracket-drawing.pdf', type: 'application/pdf', size: 1240000, kind: 'pdf' }, { i: 2, name: 'walk-through.mp4', type: 'video/mp4', size: 18400000, kind: 'video' }, { i: 3, name: 'voice-note.m4a', type: 'audio/mp4', size: 640000, kind: 'audio' }, { i: 4, name: 'parts.step', type: 'application/octet-stream', size: 90000, kind: 'other' }], id: '<x@y>' };
     return null;
   }
   if (op && op.do === 'reveal') return void (mailSaved.has(op.path) && revealFile(op.path));

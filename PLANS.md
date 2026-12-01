@@ -106,6 +106,16 @@ asks for something new. Order inside a section = build order.
 - [ ] Threads (replies grouped), read images on request (blocked by default, privacy), attachments open in a tab.
 - [ ] Unread count on the toolbar icon; a quiet Windows notification for new mail (optional).
 - [ ] Keyboard like Gmail: j/k move, e archive, r reply, c compose, / search.
+- [x] Split as three columns (11-30, unseen on real mail and in real Clear): a side column of folders with pictures
+      and counts (Inbox, Starred, Sent, Drafts, Snoozed, Archive, Spam, Trash), labels, then accounts and their
+      send-as addresses; under 1040px it folds back into the account and folder buttons. The list wears a head
+      (where you are, how much is new, Gmail's tabs). The open message is one card: subject, sender's letter, name
+      and address, To, the account, the time, a toolbar of pictures with words (words drop off as it narrows), files
+      as one line each. Nothing open says "Select a message to read". Check: `--do=mailtest` (message 3 is a
+      newsletter, 2 plain words), docked: `--uijs="movePanel('mail','right')"`.
+- [x] A message is always readable (11-30): the look's ground and ink go over whatever the sender set (main.js
+      `mailStyle`, a cascade layer plus `mailCalm` for !important written on the parts themselves). Original in the
+      toolbar shows it the sender's way on white paper, kept per sender (`kani_mail_orig`).
 - [x] Snooze (B, a button, or the list menu): gone until later today, tomorrow 8, the weekend or next week, then back at the top marked Back. A Snoozed row lists what is waiting. Kept on this computer only.
 - [ ] Outlook and iCloud accounts.
 
