@@ -202,18 +202,24 @@ function applyLook() {
   paintWash(tones);
 }
 // Gradient (Look > Colours): the window's ground drifts through three colours instead of being one. Each is the
-// ground at its own lightness, turned to another hue and given more colour: towards the accent from the top left,
-// towards the surface (or a step round the wheel) from the top right, the ground's own hue deepened from below. The
-// lightness hardly moves, so the ink reads on every part of it as it did on the plain ground; a stop that would
+// ground at its own lightness, given more colour and turned a short step round the wheel, never further: a step
+// towards the accent from the top left (22 to 32 degrees), a step the other way from the top right, the ground's own
+// hue deepened from below. So the drift is always the ground's own family of colours. (Until 12-01 the top left took
+// the accent's hue whole: Plum and peach got a dark orange there, 93 degrees from the plum, which over Clear's glass
+// turned the tab strip olive green; a look with a lime accent got a green corner on a violet ground.) A ground with
+// no colour of its own (graphite, black) has no hue to keep, so there the accent's hue is the middle of the three.
+// The lightness hardly moves, so the ink reads on every part of it as it did on the plain ground; a stop that would
 // cost the ink its contrast gives up colour until it does not.
 function washStops(t, k) {
   const A = Roll.lch(t.a);
   const acc = Roll.lch(t.c || t.b);
-  const sur = t.d ? Roll.lch(t.d) : null;
   const dark = A.L < 0.6;
   const own = Roll.ratio(t.b, t.a);
   const need = Math.min(own, Math.max(7, own * 0.82));
-  const far = (x, y) => Math.abs(((x - y + 540) % 360) - 180);
+  const mid = A.C >= 0.025 || acc.C <= 0.05 ? A.H : acc.H;
+  // which way round the accent lies from there, and how far (-180 to 180)
+  const to = acc.C > 0.05 ? ((acc.H - mid + 540) % 360) - 180 : 0;
+  const way = to < 0 ? -1 : 1;
   const stop = (H, more, dL) => {
     H = Roll.unmud(H, dark);
     const L = Math.max(0.03, Math.min(0.99, A.L + dL * k * (dark ? 1 : -0.6)));
@@ -223,9 +229,9 @@ function washStops(t, k) {
     return Roll.ratio(t.b, hex) < need ? t.a : hex;
   };
   return [
-    stop(acc.C > 0.05 ? acc.H : A.H + 46, 0.12, 0.03),
-    stop(sur && far(sur.H, A.H) > 14 ? sur.H : A.H - 38, 0.09, 0.012),
-    stop(A.H, 0.07, 0),
+    stop(mid + way * Math.max(22, Math.min(32, Math.abs(to))), 0.12, 0.03),
+    stop(mid - way * 26, 0.09, 0.012),
+    stop(mid, 0.07, 0),
   ];
 }
 // The colours last set by applyLook, as hex.

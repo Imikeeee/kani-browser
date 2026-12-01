@@ -9,6 +9,11 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 - Reference: the garden (Sean's favourite) until refs/ has pictures; fresh-eyes reviewer per verify skill 1b
 
 ## Breakages (trigger -> check, date)
+- tint sorting a fixed part -> a drawer or modal with no role must come out data-kg="O..." (solid in Clear), a fixed bar
+  under 140px "p...", an app in one fixed box "c..." (still glass); a part kept with display: none has no size when first
+  sorted, so open it by its class and look again (sitelook.js above(), rise()) (Dec 1)
+- Gradient in Clear -> picture it with See-through at 100% over a strongly coloured desktop: the strip has no wash there,
+  only the drift, so a stop far from the ground's hue or a thin top edge shows as the wrong colour (ui.js washStops) (Dec 1)
 - frosting anything in Clear -> backdrop-filter does nothing in a see-through (acrylic) window, what is behind stays sharp
   (tried in a bare window, Nov 30); blur the thing behind itself (the page pictures under a sheet) or make the surface dense (Nov 30)
 - a pop-up window of Windows' glass -> made with transparent: false and backgroundColor #00000000; with transparent: true

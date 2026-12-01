@@ -1631,10 +1631,15 @@ html.grad body:not(.planet, .wild) {
     radial-gradient(ellipse 120% 90% at 50% 122% in oklab, var(--g3), transparent 74%),
     var(--a);
 }
+/* Dense enough along the top that the tab strip is the look's colours and not the desktop's (12-01): with See-through
+   at 100% there is no wash, the drift was all the colour the strip had, and at 29% in the corners and next to none
+   in the middle a green desktop made the strip green on Plum and peach. The third layer fills the middle of the top
+   edge between the two corners. */
 html.grad body.clear {
   background:
-    radial-gradient(ellipse 78% 150% at 0% 0% in oklab, color-mix(in oklch, var(--g1) min(100%, calc(var(--wash, 24%) + var(--gk, 0) * 36%)), transparent), transparent 72%),
-    radial-gradient(ellipse 70% 140% at 100% 0% in oklab, color-mix(in oklch, var(--g2) min(100%, calc(var(--wash, 24%) + var(--gk, 0) * 30%)), transparent), transparent 68%),
+    radial-gradient(ellipse 78% 150% at 0% 0% in oklab, color-mix(in oklch, var(--g1) min(100%, calc(var(--wash, 24%) + var(--gk, 0) * 58%)), transparent), transparent 72%),
+    radial-gradient(ellipse 70% 140% at 100% 0% in oklab, color-mix(in oklch, var(--g2) min(100%, calc(var(--wash, 24%) + var(--gk, 0) * 52%)), transparent), transparent 68%),
+    radial-gradient(ellipse 64% 32% at 50% 0% in oklab, color-mix(in oklch, var(--g3) min(100%, calc(var(--wash, 24%) + var(--gk, 0) * 52%)), transparent), transparent),
     radial-gradient(ellipse 120% 90% at 50% 122% in oklab, color-mix(in oklch, var(--g3) min(100%, calc(var(--wash, 24%) + var(--gk, 0) * 24%)), transparent), transparent 74%),
     color-mix(in oklch, var(--a) var(--wash, 24%), transparent);
 }

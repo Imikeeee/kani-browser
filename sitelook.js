@@ -21,7 +21,7 @@ function tint(pal) {
   // same rules (K.shade: one sheet shared by every root, so a look switch still changes everything in one frame).
   // Closed roots are left alone: their makers shut them, and Kani's own marks on a page live in closed ones.
   const upOf = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
-  const OBS = { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected', 'aria-selected', 'data-selected', 'data-highlighted'] };
+  const OBS = { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'dark', 'theater', 'fullscreen', 'active', 'selected', 'aria-selected', 'data-selected', 'data-highlighted', 'open', 'aria-hidden', 'data-state'] };
   const shade = () => {
     if (!K.shade || K.css == null || K.shadeCss === K.css) return;
     K.shade.replaceSync(K.css);
@@ -134,6 +134,28 @@ function tint(pal) {
   // the screen: neutral grey whatever the look, and light grey when the read came out lighter than the glass is.)
   const pane = (g) => toward(mix(g, K.pal.a, 0.6), K.pal.a, K.pal.b, 4.5);
 
+  // Parts that open over the page with no ARIA role to say so (most drawers and modals a site builds itself). Until
+  // 12-01 only role="dialog" and the like counted, so a fixed slide-over drawer was sorted as a pinned bar (fixed, under
+  // half the window): a 0.55 pane in Clear, and the page's headlines ran straight through the drawer's words.
+  // The shape of a pop-out: no bar or toast (low), no round button (narrow), no side rail (YouTube's guide, X's left
+  // column), and not the whole page.
+  const panel = (w, h) => w >= 200 && h > 140 && !(w >= innerWidth * 0.92 && h >= innerHeight * 0.92) && !(h >= innerHeight * 0.6 && w < Math.max(300, innerWidth * 0.2));
+  // A fixed part: 'over' if it is a pop-out (a panel the site lifted above the page, or one with a drawer's shape:
+  // a fifth to most of the window wide, 40% of it high), 'layer' if it is the whole page lifted above the rest (a
+  // scrim, or the see-through holder a modal sits in), else null. The whole page in one fixed box that is not lifted
+  // (an app) is neither, so its ground still opens up.
+  const above = (el, cs) => {
+    const w = el.offsetWidth, h = el.offsetHeight;
+    if (!w || !h) return null; // not shown yet (display: none): asked again when it changes (rise())
+    const z = parseInt(cs.zIndex, 10) || 0;
+    if (w >= innerWidth * 0.92 && h >= innerHeight * 0.92) return z >= 5 ? 'layer' : null;
+    if (!panel(w, h)) return null;
+    return z >= 5 || (w >= 360 && w >= innerWidth * 0.2 && w <= innerWidth * 0.85 && h >= innerHeight * 0.4) ? 'over' : null;
+  };
+  // Inside such a layer: a box with a ground of its own is the modal or drawer itself.
+  const boxed = (el, bg) => !!bg && bg[3] >= 0.5 && panel(el.offsetWidth, el.offsetHeight);
+  const whole = (el) => el.offsetWidth >= innerWidth * 0.92 && el.offsetHeight >= innerHeight * 0.92;
+
   const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR', 'TITLE', 'NOSCRIPT']);
   const HOVER = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem]';
   const INLINE = new Set(['A', 'SPAN', 'B', 'I', 'EM', 'STRONG', 'SMALL', 'SUP', 'SUB', 'CODE', 'ABBR', 'CITE', 'LABEL', 'TIME', 'S', 'U', 'MARK', 'Q', 'KBD', 'VAR', 'BDI', 'BDO', 'FONT']);
@@ -176,8 +198,8 @@ function tint(pal) {
       // when it is the page's own colour (reception.sh's phone showed the $100 bill through its screen, 11-25).
       // Not inside a part that sticks or is fixed: that is a side column or a bar (YouTube's side menu went solid).
       front: cs.position === 'absolute' && !up.stuck && el.offsetWidth >= 120 && el.offsetHeight >= 120 && el.offsetWidth < innerWidth * 0.8,
-      // menus and dialogs that open over the page
-      over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || ''),
+      // menus and dialogs that open over the page, by their role; drawers and modals without one are found below
+      over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || '') || el.getAttribute('aria-modal') === 'true' || el.tagName === 'DIALOG',
       // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
       grad: /gradient\(/.test(cs.backgroundImage),
       // A banner drawn as a picture behind words (Fidelity's signed-in page, white fading to green, 11-26): the picture
@@ -188,6 +210,13 @@ function tint(pal) {
       // (not looked for on words and drawings: half the time of a first pass went on asking them)
       fade: !(el instanceof SVGElement) && !(INLINE.has(el.tagName) && cs.display === 'inline') && ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)),
     };
+    // A fixed pop-out with no role (above()), and a box inside a lifted whole-page layer.
+    o.fx = cs.position === 'fixed';
+    const k = o.fx && !root ? above(el, cs) : null;
+    o.layer = !!up.layer || k === 'layer';
+    if (!o.over && (k === 'over' || (up.layer && boxed(el, o.bg)))) o.over = true;
+    // the pop-out's own box (not what is in it, and not a scrim over the whole page): mark() makes its ground solid
+    o.top = o.over && !up.over && !whole(el);
     // Its text. The same colour as the part above it, as the site gave that part or as Kani has tinted it, is that
     // part's kind: whether the site wrote the colour again or it is inherited can not be told apart, and a word the
     // site wrote its colour on kept the site's colour (X's names and tabs stayed white on a light look). Any other
@@ -224,7 +253,30 @@ function tint(pal) {
     o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
     return true;
   };
-  // The kinds. Ground: m mask icon, o menu or dialog, l line, p pinned bar, f a box laid over other parts, c anything else; then how far it stands
+  // A fixed part that was no pop-out when first sorted and is one now: a drawer or modal the site keeps in the page
+  // with display: none (no size to judge then) and shows by a class. It and the sorted parts in it change kind; parts
+  // in it not sorted yet take it from the part above them as they are read.
+  const rise = (el, o, C, todo) => {
+    const k = above(el, C());
+    if (!k) return;
+    if (k === 'over') (o.over = true), (o.top = true), todo.push(el);
+    else o.layer = true;
+    for (const x of el.querySelectorAll('*')) {
+      const r = K.rec.get(x);
+      if (!r || r.over || r.svg) continue;
+      let u = upOf(x);
+      let ur = null;
+      for (let i = 0; u && i < 8 && !(ur = K.rec.get(u)); i++) u = upOf(u);
+      if (!ur) continue;
+      if (ur.over) r.over = true;
+      else if (ur.layer) {
+        r.layer = true;
+        if (boxed(x, r.bg)) r.over = r.top = true;
+      }
+      if (r.over) todo.push(x);
+    }
+  };
+  // The kinds. Ground: m mask icon, O the box of a menu, dialog, drawer or pop-out and o what is in it, l line, p pinned bar, f a box laid over other parts, c anything else; then how far it stands
   // from the page's ground (0 is the ground itself, 10 its ink) and how solid it is (of 20). Text: t and how strong
   // (0 like the ground, 10 the ink) or L for coloured words and links set apart; then how solid.
   const ATTRS = ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv', 'data-kl'];
@@ -238,7 +290,9 @@ function tint(pal) {
     if (o.pic) return ATTRS.forEach((a) => put(el, a, null)); // on a picture: as the site drew it
     let kg = null;
     const ki = o.ki || null;
-    if (o.bg && o.bg[3] > 0.05) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? 'o' : o.line ? 'l' : o.pinned ? 'p' : o.front ? 'f' : 'c') + q(away(o.bg), 10) + '-' + q(o.bg[3], 20);
+    // A pop-out's own box is solid even where the site made it part see-through for its frosting (a drawer at 80%
+    // over a blur): Clear has no frosting, and at 80% the page's words came through it.
+    if (o.bg && o.bg[3] > 0.05) kg = o.mask ? 'm' + (o.link ? 'L' : '') + '-' + q(o.bg[3], 20) : (o.over ? (o.top ? 'O' : 'o') : o.line ? 'l' : o.pinned ? 'p' : o.front ? 'f' : 'c') + q(away(o.bg), 10) + '-' + q(o.top && o.bg[3] >= 0.5 ? 1 : o.bg[3], 20);
     put(el, 'data-kg', kg);
     put(el, 'data-ki', ki);
     put(el, 'data-kb', o.bd && o.bw > 0 && o.bd[3] > 0.05 ? '' : null);
@@ -248,6 +302,10 @@ function tint(pal) {
     if (kg && kg[0] === 'p') {
       K.pins.add(el);
       bar(el);
+    } else if (K.pins.has(el)) {
+      // was a bar and is a pop-out now (rise()): the bar's painted glass would lie over the pop-out's ground
+      unbar(el);
+      K.pins.delete(el);
     }
   };
   // One element, read only: sorted if new, looked at again if already sorted. Writes are gathered in todo and lits.
@@ -266,7 +324,10 @@ function tint(pal) {
       if (!had) {
         const o = read(el, colors, C);
         if (o) (K.rec.set(el, o), todo.push(el), (fresh = true));
-      } else if (relook(el, had, C)) (todo.push(el), (fresh = true));
+      } else {
+        if (relook(el, had, C)) (todo.push(el), (fresh = true));
+        if (had.fx && !had.over && !had.layer) rise(el, had, C, todo);
+      }
       const o = K.rec.get(el);
       if (o && !o.pic && !o.svg && !o.mask) {
         const v = fresh ? null : lit(el, C);
@@ -409,7 +470,13 @@ function tint(pal) {
       const ground = P.d && dd >= 0.06 ? mix(P.d, P.b, Math.min(0.2, dd * 0.25)) : mix(P.a, P.b, Math.min(0.32, dd * 0.4));
       // Planet and Clear: whatever was the page's own ground opens up, so the world or the desktop shows through.
       const open = P.see && dd < 0.06;
-      if (type === 'o' || type === 'f') c = clear ? css(P.a, (light(P.a) > 0.5 ? 0.86 : 0.84) * al) : css(ground, al); // menus, dialogs and boxes over other parts never open up
+      // Menus, dialogs, drawers and pop-outs never open up. In Clear the box itself is the look's ground, solid: at
+      // 0.84 (until 12-01) the page's headlines ghosted through a drawer's words, and at 0.96 a big headline could
+      // still be made out. What is in the box is all but solid on top of it. A box laid over a picture stays the
+      // lighter pane.
+      if (type === 'O') c = clear ? css(P.a, al) : css(ground, al);
+      else if (type === 'o') c = clear ? css(P.a, 0.96 * al) : css(ground, al);
+      else if (type === 'f') c = clear ? css(P.a, (light(P.a) > 0.5 ? 0.86 : 0.84) * al) : css(ground, al);
       else if (clear && type === 'l') c = css(P.b, 0.14 * al); // a hairline or thin track is a crisp glass line
       // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the look's ground over the
       // glass (pane() above; bgRef is the glass as Kani has read it, else as guessed; bar() paints the same from the
