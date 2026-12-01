@@ -6100,6 +6100,66 @@ function keysBox(keys, set) {
   return [h('h2', { class: 'keyhead' }, 'Keys', reset), h('div', { class: 'keys' }, cells)];
 }
 
+// Look, Settings, Shields: your own filter lists (settings.filterLists, shield.js), and "Update lists now".
+// Adding or taking off a list rebuilds the blocker at once from what is kept; the button fetches everything again.
+function listsBox(set) {
+  const lists = () => S.settings.filterLists || [];
+  const rows = h('div', { class: 'flists' });
+  const note = h('p', { class: 'fnote', hidden: '' });
+  const say = (t, bad) => ((note.textContent = t), (note.hidden = !t), note.classList.toggle('bad', !!bad));
+  const input = h('input', { class: 'finput', type: 'url', placeholder: 'https://… filter list URL', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Filter list URL' });
+  const update = h('button', { class: 'opt', title: 'Fetch every list again, the built-in ones and yours, and rebuild the blocker' }, 'Update lists now');
+  let back = 0;
+  const run = async (cached) => {
+    clearTimeout(back);
+    update.disabled = true;
+    update.textContent = 'Updating…';
+    let r;
+    try {
+      r = await api.invoke('shield:refresh', { cached });
+    } catch (err) {
+      r = { ok: false, error: String((err && err.message) || err) };
+    }
+    r = r || { ok: false, error: 'Could not update' };
+    update.disabled = false;
+    update.textContent = r.ok ? 'Updated' : r.count ? 'Updated, with errors' : 'Update failed';
+    say(r.ok ? '' : r.error || 'Could not update', true);
+    back = setTimeout(() => (update.textContent = 'Update lists now'), 2600);
+  };
+  const save = (next) => ((S.settings.filterLists = next), set({ filterLists: next }), paint(), run(true));
+  const paint = () => {
+    rows.replaceChildren(
+      ...lists().map((u) =>
+        h('div', { class: 'flist', title: u }, h('span', null, u.replace(/^https:\/\//, '')), h('button', { class: 'fx', title: 'Remove', 'aria-label': 'Remove ' + u, onclick: () => save(lists().filter((x) => x !== u)) }, '×')),
+      ),
+    );
+    rows.hidden = !lists().length;
+  };
+  const add = () => {
+    const u = input.value.trim();
+    if (!u) return;
+    let ok = false;
+    try {
+      ok = new URL(u).protocol === 'https:';
+    } catch {}
+    if (!ok) return say('A list address starts with https://', true);
+    if (lists().includes(u)) return say('Already in your lists', true);
+    input.value = '';
+    save([...lists(), u]);
+  };
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && (e.preventDefault(), add()));
+  input.addEventListener('input', () => say(''));
+  update.addEventListener('click', () => run(false));
+  paint();
+  return [
+    h('h3', { class: 'fhead' }, 'Custom filter lists'),
+    h('div', { class: 'fadd' }, input, h('button', { class: 'opt', onclick: add }, 'Add')),
+    rows,
+    note,
+    h('div', { class: 'clear' }, update),
+  ];
+}
+
 function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl) {
   return [
       h(
@@ -6173,6 +6233,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       h('h2', null, 'Shields'),
       h('p', null, 'Tracker blocking (29/29), URL tracker stripping, HTTPS upgrades, cross-origin Referrer trim, Sec-GPC: 1, WebRTC IP lock, hardware sensor lockdown, and per-session anti-fingerprinting (Canvas, Audio, Battery).'),
       seg('shields', [[true, 'On'], [false, 'Off']]),
+      ...listsBox(set),
       h('h2', null, 'On startup'),
       h('p', null, 'Choose whether Kani reopens your previous tabs when it starts, or opens a fresh Home tab.'),
       seg('restoreSession', [[true, 'Restore last session'], [false, 'Fresh home']]),

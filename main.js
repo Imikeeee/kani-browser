@@ -81,7 +81,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, restoreSession: true, compactMode: false, keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, filterLists: [],restoreSession: true, compactMode: false, keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -4370,6 +4370,8 @@ function setupIpc() {
     // Not a setting: Look says it is waiting for a new shortcut (or has stopped waiting).
     if (patch && 'keyCapture' in patch) return void (keyCapture = !!patch.keyCapture);
     if (patch && 'keybinds' in patch) patch = { ...patch, keybinds: cleanBinds(patch.keybinds) };
+    // Your own filter lists (shield.js): https addresses only, each once, 30 at most.
+    if (patch && 'filterLists' in patch) patch = { ...patch, filterLists: [...new Set((Array.isArray(patch.filterLists) ? patch.filterLists : []).map((u) => String(u || '').trim()).filter(shield.httpsOnly))].slice(0, 30) };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     if (patch && 'workspaces' in patch) settings.workspaces = wsList();
     if (patch && 'compactMode' in patch) edgeWatch();
@@ -4647,6 +4649,9 @@ function setupIpc() {
     const host = t ? hostOf(t.url) : '';
     return { host, paused: settings.paused.includes(host), level: settings.paused.includes(host) ? 0 : (settings.light || []).includes(host) ? 1 : 2, ...shield.stats(t ? t.view.webContents.id : -1) };
   });
+  // Look, Settings, Shields, "Update lists now": every list fetched again and the engine rebuilt. cached: only what
+  // is not kept yet is fetched (a list was just added or taken off). Answers { ok, count, error }.
+  handle('shield:refresh', (o) => shield.refresh(settings.filterLists || [], !(o && o.cached)));
   handle('chat:opts', () => chat.options());
   // how much each account has left this week (usage.js): numbers only, never a sign-in
   handle('chat:usage', () =>
@@ -6377,6 +6382,7 @@ app.whenReady().then(async () => {
     // claudeFetch: a picture Claude was asked to save (claude.js picture), fetched by Kani itself, not by a page
     allow: (u) => claudeFetch.has(u) || signIn(u) || antiBot(u) || payment(u),
     light: (wc) => (settings.light || []).includes(hostOf(wc.getURL())),
+    lists: () => settings.filterLists || [],
     changed: () => soon || (soon = setTimeout(() => ((soon = 0), push()), 400)),
   });
 });

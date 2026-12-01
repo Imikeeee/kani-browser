@@ -3,6 +3,7 @@
 const { net, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const pages = new Map(); // webContents id -> { n, hosts: Map(host -> count) }
 let total = 0;
@@ -164,8 +165,125 @@ const settle = async (ms = 2500) => {
 let readyNow;
 const ready = new Promise((res) => (readyNow = res));
 
-async function init(ses, { dir, paused, skip, changed, allow = () => false, light = () => false, start = Promise.resolve() }) {
+// Your own filter lists (settings.filterLists, Look, Settings, Shields): any list written the way EasyList is, added
+// to the engine on top of the ones it comes with. Only https addresses are ever fetched. Each list's text is kept
+// in the profile (filterlists/) and fetched again once a week, or at once by "Update lists now" (refresh).
+const WEEK = 7 * 864e5;
+const LIST_MAX = 40e6; // characters: the largest lists in use are a few MB
+let opts = null; // what init was given: refresh builds its engine the same way
+const httpsOnly = (u) => {
+  try {
+    return new URL(String(u)).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+const listFile = (u) => path.join(opts.dir, 'filterlists', crypto.createHash('sha1').update(u).digest('hex') + '.txt');
+async function listText(u, fresh) {
+  const file = listFile(u);
+  if (!fresh) {
+    try {
+      if (Date.now() - fs.statSync(file).mtimeMs < WEEK) return await fs.promises.readFile(file, 'utf8');
+    } catch {}
+  }
+  const r = await net.fetch(u, { signal: AbortSignal.timeout(20000), redirect: 'follow' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!httpsOnly(r.url || u)) throw new Error('sent on to an address that is not https');
+  const text = await r.text();
+  if (text.length > LIST_MAX) throw new Error('too large');
+  if (/^\s*<(!doctype|html)/i.test(text)) throw new Error('a web page, not a filter list');
+  await fs.promises.mkdir(path.dirname(file), { recursive: true });
+  await fs.promises.writeFile(file, text);
+  return text;
+}
+// Adds each list to an engine. One that fails is named in errors and the rest go in all the same: a list that can
+// not be fetched now is read from its kept copy, however old, so a site being down takes nothing away.
+async function addLists(engine, urls, fresh) {
+  const errors = [];
+  let loaded = 0;
+  let filters = 0;
+  const list = [...new Set((Array.isArray(urls) ? urls : []).map((u) => String(u || '').trim()).filter(Boolean))];
+  const texts = await Promise.all(
+    list.map(async (u) => {
+      if (!httpsOnly(u)) return void errors.push(u + ': only https lists are fetched');
+      try {
+        return await listText(u, fresh);
+      } catch (err) {
+        errors.push(u + ': ' + String((err && err.message) || err));
+        try {
+          return await fs.promises.readFile(listFile(u), 'utf8');
+        } catch {}
+      }
+    }),
+  );
+  for (let i = 0; i < texts.length; i++) {
+    if (typeof texts[i] !== 'string') continue;
+    try {
+      const lines = texts[i].split(/\r?\n/);
+      engine.updateFromDiff({ added: lines });
+      loaded++;
+      filters += lines.filter((l) => l && l[0] !== '!' && l[0] !== '[').length;
+    } catch (err) {
+      errors.push(list[i] + ': ' + String((err && err.message) || err));
+    }
+  }
+  for (const e of errors) console.warn('shield: filter list', e);
+  return { loaded, filters, errors };
+}
+
+// The engine with the lists it comes with (EasyList, EasyPrivacy and the rest), from file if it is there.
+async function build(file) {
+  const { ElectronBlocker } = require('@ghostery/adblocker-electron');
+  const engine = await ElectronBlocker.fromPrebuiltAdsAndTracking((u, o) => net.fetch(u, o), {
+    path: file,
+    read: fs.promises.readFile,
+    write: fs.promises.writeFile,
+  });
+  const { allow, skip, paused, light, changed } = opts;
+  const before = engine.onBeforeRequest;
+  engine.onBeforeRequest = (d, cb) => {
+    let through = true; // a tab that closed meanwhile can not be asked: its request goes on unchecked
+    try {
+      through = !!(allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents, topOf(d)))));
+    } catch {}
+    return through ? cb({}) : before(d, cb);
+  };
+  const cosmetic = engine.onInjectCosmeticFilters;
+  engine.onInjectCosmeticFilters = (e, url, msg) => {
+    if (process.argv.includes('--nocosmetic')) return;
+    if (!/^https?:/.test(url) || skip(e.sender) || paused(e.sender) || light(e.sender)) return; // light: this site keeps its own boxes, only requests are stopped
+    // Hiding ad boxes with CSS is safe everywhere. Scripts that change how a page's own code runs are not:
+    // sites' bot checks notice them (X refused every sign-in). So scripts only go into the few sites whose
+    // ads cannot be stopped any other way.
+    if (SCRIPTED.test(site(url))) return cosmetic(e, url, msg);
+    const wc = e.sender;
+    return cosmetic({ frameId: e.frameId, processId: e.processId, sender: { insertCSS: (...a) => wc.insertCSS(...a), executeJavaScript: () => Promise.resolve() } }, url, msg);
+  };
+  engine.on('request-blocked', (req) => {
+    total++;
+    if (req.tabId != null) {
+      const p = page(req.tabId);
+      p.n++;
+      const host = (req.hostname || '').replace(/^www\./, '') || 'unknown';
+      p.hosts.set(host, (p.hosts.get(host) || 0) + 1);
+    }
+    changed();
+  });
+  return engine;
+}
+// How many lists the engine comes with, for the count refresh gives back.
+const builtIn = () => {
+  try {
+    return require('@ghostery/adblocker-electron').adsAndTrackingLists.length;
+  } catch {
+    return 0;
+  }
+};
+
+// lists(): the addresses of your own filter lists, as they are now.
+async function init(ses, { dir, paused, skip, changed, allow = () => false, light = () => false, lists = () => [], start = Promise.resolve() }) {
   skipNow = skip;
+  opts = { dir, paused, skip, changed, allow, light };
   // What the library's enableBlockingInSession does, set up now with stand-ins that wait for the engine.
   ses.registerPreloadScript({ type: 'frame', filePath: require.resolve('@ghostery/adblocker-electron-preload') });
   ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', async (e, url, msg) => (await ready, engineNow ? engineNow.onInjectCosmeticFilters(e, url, msg) : undefined));
@@ -176,53 +294,64 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false, ligh
   const file = path.join(dir, 'blocklists.bin');
   try {
     const age = Date.now() - fs.statSync(file).mtimeMs;
-    if (age > 7 * 864e5) fs.unlinkSync(file);
+    if (age > WEEK) fs.unlinkSync(file);
   } catch {}
+  let engine = null;
   try {
-    const { ElectronBlocker } = require('@ghostery/adblocker-electron');
-    const engine = await ElectronBlocker.fromPrebuiltAdsAndTracking((u, o) => net.fetch(u, o), {
-      path: file,
-      read: fs.promises.readFile,
-      write: fs.promises.writeFile,
-    });
-    const before = engine.onBeforeRequest;
-    engine.onBeforeRequest = (d, cb) => {
-      let through = true; // a tab that closed meanwhile can not be asked: its request goes on unchecked
-      try {
-        through = !!(allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents, topOf(d)))));
-      } catch {}
-      return through ? cb({}) : before(d, cb);
-    };
-    const cosmetic = engine.onInjectCosmeticFilters;
-    engine.onInjectCosmeticFilters = (e, url, msg) => {
-      if (process.argv.includes('--nocosmetic')) return;
-      if (!/^https?:/.test(url) || skip(e.sender) || paused(e.sender) || light(e.sender)) return; // light: this site keeps its own boxes, only requests are stopped
-      // Hiding ad boxes with CSS is safe everywhere. Scripts that change how a page's own code runs are not:
-      // sites' bot checks notice them (X refused every sign-in). So scripts only go into the few sites whose
-      // ads cannot be stopped any other way.
-      if (SCRIPTED.test(site(url))) return cosmetic(e, url, msg);
-      const wc = e.sender;
-      return cosmetic({ frameId: e.frameId, processId: e.processId, sender: { insertCSS: (...a) => wc.insertCSS(...a), executeJavaScript: () => Promise.resolve() } }, url, msg);
-    };
-    engine.on('request-blocked', (req) => {
-      total++;
-      if (req.tabId != null) {
-        const p = page(req.tabId);
-        p.n++;
-        const host = (req.hostname || '').replace(/^www\./, '') || 'unknown';
-        p.hosts.set(host, (p.hosts.get(host) || 0) + 1);
-      }
-      changed();
-    });
-    engineNow = engine;
+    engine = await build(file);
+    if (!engineNow) engineNow = engine; // a refresh that finished first stands
     state = 'ready';
   } catch (err) {
-    state = 'error';
-    error = String((err && err.message) || err);
+    if (!engineNow) {
+      state = 'error';
+      error = String((err && err.message) || err);
+    }
   }
   readyNow();
   letGo();
   changed();
+  // Your own lists go in once the engine is at work, so a slow or dead list never keeps a page waiting.
+  if (engine && engineNow === engine) {
+    try {
+      await addLists(engine, lists(), false);
+    } catch {}
+  }
+}
+
+// "Update lists now" (IPC shield:refresh): everything fetched again and a new engine put in the old one's place.
+// fresh false: only what is not kept yet is fetched (a list just added or taken off), the rest read from the profile.
+// Gives { ok, count, error }: count is how many lists the engine now holds. A list of yours that failed is named in
+// error (ok false) and the engine is still changed for the rest; if the engine itself could not be built, the one
+// at work stays as it was.
+let busy = Promise.resolve();
+const refresh = (customUrls, fresh = true) => {
+  const run = busy.then(() => rebuild(customUrls, fresh)).catch((err) => ({ ok: false, count: 0, error: String((err && err.message) || err) }));
+  busy = run;
+  return run;
+};
+async function rebuild(urls, fresh) {
+  if (!opts) return { ok: false, count: 0, error: 'Shields have not started yet' };
+  const file = path.join(opts.dir, 'blocklists.bin');
+  let engine;
+  try {
+    if (fresh) {
+      // built beside the kept one, which is only replaced once the new one is whole
+      const tmp = file + '.new';
+      await fs.promises.rm(tmp, { force: true });
+      engine = await build(tmp);
+      await fs.promises.rename(tmp, file);
+    } else engine = await build(file);
+  } catch (err) {
+    return { ok: false, count: 0, error: 'Built-in lists: ' + String((err && err.message) || err) };
+  }
+  const r = await addLists(engine, urls, fresh);
+  engineNow = engine;
+  state = 'ready';
+  error = '';
+  readyNow();
+  letGo();
+  opts.changed();
+  return { ok: !r.errors.length, count: builtIn() + r.loaded, filters: r.filters, error: r.errors.join('; ') };
 }
 
 // A new page starts counting from nothing.
@@ -240,4 +369,4 @@ const also = (ses) => {
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBefore);
   ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeaders);
 };
-module.exports = { init, also, reset, count, stats, first, again, settle, site, topOf, HOLD_MS, HIDE };
+module.exports = { init, also, refresh, httpsOnly, reset, count, stats, first, again, settle, site, topOf, HOLD_MS, HIDE };

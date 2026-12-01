@@ -755,6 +755,21 @@ body.clear .mday { background: color-mix(in oklch, var(--a) 92%, transparent); }
 /* ---------- blocking ---------- */
 
 .look .clear { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Look, Settings, Shields: your own filter lists */
+.fadd { display: flex; gap: 8px; max-width: 520px; }
+.finput { flex: 1; min-width: 0; height: 32px; padding: 0 12px; border-radius: 8px; background: var(--a2); color: var(--b); font: inherit; user-select: text; }
+.finput::placeholder { color: var(--b2); opacity: .7; }
+.finput:focus { outline: 2px solid var(--c); }
+.flists { display: grid; gap: 2px; max-width: 520px; margin-top: 8px; }
+.flist { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 12px; border-radius: 6px; font-size: 12.5px; color: var(--b2); transition: background .15s; }
+.flist:hover { background: var(--a2); color: var(--b); }
+.flist span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.flist .fx { flex: none; width: 28px; height: 28px; border-radius: 6px; font-size: 16px; line-height: 1; color: var(--b2); transition: background .15s; }
+.flist .fx:hover { background: var(--a3); color: var(--b); }
+.look p.fnote { max-width: 520px; margin: 8px 0 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.look p.fnote.bad { color: var(--c); }
+.fadd + .flists + .fnote + .clear { margin-top: 10px; }
+.look .opt:disabled { opacity: .6; cursor: default; }
 #b-shield.n, #b-down.n, #b-jobs.n { display: flex; align-items: center; width: auto; padding: 0 9px 0 7px; gap: 5px; }
 #b-shield.n::after, #b-down.n::after, #b-jobs.n::after { content: attr(data-n); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #sheet.jobs:not(.full) { width: 430px; }
