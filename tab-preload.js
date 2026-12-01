@@ -10,12 +10,19 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 // site's scripts and a word from Kani (dom-ready), which kept pages blank twice as long as untinted (Reddit 1.4 s
 // against 0.7). Parts the site adds later are sorted before they are drawn. Kani's own word at dom-ready still
 // comes, and puts the tint on if this did not.
+// First paint (__kani_pre, 12-01): while it is held the page stands on the very ground the tint will give it
+// (early.ground: the look's ground, thin in Clear and Planet), not on nothing. Before, a held page was the bare
+// glass or world and the look's wash came on with the tint: a blink of another brightness on every page. The rule
+// lets go by itself the moment the page is marked data-kin, where the tint's own sheet says the same colour.
+// Put in with insertCSS and not as a style element: there is no document to put one into this early, and a site's
+// own rules for what may be styled (its CSP) or its rebuilt head can not take this away.
 try {
   // The page's own ground is painted under everything even while the page is invisible (Wikipedia's grey), so it goes too.
   const held = 'html:not([data-kin]):not(#__kani_)';
-  const early = window.top === window && ipcRenderer.sendSync('page:early');
+  const early = window.top === window && ipcRenderer.sendSync('page:early', location.href);
   if (early) {
-    webFrame.insertCSS(`${held}{opacity:0;animation:__kani_show 0s 2.5s forwards}${held},${held} body{background:transparent!important}html[data-kin]{transition:opacity .1s ease-out}@keyframes __kani_show{to{opacity:1}}`);
+    const ground = /^rgba\([\d.,]+\)$/.test(early.ground || '') ? early.ground : 'transparent';
+    webFrame.insertCSS(`${held}{opacity:0;animation:__kani_show 0s 2.5s forwards}${held}{background:${ground}!important}${held} body{background:transparent!important}html[data-kin]{transition:opacity .1s ease-out}@keyframes __kani_show{to{opacity:1}}`);
     if (early.src && contextBridge.executeInMainWorld) {
       const go = new Function('pal', `return (${early.src})(pal)`);
       // style sheets the page is still waiting for: sorted against them missing, everything came out wrong
@@ -29,6 +36,13 @@ try {
       requestAnimationFrame(frame);
     }
   }
+} catch {}
+
+// Shields: the commonest ad boxes are closed up before anything is drawn (shield.js HIDE; main.js page:hide gives
+// the sheet, or nothing where Shields leaves a page alone). One fixed sheet, no script watching the page.
+try {
+  const hide = /^https?:$/.test(location.protocol) && ipcRenderer.sendSync('page:hide', location.href);
+  if (hide && typeof hide === 'string') webFrame.insertCSS(hide, { cssOrigin: 'user' });
 } catch {}
 
 // Shields: fingerprint noise. Sites tell browsers apart by what this PC draws and plays: the same hidden picture or

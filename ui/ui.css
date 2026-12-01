@@ -2084,6 +2084,21 @@ body.glass .claude :is(.mc-new, .mc-bar, .ag, .hs), body.clear .claude :is(.mc-n
 .claude .hs-msg p, .claude .hs-msg .md { line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
 .claude .hs-msg.me p { white-space: pre-wrap; color: var(--b2); }
 .claude .hub-all { align-self: flex-start; padding: 4px 2px; font-size: 12px; color: var(--b2); }
+/* Hub: Connect any AI (MCP). One of Hub's own rows; Connected takes the accent, Ready is a ring waiting. */
+.claude .hs.mcp { margin-bottom: 4px; }
+.claude .hs.mcp .hs-meta { white-space: normal; }
+.claude .hs.mcp .ag-state i { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+.claude .hs.mcp.on .ag-state { color: var(--c); }
+.claude .hs.mcp.on .ag-state i { background: currentColor; box-shadow: none; }
+.claude .mcp-steps { margin: 0; padding: 0; list-style: none; counter-reset: mcp; display: flex; flex-direction: column; gap: 8px; }
+.claude .mcp-steps li { counter-increment: mcp; display: grid; grid-template-columns: 20px 1fr; column-gap: 8px; font-size: 12.5px; line-height: 1.4; }
+.claude .mcp-steps li::before { content: counter(mcp); grid-row: 1 / 3; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 650; color: var(--c); box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--c) 55%, transparent); }
+.claude .mcp-steps b { font-weight: 600; color: var(--b); }
+.claude .mcp-steps span { color: var(--b2); }
+.claude .mcp-path { display: block; padding: 7px 10px; border-radius: 8px; background: color-mix(in oklch, var(--b) 5%, transparent); color: var(--b2); font: 11.5px/1.4 'Cascadia Mono', Consolas, monospace; overflow-wrap: anywhere; user-select: text; }
+/* Report a bug: there when wanted, quiet until then */
+#tools #b-bug { opacity: .6; }
+#tools #b-bug:hover, #tools #b-bug:focus-visible { opacity: 1; }
 /* docked (narrow): what it is and when go under the title */
 @container (max-width: 560px) {
   .claude .hs-meta { flex-basis: 100%; max-width: none; padding-left: 86px; }

@@ -1171,11 +1171,16 @@ const EXT_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif:
 ipcMain.on('page:hasAtrium', (e) => { e.returnValue = hasAtrium(); });
 // A page asks, before anything of it is drawn, whether Kani will tint it (tab-preload.js then holds it back until the
 // tint is on). Only a tab's own top page.
-ipcMain.on('page:early', (e) => {
+// href: the page's own word for where it is. This early the frame can still carry the last page's address (or
+// none, in a new tab), and a tinted site then came up untinted first: its own white until dom-ready.
+ipcMain.on('page:early', (e, href) => {
   const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
-  const url = (e.senderFrame && e.senderFrame.url) || '';
-  // the tint itself and the look, so the page can put it on in its first frame (tab-preload.js)
-  e.returnValue = t && !t.app && e.senderFrame && !e.senderFrame.parent && isWeb(url) && lookOf(url) === 'tint' ? { src: sitelook.source(), pal: lookPal() } : false;
+  const url = (typeof href === 'string' && isWeb(href) && href) || (e.senderFrame && e.senderFrame.url) || '';
+  if (!(t && !t.app && e.senderFrame && !e.senderFrame.parent && isWeb(url) && lookOf(url) === 'tint')) return (e.returnValue = false);
+  // the tint itself and the look, so the page can put it on in its first frame (tab-preload.js); ground: what the
+  // page's first paint stands on while it waits, the very colour the tint then gives it
+  const pal = lookPal();
+  e.returnValue = { src: sitelook.source(), pal, ground: sitelook.ground(pal) };
 });
 // Shields: the number a page's fingerprint noise is made from (harden.js key, tab-preload.js farble). 0, no noise,
 // for Kani's own pages, this PC's, and the pages blocking leaves alone too: a site you let through, sign-ins,
@@ -1190,6 +1195,21 @@ ipcMain.on('page:farble', (e) => {
     if (settings.shields !== false) k = harden.key(e.sender.session, at(f && f.top) || e.sender.getURL(), at(f), shield.site, shieldsOff);
   } catch {}
   e.returnValue = k;
+});
+// Shields: the sheet that closes up the commonest ad boxes (shield.js HIDE), for a page or a frame in it, before
+// anything of it is drawn. Nothing where the engine's own hiding stays off too: Shields off, a site you let through
+// or set to light, sign-ins, checkouts, and the bot checks and payment boxes inside any page.
+ipcMain.on('page:hide', (e, href) => {
+  let css = '';
+  try {
+    const f = e.senderFrame;
+    const own = (typeof href === 'string' && isWeb(href) && href) || (f && f.url) || '';
+    const top = f && f.parent ? (f.top && f.top.url) || e.sender.getURL() : own;
+    const t = [...tabs.values()].find((x) => x.view.webContents === e.sender);
+    const on = settings.shields !== false && !process.argv.includes('--nocosmetic') && t && !t.app && isWeb(own) && isWeb(top);
+    if (on && !shieldsOff(top, true) && !(settings.light || []).includes(hostOf(top)) && (own === top || !shieldsOff(own, false))) css = shield.HIDE;
+  } catch {}
+  e.returnValue = css;
 });
 // a page's "choose file": Atrium picks, the files are read here and handed to the page as if chosen in Windows' window
 ipcMain.handle('page:pickFiles', async (e, o) => {
@@ -4475,6 +4495,29 @@ function setupIpc() {
     if (op.do === 'stop') return localServers.stop(op.id);
     return localServers.list();
   });
+  // Hub's "Connect any AI (MCP)" card: what to paste into an AI app's MCP config, and whether one is connected.
+  // kani-mcp.js must be a real file node can run: in the built app it sits inside app.asar, so a copy is kept in
+  // the profile (written again when Kani's own has changed).
+  handle('mcp', (op = {}) => {
+    let script = path.join(__dirname, 'kani-mcp.js');
+    if (/\.asar([\\/]|$)/i.test(__dirname)) {
+      const out = file('kani-mcp.js');
+      try {
+        const src = fs.readFileSync(script);
+        if (!fs.existsSync(out) || !fs.readFileSync(out).equals(src)) fs.writeFileSync(out, src);
+        script = out;
+      } catch {}
+    }
+    const door = file('claude-door.json');
+    const usual = path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'Kani', 'claude-door.json');
+    const fwd = (p) => p.replace(/\\/g, '/');
+    const server = { command: 'node', args: [fwd(script)] };
+    // a profile somewhere else than the usual place: the script is told where the door is
+    if (path.resolve(door).toLowerCase() !== path.resolve(usual).toLowerCase()) server.env = { KANI_DOOR: fwd(door) };
+    const json = JSON.stringify({ mcpServers: { kani: server } }, null, 2);
+    if (op.do === 'copy') clipboard.writeText(json);
+    return { path: fwd(script), json, hands: settings.claudeHands !== false, ...claude.door() };
+  });
   handle('md:list', () => {
     const parentDir = process.env.KANI_PROJECTS_DIR || path.dirname(__dirname);
     const roots = [
@@ -5053,6 +5096,36 @@ function shotRun() {
       setTimeout(() => console.log('TR lang before', tabs.get(order[0]).lang), 5500);
       setTimeout(() => translateTab(order[0]), 6000);
       setTimeout(() => { const t = tabs.get(order[0]); console.log('TR after', t.tr && t.tr.state, 'lang', t.lang); }, 11000);
+    }
+    // --do=shadow: Claude reads and uses tools/shadow-test.html, whose words and buttons sit inside open shadow roots
+    // (as Reddit's and X's chat do): prints what read, the screen and controls find, presses a button and types into
+    // a field inside the roots (the third thing is named by what its slot is handed), and what the page heard. Also who the door says is connected (Hub's MCP card).
+    else if (act === 'shadow') {
+      const C = (ask) => claude.test(claudeHooks(), ask);
+      setTimeout(async () => {
+        try {
+          const r = await C({ do: 'open', url: pathToFileURL(path.join(__dirname, 'tools', 'shadow-test.html')).href, newTab: true });
+          const id = r.id;
+          const has = (text, ...words) => words.map((w) => (String(text || '').includes(w.replace(/^!/, '')) === !w.startsWith('!') ? 'ok' : 'WRONG') + ' ' + w).join(', ');
+          console.log('SHADOW screen:', has(r.text, 'Light paragraph', 'Slotted title', 'Shadow byline', 'Shadow comment two', '!HIDDEN WORDS', '!CLOSED WORDS'));
+          const full = await C({ do: 'read', tab: id, full: true });
+          console.log('SHADOW read:', has(full.text, 'Light heading', 'Slotted title', 'Slotted body', 'Shadow byline', 'Shadow comment one', 'Shadow comment two', '!HIDDEN WORDS', '!CLOSED WORDS'), '| text:', JSON.stringify(full.text));
+          const c = await C({ do: 'controls', tab: id });
+          const items = (c.controls && c.controls.items) || [];
+          console.log('SHADOW controls:', JSON.stringify(items.map((x) => x.n + ' ' + x.kind + ' ' + x.name)));
+          const num = (re) => (items.find((x) => re.test(x.name)) || {}).n;
+          const say = (what, x) => console.log('SHADOW', what + ':', x.error || x.did || 'ok');
+          say('click the button in a root', await C({ do: 'click', tab: id, n: num(/upvote/i) }));
+          say('type in a root inside a root', await C({ do: 'type', tab: id, n: num(/reply in nested/i), text: 'hello roots' }));
+          console.log('SHADOW page heard:', JSON.stringify(await tabs.get(id).view.webContents.executeJavaScript('out.textContent')));
+          // one app that is running (this very process) and one that is gone: only the first is at the door
+          await C({ do: 'hello', pid: process.pid, client: 'claude-code' });
+          await C({ do: 'hello', pid: 999999, client: 'gone-app' });
+          console.log('SHADOW door:', JSON.stringify(claude.door()));
+        } catch (e) {
+          console.log('SHADOW failed:', String((e && e.stack) || e));
+        }
+      }, 4000);
     }
     // --do=hands: Claude's hands on tools/hands-test.html (a job form) in a tab of its own: fills the name, picks a
     // country, ticks a checkbox drawn by the site, searches, is refused a password, then presses Submit, which
@@ -5637,6 +5710,23 @@ function stripTrackers(raw) {
   } catch { return null; }
 }
 
+// Kani Shields: is this a page asking another company for something (harden.js thirdParty has the rules)?
+// Who asks is the frame the request comes from, else what the request itself says (origin: its Origin header, or
+// its referrer). Kani's own windows and fetches are never looked at.
+function otherCompany(d, origin) {
+  try {
+    if (settings.shields === false || !d.webContents || ctxOf(d.webContents)) return false;
+    let from = '';
+    try {
+      const f = d.frame;
+      from = f ? (isWeb(f.origin) ? f.origin : isWeb(f.url) ? f.url : '') : '';
+    } catch {}
+    return harden.thirdParty(d.resourceType, d.url, from || origin || d.referrer || '', shield.topOf(d), shield.site, shieldsOff);
+  } catch {
+    return false;
+  }
+}
+
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   setupSes = (ses) => {
@@ -5650,6 +5740,8 @@ app.whenReady().then(async () => {
       for (const k of Object.keys(headers)) if (/^(sec-ch-ua|user-agent$)/i.test(k)) delete headers[k];
       headers['User-Agent'] = FIREFOX;
     }
+    // cookies stay home when a page asks another company for something (harden.js thirdParty)
+    if (otherCompany(d, headers.Origin || headers.origin)) for (const k of Object.keys(headers)) if (/^cookie$/i.test(k)) delete headers[k];
     if (settings.shields !== false) {
       headers['Sec-GPC'] = '1';
       // a site that asked for the memory hint gets what the page is told (tab-preload.js farble)
@@ -5867,6 +5959,7 @@ app.whenReady().then(async () => {
         for (const [id, t] of tabs) if (t.view.webContents === wc) (enter(t.w), closeTab(id));
       },
       getWindow: () => win,
+      settle: () => shield.settle(),
     }).catch(() => {});
   }, 800);
   loadData();
@@ -5917,6 +6010,8 @@ app.whenReady().then(async () => {
   setTimeout(painted, 1500);
   // Sign-in addresses keep every parameter (this stripping never ran before Dec 1, and logins are what such things break).
   shield.first((d) => harden.rewrite(d, settings.shields !== false, (u) => (signIn(u) ? null : stripTrackers(u))));
+  // and another company may not set a cookie from inside a page either
+  shield.again((d) => (otherCompany(d) ? harden.without(d.responseHeaders, 'set-cookie') : null));
   shield.init(ses, {
     dir: app.getPath('userData'),
     start: firstPaint,

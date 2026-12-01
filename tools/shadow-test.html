@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Shadow test</title>
+<!-- For --do=shadow (main.js): a page whose words and buttons sit inside open shadow roots, the way Reddit's posts
+     and X's chat do, with a slot, a root inside a root, hidden words and a closed root. -->
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; }
+</style>
+<body>
+<h1>Light heading</h1>
+<p>Light paragraph the page itself wrote.</p>
+<x-post>
+  <span slot="title">Slotted title from the page</span>
+  <p>Slotted body text from the page.</p>
+</x-post>
+<x-closed></x-closed>
+<pre id="out"></pre>
+<script>
+  const out = document.getElementById('out');
+  customElements.define('x-inner', class extends HTMLElement {
+    constructor() {
+      super();
+      const r = this.attachShadow({ mode: 'open' });
+      r.innerHTML = '<input placeholder="Reply in nested shadow"><button><slot>Send reply</slot></button>';
+      r.querySelector('input').addEventListener('input', (e) => (out.textContent = out.textContent.replace(/typed:[^|]*\|/, '') + 'typed:' + e.target.value + '|'));
+      r.querySelector('button').addEventListener('click', () => (out.textContent += 'sent|'));
+    }
+  });
+  customElements.define('x-post', class extends HTMLElement {
+    constructor() {
+      super();
+      const r = this.attachShadow({ mode: 'open' });
+      r.innerHTML = `<style>.hide { display: none } article { border: 1px solid #ccc; padding: 12px; border-radius: 8px }</style>
+<article>
+  <h2><slot name="title"></slot></h2>
+  <div>Shadow byline: posted by kani_tester in r/shadow, 4 hours ago.</div>
+  <slot></slot>
+  <p>Shadow comment one: these words are drawn inside an open shadow root, so nothing asked of the document finds them. A reader that only takes the page's innerText is told this post has a title, one line, and nothing else.</p>
+  <p>Shadow comment two: a second paragraph, to be sure a good deal more is found inside the root than outside it.</p>
+  <span class="hide">HIDDEN WORDS</span>
+  <button id="up" aria-label="">Upvote in shadow</button>
+  <x-inner></x-inner>
+</article>`;
+      r.getElementById('up').addEventListener('click', () => (out.textContent += 'upvoted|'));
+    }
+  });
+  customElements.define('x-closed', class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'closed' }).innerHTML = '<p>CLOSED WORDS</p><button>Closed button</button>';
+    }
+  });
+</script>
+</body>

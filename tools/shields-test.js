@@ -26,6 +26,7 @@ const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_r, no) => se
 const plain = new Set();
 const off = (url, top) => (top ? signIn(url) || shopping(url) : signIn(url) || antiBot(url) || payment(url));
 ipcMain.on('page:early', (e) => (e.returnValue = false));
+ipcMain.on('page:hide', (e) => (e.returnValue = plain.has(e.sender.id) ? '' : shield.HIDE));
 ipcMain.on('page:hasAtrium', (e) => (e.returnValue = false));
 ipcMain.on('page:prompt', (e) => (e.returnValue = null));
 ipcMain.on('page:farble', (e) => {
@@ -77,7 +78,11 @@ const FP = `(async () => {
   const b2 = await ac2.startRendering(); const c2 = new Float32Array(5000); b2.copyFromChannel(c2, 0); const g2 = b2.getChannelData(0);
   const f = document.createElement('iframe'); document.body.appendChild(f);
   const fw = f.contentWindow;
+  const ad = document.createElement('ins'); ad.className = 'adsbygoogle'; ad.style.cssText = 'display:block;width:300px;height:250px'; document.body.appendChild(ad);
+  const vid = document.createElement('div'); vid.setAttribute('data-testid', 'placementTracking'); vid.style.height = '40px'; vid.textContent = 'a video'; document.body.appendChild(vid);
+  const promo = document.createElement('div'); promo.setAttribute('data-testid', 'placementTracking'); promo.innerHTML = '<div><article style="height:40px">a promoted post</article></div>'; document.body.appendChild(promo);
   return {
+    adBox: ad.offsetHeight, vidBox: vid.offsetHeight, promoBox: promo.offsetHeight,
     href: location.href, secure: isSecureContext,
     url, again: again === url, px, pxSame: px.join() === px2.join(), blobSame: blobUrl === url, offUrl, one,
     audio, all, copySame: cp.every((v, i) => v === d[i]), againSame: Array.from(d2).every((v, i) => v === all[i]),
@@ -118,7 +123,7 @@ const diff = (a, b) => {
 };
 
 // Goes to an address and waits until a page has arrived, then a moment for its title. Not loadURL's own promise:
-// with no blocking engine in this test shield.js holds a page's icon request, and that promise waits on it.
+// with no blocking engine in this test shield.js holds a page's icon request (for HOLD_MS), and that promise waits on it.
 function visit(wc, url, want, ms = 25000) {
   return new Promise((done) => {
     const end = (ok) => (clearTimeout(timer), wc.off('did-navigate', seen), setTimeout(() => done(ok), 400));
@@ -174,6 +179,30 @@ app.whenReady().then(async () => {
     check('no noise on sign-ins, or in bot-check and payment frames', K('https://x.com/i/flow/login') === 0 && K('https://news.example/', 'https://challenges.cloudflare.com/turnstile') === 0 && K('https://news.example/', 'https://js.stripe.com/v3') === 0 && K('https://news.example/') !== 0);
     check('one key per site per session', K('https://www.example.com/a') === K('https://example.com/b') && K('https://example.com/') !== K('https://example.org/') && K('https://example.com/') !== harden.key(sesB, 'https://example.com/', '', shield.site, off));
 
+    // ---- 1b. ad boxes, and cookies for other companies (the rule; main.js takes the headers off)
+    check('ad boxes are closed up from the start, a plain box and a video wrapper stay (and all stay with Shields off)', a1.adBox === 0 && a1.promoBox === 0 && a1.vidBox === 40 && p1.adBox === 250 && p1.promoBox === 40, `on: ad ${a1.adBox}px, promoted post ${a1.promoBox}px, video ${a1.vidBox}px; off: ad ${p1.adBox}px, promoted post ${p1.promoBox}px`);
+    const C = (type, url, from, top = 'https://news.example/story') => harden.thirdParty(type, url, from, top, shield.site, off);
+    const strips = [C('image', 'https://tracker.example.net/p.gif', 'https://news.example'), C('xhr', 'https://ads.example.org/bid', 'https://www.news.example/story'), C('script', 'https://cdn.other.co.uk/a.js', 'https://news.example'), C('ping', 'https://t.example.io/b', 'https://news.example'), C('media', 'https://v.example.tv/a.mp4', 'https://news.example'), C('font', 'https://fonts.example.dev/a.woff2', 'https://news.example')];
+    const keeps = {
+      'the page itself': C('mainFrame', 'https://tracker.example.net/', 'https://news.example'),
+      'a frame': C('subFrame', 'https://tracker.example.net/f', 'https://news.example'),
+      'its own site': C('xhr', 'https://api.news.example/x', 'https://news.example'),
+      'a frame asking its own site': C('xhr', 'https://player.example.tv/api', 'https://player.example.tv'),
+      'one family': C('xhr', 'https://www.google.com/x', 'https://www.youtube.com', 'https://www.youtube.com/') || C('image', 'https://pbs.twimg.com/a.jpg', 'https://x.com', 'https://x.com/home') || C('image', 'https://www.google.de/a', 'https://www.google.com', 'https://www.google.com/'),
+      'sign-in hosts': C('xhr', 'https://accounts.google.com/x', 'https://news.example') || C('xhr', 'https://login.microsoftonline.com/x', 'https://news.example') || C('xhr', 'https://appleid.apple.com/x', 'https://news.example') || C('xhr', 'https://api.github.com/user', 'https://news.example') || C('xhr', 'https://api.stripe.com/v1', 'https://news.example') || C('xhr', 'https://dev-1.us.auth0.com/token', 'https://news.example') || C('xhr', 'https://clerk.news-app.dev/v1/client', 'https://news.example') || C('xhr', 'https://abcd.supabase.co/auth/v1/user', 'https://news.example'),
+      'a sign-in page': C('image', 'https://tracker.example.net/p.gif', 'https://x.com', 'https://x.com/i/flow/login'),
+      'a bot check': C('xhr', 'https://challenges.cloudflare.com/x', 'https://news.example'),
+      'this PC': C('xhr', 'http://127.0.0.1:8000/api', 'http://localhost:3000', 'http://localhost:3000/') || C('xhr', 'http://nas/api', 'https://news.example'),
+      'an extension asking': C('xhr', 'https://tracker.example.net/x', 'chrome-extension://abcdefgh'),
+      'nobody known asking': C('xhr', 'https://tracker.example.net/x', ''),
+    };
+    const kept = Object.keys(keeps).filter((k) => keeps[k]);
+    check('cookies: what a page asks of another company goes without (script, image, fetch, ping, media, font)', strips.every(Boolean), strips.map((x) => (x ? 'off' : 'KEPT')).join(' '));
+    check('cookies: kept for pages, frames, a site itself, one family, sign-ins, bot checks, this PC', kept.length === 0, kept.length ? 'TAKEN OFF: ' + kept.join(', ') : Object.keys(keeps).join(', '));
+    const H = harden.without({ Cookie: 'a=1', 'User-Agent': 'x' }, 'cookie');
+    const H2 = harden.without({ 'set-cookie': ['a=1', 'b=2'], 'Set-Cookie': ['c=3'], etag: ['1'] }, 'set-cookie');
+    check('cookies: only that header comes off', !!H && !('Cookie' in H) && H['User-Agent'] === 'x' && !!H2 && Object.keys(H2).join() === 'etag' && harden.without({ etag: ['1'] }, 'set-cookie') === null);
+
     // ---- 2. https upgrades
     const R = (url, method = 'GET') => harden.rewrite({ url, method, id: Math.random(), webContents: { id: 9999 } }, true, null);
     const stays = ['http://localhost:4173/', 'http://127.0.0.1:4173/', 'http://[::1]/', 'http://printer.local/', 'http://10.0.0.5/', 'http://192.168.1.1/admin', 'http://172.16.0.9/', 'http://172.31.255.1/', 'http://nas/', 'http://example.com:8080/', 'https://example.com/', 'http://93.184.216.34/'];
@@ -200,6 +229,12 @@ app.whenReady().then(async () => {
     if (process.argv.includes('--trace')) for (const ev of ['did-start-navigation', 'did-redirect-navigation', 'did-navigate', 'did-fail-load', 'did-fail-provisional-load', 'did-finish-load']) wc.on(ev, (e, a, b, c) => console.log('   nav', ev, typeof a === 'object' ? e.url : [a, b, c].join(' ')));
     await visit(wc, `http://localhost:${P}/`, (u) => /localhost/.test(u));
     check('live: http://localhost stays http', wc.getURL() === `http://localhost:${P}/`, wc.getURL());
+    // The lists never arrive in this test (as on a new profile with no network): what a page asks for is held, and
+    // must be let go after HOLD_MS. Before 12-01 this fetch never came back.
+    const timed = () => withTimeout(wc.executeJavaScript(`(async () => { const t = performance.now(); const r = await fetch('/held?' + Math.random()); await r.text(); return Math.round(performance.now() - t); })()`, true), shield.HOLD_MS + 6000, 'held request').catch((err) => String(err.message || err));
+    const held1 = await timed();
+    const held2 = await timed();
+    check('a request held while the lists load is let go, and nothing is held after that', typeof held1 === 'number' && held1 < shield.HOLD_MS + 3000 && typeof held2 === 'number' && held2 < 1500, `first ${held1} ms (HOLD_MS ${shield.HOLD_MS}), next ${held2} ms`);
     if (await visit(wc, 'http://example.com/', (u) => /example\.com/.test(u))) check('live: http://example.com is loaded as https://example.com', wc.getURL() === 'https://example.com/', wc.getURL());
     else info('live: example.com not reachable from here, skipped', fails.join(' | '));
     fails.length = 0;

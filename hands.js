@@ -13,6 +13,40 @@ function controls() {
     const st = getComputedStyle(e);
     return r.width > 1 && r.height > 1 && st.visibility !== 'hidden' && st.display !== 'none' && +st.opacity > 0.05;
   };
+  // Open shadow roots (12-01): buttons and fields drawn inside one (Reddit's vote and comment buttons, X's chat) are
+  // found by nothing asked of the document, so Claude could not press them. A page that has any is walked root by
+  // root, each root's things listed where its host stands. Closed roots stay shut.
+  let rooted = false;
+  for (const e of document.querySelectorAll('*')) if (e.shadowRoot) { rooted = true; break; }
+  const every = (sel) => {
+    if (!rooted) return [...document.querySelectorAll(sel)];
+    const out = [];
+    const walk = (root) => {
+      for (const e of root.querySelectorAll('*')) {
+        if (e.matches(sel)) out.push(e);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(document);
+    return out;
+  };
+  const up = (e) => e.parentElement || (e.parentNode && e.parentNode.host) || null; // out of a root to its host
+  // the words a thing shows when it has none of its own: those drawn in its root, or handed in through a slot
+  const said = (e) => {
+    const s = e.innerText || '';
+    if (!rooted || s.trim()) return s;
+    let out = '';
+    const walk = (n) => {
+      if (out.length > 200) return;
+      if (n.nodeType === 3) out += n.nodeValue + ' ';
+      else if (n.nodeType === 1 && !/^(style|script|svg|template)$/i.test(n.tagName)) {
+        const given = n.tagName === 'SLOT' ? n.assignedNodes({ flatten: true }) : [];
+        for (const k of n.shadowRoot ? n.shadowRoot.childNodes : given.length ? given : n.childNodes) walk(k);
+      }
+    };
+    walk(e);
+    return out;
+  };
   // a checkbox drawn by the site is often a see-through input under its label: press the label instead
   const target = (e) => {
     if (shown(e)) return e;
@@ -23,10 +57,11 @@ function controls() {
   const name = (e) => {
     let s = e.getAttribute('aria-label') || '';
     const by = e.getAttribute('aria-labelledby');
-    if (!s && by) s = by.split(/\s+/).map((id) => (document.getElementById(id) || {}).innerText || '').join(' ');
+    const scope = e.getRootNode && e.getRootNode().getElementById ? e.getRootNode() : document; // ids are per root
+    if (!s && by) s = by.split(/\s+/).map((id) => (scope.getElementById(id) || {}).innerText || '').join(' ');
     if (!s && e.labels && e.labels.length) s = [...e.labels].map((l) => l.innerText).join(' ');
     if (!s && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) s = e.placeholder || e.title || e.name || '';
-    if (!s) s = e.innerText || (e.tagName === 'INPUT' ? e.value : '') || e.title || e.alt || '';
+    if (!s) s = said(e) || (e.tagName === 'INPUT' ? e.value : '') || e.title || e.alt || '';
     if (!s) {
       const img = e.querySelector('img[alt],svg title,[title]');
       s = img ? img.alt || img.textContent || img.title : '';
@@ -50,12 +85,12 @@ function controls() {
     if (tag === 'A' || role === 'link') return 'link';
     return 'button';
   };
-  const all = [...document.querySelectorAll(ACT)].filter((e) => !e.disabled && e.getAttribute('aria-disabled') !== 'true' && target(e));
+  const all = every(ACT).filter((e) => !e.disabled && e.getAttribute('aria-disabled') !== 'true' && target(e));
   // a span inside a button is the same press as the button: keep the outer one (fields always stay)
   const set = new Set(all);
   const list = all.filter((e) => {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) return true;
-    for (let p = e.parentElement; p; p = p.parentElement) if (set.has(p) && !/^(INPUT|TEXTAREA|SELECT)$/.test(p.tagName)) return false;
+    for (let p = up(e); p; p = up(p)) if (set.has(p) && !/^(INPUT|TEXTAREA|SELECT)$/.test(p.tagName)) return false;
     return true;
   }).slice(0, 300);
   window.__kaniEls = list;
@@ -77,7 +112,7 @@ function controls() {
     return it;
   });
   // forms from another site sit in frames Kani cannot reach into: name them so Claude can open them on their own
-  const frames = [...document.querySelectorAll('iframe[src]')]
+  const frames = every('iframe[src]')
     .filter((f) => shown(f) && f.getBoundingClientRect().width > 250 && f.getBoundingClientRect().height > 150)
     .map((f) => f.src)
     .filter((s) => /^https?:/.test(s))
@@ -105,8 +140,20 @@ function locate(n) {
   // long things (a whole row that is a link) are pressed near their words, not in the empty middle
   const x = r.left + Math.min(r.width / 2, 60);
   const y = r.top + r.height / 2;
-  const hit = document.elementFromPoint(x, y);
-  const mine = (h) => !h || at.contains(h) || h.contains(at) || e.contains(h) || (h.tagName === 'LABEL' && h.control === e) || (h.closest && h.closest('label') && h.closest('label').control === e);
+  // Inside open shadow roots the document only names the outermost host: asked on down to the thing itself, and
+  // "is this inside that" follows the page as drawn (out of a root to its host, from a slotted part to its slot).
+  // Without both, everything in a root looked covered by its own host.
+  let hit = document.elementFromPoint(x, y);
+  for (let i = 0; hit && hit.shadowRoot && i < 20; i++) {
+    const inner = hit.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === hit) break;
+    hit = inner;
+  }
+  const holds = (a, b) => {
+    for (let n = b; n; n = n.assignedSlot || n.parentNode || n.host) if (n === a) return true;
+    return false;
+  };
+  const mine = (h) => !h || holds(at, h) || holds(h, at) || holds(e, h) || (h.tagName === 'LABEL' && h.control === e) || (h.closest && h.closest('label') && h.closest('label').control === e);
   const label = tidy(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.innerText || e.value || e.placeholder || e.title || '').slice(0, 80);
   const tag = e.tagName;
   const type = (e.getAttribute('type') || '').toLowerCase();
@@ -295,7 +342,8 @@ function poke(n, how, text, clear) {
     } else if (typeof e.setSelectionRange === 'function' && /text|search|url|tel|email|^$/.test(e.type || '')) {
       e.setSelectionRange(e.value.length, e.value.length);
     }
-    return { ok: document.activeElement === e || e.contains(document.activeElement) };
+    const act = (e.getRootNode && e.getRootNode().activeElement) || document.activeElement; // inside a shadow root the document names only the host
+    return { ok: act === e || e.contains(act) };
   }
   if (how === 'fill') {
     // set the way a framework (React and the like) notices: the browser's own setter, then input and change

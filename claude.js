@@ -27,32 +27,89 @@ function settle(wc) {
   });
 }
 
-// The page's text, run apart from the page's own scripts so the page cannot change what Claude is told.
-// main: the page's main part when it has one; screen: only what is on screen now (after a scroll).
-async function pageText(wc, mode) {
-  const code = `(() => {
-    const all = document.body ? document.body.innerText : '';
-    if (${JSON.stringify(mode)} === 'screen') {
-      const out = [];
-      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      let last = null;
-      for (let n; (n = walk.nextNode()); ) {
-        const v = n.nodeValue.replace(/\\s+/g, ' ').trim();
-        if (!v || !n.parentElement) continue;
-        const r = n.parentElement.getBoundingClientRect();
-        if (r.bottom < 0 || r.top > innerHeight || r.width < 1) continue;
-        const st = getComputedStyle(n.parentElement);
-        if (st.visibility === 'hidden' || st.display === 'none') continue;
-        if (n.parentElement !== last && out.length) out.push('\\n');
-        out.push(v + ' ');
-        last = n.parentElement;
-      }
-      return { text: out.join('').replace(/ \\n/g, '\\n'), part: 'screen' };
+// Runs inside the page (Kani's own world): the page's words.
+// main: the page's main part when it has one; full: all of it; screen: only what is on screen now (after a scroll).
+// Open shadow roots (12-01): parts of a page drawn inside one (Reddit's posts and comments, X's chat) are in no
+// innerText and no walk of the document, so Claude was told such a page said next to nothing. A page that has any
+// is read as it is drawn instead: into each open root, and through its slots to what the page hands in. Closed
+// roots stay shut (their makers shut them, and Kani's own marks on a page live in closed ones).
+function words(mode) {
+  const kids = (n) => {
+    if (n.shadowRoot) return n.shadowRoot.childNodes;
+    if (n.tagName === 'SLOT') {
+      const given = n.assignedNodes({ flatten: true });
+      if (given.length) return given;
     }
-    const m = ${mode === 'full' ? 'null' : "document.querySelector('main, [role=main], article')"};
-    const t = m ? m.innerText : '';
-    return t.length > 400 ? { text: t, part: 'main' } : { text: all, part: 'all' };
-  })()`;
+    return n.childNodes;
+  };
+  const SKIP = /^(script|style|noscript|template|svg|head|iframe|canvas|video|audio|object)$/i;
+  const deep = (root, screen) => {
+    const out = [];
+    const br = () => out.length && out[out.length - 1] !== '\n' && out.push('\n');
+    const walk = (n, el, seen) => {
+      if (n.nodeType === 3) {
+        const v = n.nodeValue.replace(/\s+/g, ' ');
+        const box = n.parentElement || el; // words straight inside a root sit in its host
+        if (!seen || !v.trim() || !box) return;
+        if (screen) {
+          const r = box.getBoundingClientRect();
+          if (r.bottom < 0 || r.top > innerHeight || r.width < 1) return;
+        }
+        out.push(v);
+        return;
+      }
+      if (n.nodeType !== 1 || SKIP.test(n.tagName)) return;
+      if (n.tagName === 'BR') return br();
+      const st = getComputedStyle(n);
+      if (st.display === 'none') return;
+      const block = !/^(inline|contents|ruby)/.test(st.display);
+      const apart = /^inline-/.test(st.display); // a button beside a button: their words do not run together
+      if (block) br();
+      else if (apart) out.push(' ');
+      const shows = st.visibility !== 'hidden' && st.visibility !== 'collapse';
+      for (const k of kids(n)) walk(k, n, shows);
+      if (block) br();
+      else if (apart) out.push(' ');
+    };
+    walk(root, root.parentElement, true);
+    return out.join('').replace(/ *\n */g, '\n').replace(/ {2,}/g, ' ').trim();
+  };
+  let rooted = false;
+  if (document.body) for (const e of document.body.querySelectorAll('*')) if (e.shadowRoot && e.shadowRoot.childNodes.length) { rooted = true; break; }
+  if (mode === 'screen') {
+    if (!document.body) return { text: '', part: 'screen' };
+    if (rooted) return { text: deep(document.body, true), part: 'screen' };
+    const out = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let last = null;
+    for (let n; (n = walk.nextNode()); ) {
+      const v = n.nodeValue.replace(/\s+/g, ' ').trim();
+      if (!v || !n.parentElement) continue;
+      const r = n.parentElement.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > innerHeight || r.width < 1) continue;
+      const st = getComputedStyle(n.parentElement);
+      if (st.visibility === 'hidden' || st.display === 'none') continue;
+      if (n.parentElement !== last && out.length) out.push('\n');
+      out.push(v + ' ');
+      last = n.parentElement;
+    }
+    return { text: out.join('').replace(/ \n/g, '\n'), part: 'screen' };
+  }
+  // innerText as ever, unless the roots hold a good deal more than it shows
+  const said = (el) => {
+    const flat = el.innerText || '';
+    if (!rooted) return flat;
+    const all = deep(el, false);
+    return all.length > flat.length + 200 ? all : flat;
+  };
+  const m = mode === 'full' ? null : document.querySelector('main, [role=main], article');
+  const t = m ? said(m) : '';
+  return t.length > 400 ? { text: t, part: 'main' } : { text: document.body ? said(document.body) : '', part: 'all' };
+}
+
+// The page's text, run apart from the page's own scripts so the page cannot change what Claude is told.
+async function pageText(wc, mode) {
+  const code = `(${words.toString()})(${JSON.stringify(mode)})`;
   return (await wc.executeJavaScriptInIsolatedWorld(1999, [{ code }]).catch(() => null)) || { text: '', part: 'all' };
 }
 
@@ -204,7 +261,26 @@ const cursors = new Map();
 // Every ask but the tab list shows in the Claude panel's "Your browser" strip: while it runs, then what came of it.
 const VERB = { look: 'Looked at', read: 'Read', point: 'Pointed on', open: 'Opened', switch: 'Switched to', scroll: 'Scrolled', controls: 'Read the buttons on', click: 'Clicked', type: 'Typed', back: 'Went back on', images: 'Listed the pictures on', save_image: 'Saved a picture from', close: 'Closed' };
 const HANDS = ['open', 'switch', 'scroll', 'click', 'type', 'back', 'save_image', 'close'];
+// Who is at the door, for Hub's "Connect any AI (MCP)" card. An AI app's kani-mcp.js says hello when the app
+// connects, and with every ask names the app and its own process: the app counts as connected while that process
+// lives. (A copy of the script from before 12-01 says neither: then last, the time of the last ask, is all there is.)
+const callers = new Map(); // process id -> the AI app's name
+let lastAsk = 0;
+function door() {
+  for (const pid of [...callers.keys()]) {
+    try {
+      process.kill(pid, 0); // asks only whether it is there
+    } catch (e) {
+      if (!e || e.code !== 'EPERM') callers.delete(pid);
+    }
+  }
+  return { open: !!(server && server.listening), clients: [...new Set(callers.values())], last: lastAsk };
+}
 async function answer(ask) {
+  const pid = Number(ask && ask.pid);
+  if (Number.isInteger(pid) && pid > 0 && (callers.has(pid) || callers.size < 50)) callers.set(pid, String(ask.client || '').slice(0, 40));
+  if (ask.do === 'hello') return { ok: true };
+  lastAsk = Date.now();
   if (!VERB[ask.do]) return answer_(ask);
   const key = groupOf(ask);
   const a = agentOf(key);
@@ -582,18 +658,32 @@ function ring(steps, look) {
   const ACT = 'a,button,input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],[role=checkbox],[role=switch],[onclick],[tabindex]';
   const area = (e) => e.getBoundingClientRect().width * e.getBoundingClientRect().height;
   const pick = (list) => list.sort((a, b) => area(a) - area(b))[0];
+  // everything that matches, inside open shadow roots too (Reddit's buttons, X's chat): the document alone names none of those
+  const every = (sel) => {
+    const out = [];
+    const walk = (root) => {
+      for (const e of root.querySelectorAll('*')) {
+        if (e.matches(sel)) out.push(e);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(document);
+    return out;
+  };
   const find = (want) => {
     const w = norm(want);
     if (!w) return null;
-    const acts = [...document.querySelectorAll(ACT)].filter(seen);
+    const acts = every(ACT).filter(seen);
     for (const test of [(n) => n === w, (n) => n.startsWith(w), (n) => n.includes(w)]) {
       const hit = pick(acts.filter((e) => test(nameOf(e))));
       if (hit) return hit;
     }
     // words that are not on anything pressable: the smallest thing that carries them
-    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const holders = [];
-    for (let n; (n = walk.nextNode()); ) if (norm(n.nodeValue).includes(w) && n.parentElement && seen(n.parentElement)) holders.push(n.parentElement);
+    for (const root of [document.body, ...every('*').filter((e) => e.shadowRoot).map((e) => e.shadowRoot)]) {
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walk.nextNode()); ) if (norm(n.nodeValue).includes(w) && n.parentElement && seen(n.parentElement)) holders.push(n.parentElement);
+    }
     return pick(holders.filter((e) => norm(e.innerText).length < w.length * 4 + 20));
   };
   const host = document.createElement('kani-rings');
@@ -686,4 +776,4 @@ function test(h, ask) {
   return answer(ask);
 }
 
-module.exports = { open, close, test, checked, pause, resume, stop, go, steer, unsent, agentState };
+module.exports = { open, close, test, checked, pause, resume, stop, go, steer, unsent, agentState, door };

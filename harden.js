@@ -109,6 +109,69 @@ function rewrite(d, on, strip) {
   return to !== d.url ? to : null;
 }
 
+// Cookies for other companies (12-01). What a page of one site asks of another site (a script, picture, video,
+// font, ping or fetch) goes out without that site's cookies and may not set any: that is how one company follows
+// you across every site its button or ad sits on. Never touched:
+// - pages and frames themselves, and what a frame asks of its own site (an embedded player or pay box stays signed in)
+// - sign-in, payment and bot-check addresses, either side (off, from main.js), and the sign-in hosts below
+// - one company's own family of sites (youtube.com asking google.com)
+// - this PC and this network (a dev server on localhost asking its API on 127.0.0.1)
+// - any page Shields leaves alone: a site you let through, sign-ins, checkouts (off(top, true))
+const THIRD = new Set(['script', 'image', 'xhr', 'ping', 'media', 'font']);
+const AUTH_3P = /(^|\.)(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|github\.com|stripe\.com|auth0\.com|okta\.com)$|(^|\.)(clerk|supabase)\./i;
+const FAMILIES = [
+  'google.com youtube.com googlevideo.com ytimg.com ggpht.com googleusercontent.com gstatic.com googleapis.com youtube-nocookie.com withgoogle.com goo.gl',
+  'amazon.com media-amazon.com ssl-images-amazon.com primevideo.com amazonvideo.com audible.com a2z.com',
+  'microsoft.com live.com office.com office365.com office.net microsoftonline.com sharepoint.com outlook.com bing.com msn.com azure.com windows.net msauth.net msftauth.net skype.com xbox.com',
+  'x.com twitter.com twimg.com t.co',
+  'facebook.com fbcdn.net fb.com instagram.com cdninstagram.com messenger.com whatsapp.com threads.net threads.com meta.com',
+  'github.com githubusercontent.com githubassets.com',
+  'reddit.com redd.it redditstatic.com redditmedia.com',
+  'apple.com icloud.com cdn-apple.com mzstatic.com',
+  'twitch.tv ttvnw.net jtvnw.net',
+  'spotify.com scdn.co spotifycdn.com',
+  'proton.me protonmail.com',
+  'discord.com discordapp.com discordapp.net discord.gg',
+  'claude.ai anthropic.com claude.com',
+  'openai.com chatgpt.com oaistatic.com oaiusercontent.com',
+  'netflix.com nflxvideo.net nflximg.net nflxext.com',
+  'linkedin.com licdn.com',
+  'notion.so notion.com notion.site',
+  'slack.com slack-edge.com slackb.com',
+  'wikipedia.org wikimedia.org',
+  'ebay.com ebaystatic.com ebayimg.com',
+  'tiktok.com tiktokcdn.com ttwstatic.com tiktokv.com',
+  'yahoo.com yimg.com',
+  'atlassian.com atlassian.net jira.com trello.com',
+  'vercel.com vercel.app',
+  'cloudflare.com cloudflareaccess.com',
+];
+const family = new Map();
+FAMILIES.forEach((line, i) => line.split(' ').forEach((s) => family.set(s, i)));
+// google.de and amazon.co.uk are google.com's and amazon.com's
+const kin = (s) => (family.has(s) ? family.get(s) : /^google\.[a-z.]+$/.test(s) ? family.get('google.com') : /^amazon\.[a-z.]+$/.test(s) ? family.get('amazon.com') : s);
+// type: the request's kind, url: what is asked for, from: who asks (the frame's address or origin), top: the tab's page.
+// site(url): the site an address belongs to (shield.js). True when the request goes without cookies.
+function thirdParty(type, url, from, top, site, off) {
+  if (!THIRD.has(type) || !/^https?:/i.test(url || '') || !/^https?:/i.test(from || '')) return false; // nobody known asking, an extension, a file
+  const to = site(url);
+  const by = site(from);
+  if (!to || !by || to === by || kin(to) === kin(by)) return false;
+  const toHost = hostOfUrl(url);
+  const byHost = hostOfUrl(from);
+  if (local(toHost) || local(byHost) || AUTH_3P.test(toHost) || AUTH_3P.test(byHost)) return false;
+  if (off && (off(url, false) || off(from, false) || (top && off(top, true)))) return false;
+  return true;
+}
+// The headers without the one named (Cookie going out, Set-Cookie coming back), or nothing when it was not there.
+function without(headers, name) {
+  const hit = Object.keys(headers || {}).filter((k) => k.toLowerCase() === name);
+  if (!hit.length) return null;
+  const out = { ...headers };
+  for (const k of hit) delete out[k];
+  return out;
+}
+
 // Hardware. No site may look for or talk to what is plugged into this PC, see how long you have been away, list
 // your speakers or your screens. Nothing here is ever asked for: there is no box to say yes in.
 const LOCKED = new Set(['usb', 'hid', 'serial', 'bluetooth', 'midi', 'midiSysex', 'idle-detection', 'speaker-selection', 'window-management']);
@@ -159,4 +222,4 @@ function key(ses, top, own, site, off) {
   return crypto.createHash('sha256').update(seedOf(ses) + '|' + site(top)).digest().readUInt32LE(0) || 1;
 }
 
-module.exports = { local, upgrade, rewrite, watch, LOCKED, lockDevices, pickNone, key, httpOnly };
+module.exports = { local, upgrade, rewrite, watch, LOCKED, lockDevices, pickNone, key, httpOnly, thirdParty, without };

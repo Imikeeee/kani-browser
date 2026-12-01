@@ -847,9 +847,13 @@ function barRects() {
 }
 const bars = (wc) => (ok(wc) ? wc.executeJavaScript(`(${barRects.toString()})()`, true).catch(() => []) : Promise.resolve([]));
 
+// The colour tint gives the page itself (render() above: html), for a page's first paint before the tint is on
+// (tab-preload.js): the look's ground, thin where the world or the desktop shows through it.
+const ground = (pal) => `rgba(${pal.a[0]},${pal.a[1]},${pal.a[2]},${pal.see === 'clear' ? 0.22 : pal.see ? 0.74 : 1})`;
+
 // Tint as a script a tab's preload can start itself, in the page's first frame (tab-preload.js), so a tinted page
 // shows when the site's first words would, not once the site's scripts have run and Kani has been told.
 let src = null;
 const source = () => src || (src = tint.toString());
 
-module.exports = { apply, frame, clear, palette, glass, bars, source };
+module.exports = { apply, frame, clear, palette, glass, bars, source, ground };

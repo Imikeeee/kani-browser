@@ -66,6 +66,9 @@ async function init(ses, impl) {
     if (process.env.KANI_DEBUG) ses.serviceWorkers.on('console-message', (_e, m) => console.log('pass worker:', m.level, m.message, m.sourceUrl + ':' + m.lineNumber));
     const dir = localCopy();
     if (!dir) return;
+    // An extension joining the session gives every page new loaders, and a request the blocker is still holding
+    // back at that moment never arrives (shield.js settle): nothing may be held when this one loads.
+    if (impl.settle) await impl.settle();
     const loader = ses.extensions || ses;
     ext = await loader.loadExtension(dir, { allowFileAccess: false });
     info = { state: 'ready', version: ext.version, error: '' };

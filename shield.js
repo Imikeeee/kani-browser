@@ -49,35 +49,117 @@ const ownSite = (d) => {
 
 const SCRIPTED = /^(youtube.com|youtube-nocookie.com|twitch.tv)$/;
 
+// The commonest ad boxes, closed up from a page's first moment (tab-preload.js puts this sheet in before anything is
+// drawn; main.js page:hide says where). The engine's own lists hide far more, but only once it has been asked about
+// the page, and not at all while its lists are still downloading on a new profile: until then these boxes stood
+// empty where their ads were stopped. Only boxes that hold nothing but an ad, so nothing else moves.
+// X wraps every video in placementTracking too: only the one around a whole post is a promoted post.
+const HIDE =
+  [
+    '[id^="google_ads_iframe"]', 'ins.adsbygoogle', '.adsbygoogle', '[data-ad-slot]', '[id^="div-gpt-ad"]', '[data-google-query-id]', 'amp-ad', 'amp-embed[type="taboola"]',
+    'iframe[src*="doubleclick.net"]', 'iframe[src*="googlesyndication.com"]', 'iframe[id^="aswift_"]', '[id^="taboola-"]', '.OUTBRAIN', '[data-freestar-ad]',
+    '[data-testid="placementTracking"]:has(article)',
+    'ytd-ad-slot-renderer', 'ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer)', 'ytd-promoted-sparkles-web-renderer', 'ytd-promoted-video-renderer', 'ytd-display-ad-renderer', 'ytd-banner-promo-renderer', 'ytd-in-feed-ad-layout-renderer', 'ytd-action-companion-ad-renderer', '#masthead-ad', '#player-ads',
+    'shreddit-ad-post', 'shreddit-comments-page-ad', 'shreddit-dynamic-ad-link', 'shreddit-comment-tree-ad', '.promotedlink',
+  ].join(',') + '{display:none!important}';
+
 // paused(wc): true when that page's site is let through. skip(wc): never touch it (Kani's own UI).
 let engineNow = null; // kept so a private window's own session can be covered too
 // Start-up: the engine (its library and its lists, ~70 ms of main-thread work) loads after the window's first
 // paint (start). Until then a page's requests wait here and are let go, checked, the moment it is ready, so
 // nothing gets through unblocked. Never held: a page itself (the engine never blocks those), Kani's own UI,
 // and Kani's own fetches (they have no page; the lists' own download is one of them).
+// Nothing waits longer than HOLD_MS (12-01): on a brand-new profile the lists are still being downloaded, and with
+// the network slow or gone that never ended, so a page's scripts sat here for good and the page stayed blank. From
+// the first request held, the wait is HOLD_MS at most: then everything held goes on unchecked, and nothing more is
+// held (waiting) until the engine is there and takes over. A few ads on that first page beat a page that never loads.
+const HOLD_MS = 4000;
 let held = [];
+let holdT = 0;
+let waiting = true;
 let skipNow = () => false;
-const holds = (d) => d.resourceType !== 'mainFrame' && !!d.webContents && /^(https?|wss?):/.test(d.url) && !skipNow(d.webContents);
+const holds = (d) => waiting && d.resourceType !== 'mainFrame' && !!d.webContents && /^(https?|wss?):/.test(d.url) && !skipNow(d.webContents);
+// A request is answered once, whatever goes wrong on the way: one never answered is a page that hangs.
+const once = (cb) => {
+  let done = false;
+  return (r) => {
+    if (done) return;
+    done = true;
+    try {
+      cb(r || {});
+    } catch {}
+  };
+};
 // A session has one say over a request before it leaves, and this is it: whatever main.js had asked for the same
 // way was silently replaced. So a page's address is first shown to main.js (first: trackers taken off the address,
 // https instead of http), which may send it somewhere else, and only then judged here.
 let firstNow = null;
 const first = (fn) => (firstNow = fn);
 const onBefore = (d, cb) => {
-  if (firstNow && d.resourceType === 'mainFrame') {
-    const to = firstNow(d);
-    if (to) return cb({ redirectURL: to });
-  }
-  if (engineNow) return engineNow.onBeforeRequest(d, cb);
-  if (d.resourceType === 'mainFrame') topOf(d);
-  if (state === 'loading' && holds(d)) return held.push([d, cb]);
+  cb = once(cb);
+  try {
+    if (firstNow && d.resourceType === 'mainFrame') {
+      const to = firstNow(d);
+      if (to) return cb({ redirectURL: to });
+    }
+    if (engineNow) return engineNow.onBeforeRequest(d, cb);
+    if (d.resourceType === 'mainFrame') topOf(d);
+    if (state === 'loading' && holds(d)) {
+      held.push([d, cb]);
+      if (!holdT) holdT = setTimeout(giveUp, HOLD_MS);
+      return;
+    }
+  } catch {}
   cb({});
 };
-const onHeaders = (d, cb) => (engineNow ? engineNow.onHeadersReceived(d, cb) : cb({}));
+// A second say over what comes back (main.js: cookies from other companies come off). again(d) gives the headers to
+// carry on with, or nothing to leave them. Electron keeps one onHeadersReceived per session too, and this is it.
+let againNow = null;
+const again = (fn) => (againNow = fn);
+const onHeaders = (d, cb) => {
+  cb = once(cb);
+  try {
+    const mine = againNow ? againNow(d) : null;
+    if (!engineNow) return cb(mine ? { responseHeaders: mine } : {});
+    if (!mine) return engineNow.onHeadersReceived(d, cb);
+    // the engine answers from the headers it is shown, or says "as they were": then ours stand
+    return engineNow.onHeadersReceived({ ...d, responseHeaders: mine }, (r) => cb(r && r.responseHeaders ? r : { ...(r || {}), responseHeaders: mine }));
+  } catch {}
+  cb({});
+};
+// Everything held goes on its way. Each is checked if the engine is there, and answered whatever happens: one that
+// threw (its tab closed while it waited, so its page could not be asked for) used to leave every request behind it
+// in the list unanswered.
 const letGo = () => {
+  clearTimeout(holdT);
+  holdT = 0;
   const list = held;
   held = [];
-  for (const [d, cb] of list) onBefore(d, cb);
+  for (const [d, cb] of list) {
+    try {
+      if (engineNow) engineNow.onBeforeRequest(d, cb);
+      else cb({});
+    } catch {
+      cb({});
+    }
+  }
+};
+// The engine took too long: what is held goes on, and nothing more is held until it is there.
+const giveUp = () => {
+  waiting = false;
+  letGo();
+};
+// The cause of the new-profile hang (12-01): a request held here loses its way out if Chromium gives the session's
+// pages new loaders meanwhile, which it does when an extension joins the session (Proton Pass, 0.8 s after start).
+// Answering it later does nothing at all, no error either: example.com's one script, held while the lists were
+// downloaded, never arrived and the page stayed blank. With the lists already on disk the engine is ready before
+// the extension loads, so it only ever showed on a new profile (or a very slow start).
+// So whoever is about to do such a thing waits here first: until the engine is ready, or ms at most, after which
+// holding stops for good (what is held goes on unchecked). On return nothing is held and nothing will be.
+const settle = async (ms = 2500) => {
+  await Promise.race([ready, new Promise((r) => setTimeout(r, ms))]);
+  if (state === 'loading') giveUp();
+  await new Promise((r) => setTimeout(r, 60)); // what was just let go is on its way out before the caller goes on
 };
 let readyNow;
 const ready = new Promise((res) => (readyNow = res));
@@ -104,7 +186,13 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false, ligh
       write: fs.promises.writeFile,
     });
     const before = engine.onBeforeRequest;
-    engine.onBeforeRequest = (d, cb) => (allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents, topOf(d)))) ? cb({}) : before(d, cb));
+    engine.onBeforeRequest = (d, cb) => {
+      let through = true; // a tab that closed meanwhile can not be asked: its request goes on unchecked
+      try {
+        through = !!(allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents, topOf(d)))));
+      } catch {}
+      return through ? cb({}) : before(d, cb);
+    };
     const cosmetic = engine.onInjectCosmeticFilters;
     engine.onInjectCosmeticFilters = (e, url, msg) => {
       if (process.argv.includes('--nocosmetic')) return;
@@ -152,4 +240,4 @@ const also = (ses) => {
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBefore);
   ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeaders);
 };
-module.exports = { init, also, reset, count, stats, first, site };
+module.exports = { init, also, reset, count, stats, first, again, settle, site, topOf, HOLD_MS, HIDE };

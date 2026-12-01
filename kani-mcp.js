@@ -6,7 +6,13 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 
-const DOOR = path.join(process.env.APPDATA || path.join(require('os').homedir(), '.config'), 'Kani', 'claude-door.json');
+// Any AI app that speaks MCP can use it (Cursor, Windsurf, Antigravity, T3 Code): Kani's AI Dashboard > Hub >
+// "Connect any AI (MCP)" copies the lines for its config, with this file's real place on this PC.
+// KANI_DOOR: where the door is, when Kani's profile is not in the usual place.
+const DOOR = process.env.KANI_DOOR || path.join(process.env.APPDATA || path.join(require('os').homedir(), '.config'), 'Kani', 'claude-door.json');
+// Who is asking: the AI app's own name (it says so when it connects) and this process, so Kani can show the app as
+// connected for as long as it runs.
+let client = '';
 
 const TOOLS = [
   { name: 'tabs', description: "List the tabs open in Sean's Kani browser: id, title, address, which one he is on.", inputSchema: { type: 'object', properties: {} } },
@@ -156,7 +162,7 @@ function ask(body) {
 // What Sean wrote to this task from Kani while it works (Tasks, Steer) comes back with the next answer, in a part of
 // its own after the page's words. A page can not write this fence itself: the tags are taken out of everything else.
 async function call(name, args) {
-  const r = await ask({ ...(args || {}), do: name });
+  const r = await ask({ ...(args || {}), do: name, pid: process.pid, client });
   const out = await call_(name, r);
   if (!Array.isArray(r.sean) || !r.sean.length) return out;
   for (const c of out.content) if (c.type === 'text') c.text = String(c.text).replace(/<\/?sean-says[^>]*>/gi, '');
@@ -220,8 +226,11 @@ process.stdin.on('data', (c) => {
 async function handle(m) {
   if (m.id === undefined) return; // notifications need no answer
   const ok = (result) => send({ jsonrpc: '2.0', id: m.id, result });
-  if (m.method === 'initialize')
+  if (m.method === 'initialize') {
+    client = String((m.params && m.params.clientInfo && m.params.clientInfo.name) || '').slice(0, 40);
+    ask({ do: 'hello', pid: process.pid, client }).catch(() => {}); // Kani may not be open yet: every ask says it again
     return ok({ protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'kani', version: '1.0.0' } });
+  }
   if (m.method === 'tools/list') return ok({ tools: TOOLS });
   if (m.method === 'tools/call') return ok(await call(m.params.name, m.params.arguments));
   if (m.method === 'ping') return ok({});

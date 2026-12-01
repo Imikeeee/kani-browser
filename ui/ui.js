@@ -49,6 +49,7 @@ const ICONS = {
   clip: '<path d="M13 7.5 8 12.5a3 3 0 0 1-4.3-4.3l5.6-5.6a2 2 0 0 1 2.9 2.9L6.8 10.9a1 1 0 0 1-1.5-1.5l4.7-4.7"/>',
   emoji: '<circle cx="8" cy="8" r="5.5"/><path d="M5.7 9.3a2.7 2.7 0 0 0 4.6 0M6.2 6.5v.4M9.8 6.5v.4"/>',
   about: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.4v3.4M8 5.1v.3"/>',
+  bug: '<path d="M5.4 7a2.6 2.6 0 0 1 5.2 0v2.9a2.6 2.6 0 0 1-5.2 0z"/><path d="M6.3 4.9 5.2 3.5M9.7 4.9l1.1-1.4M5.4 7.6H3M5.4 10.2 3.3 11M10.6 7.6H13M10.6 10.2l2.1.8"/>',
   min: '<path d="M3 8h10"/>',
   max: '<path d="M3.5 3.5h9v9h-9z"/>',
   close: '<path d="m3.5 3.5 9 9M12.5 3.5l-9 9"/>',
@@ -1435,6 +1436,29 @@ function goTo(text, mods) {
   api.send('nav:go', { text, newTab: bar.mode === 'new' || !!(mods && mods.ctrl), beside: !!(mods && mods.shift) || (bar.tile && !(mods && mods.ctrl)) });
 }
 
+// Report a bug (12-01): a new issue on Kani's GitHub with what a fix always needs already written in: Windows,
+// Kani's version, the material, and the page he is on. The page goes without its ? and # parts (those carry
+// sign-in tokens and searches, and the issue is public), a file on this PC only as "a local file". Nothing is sent:
+// the issue opens in a tab for him to finish and post.
+const KANI_VERSION = '0.2.0';
+async function reportBug() {
+  let os = (/Windows NT [\d.]+|Mac OS X [\d_.]+|Linux/.exec(navigator.userAgent) || ['unknown'])[0];
+  try {
+    // Windows 10 and 11 both call themselves "NT 10.0": the platform version tells them apart (13 and up is 11)
+    const v = navigator.userAgentData && (await navigator.userAgentData.getHighEntropyValues(['platformVersion']));
+    if (v && v.platformVersion && navigator.userAgentData.platform === 'Windows') os = 'Windows ' + (parseInt(v.platformVersion, 10) >= 13 ? '11' : '10') + ' (' + v.platformVersion + ')';
+  } catch {}
+  const m = S.settings.material || 'matte';
+  const t = active();
+  let page = 'none (home)';
+  try {
+    const u = t && t.url ? new URL(t.url) : null;
+    if (u) page = /^https?:$/.test(u.protocol) ? u.origin + u.pathname : u.protocol === 'file:' ? 'a local file' : u.protocol + '//' + u.host;
+  } catch {}
+  const body = ['**What went wrong**', '', '', '**Steps to see it**', '1. ', '', '**What you expected**', '', '', '---', '- OS: ' + os, '- Kani: ' + KANI_VERSION, '- Material: ' + m[0].toUpperCase() + m.slice(1), '- Page: ' + page].join('\n');
+  api.send('nav:go', { text: 'https://github.com/prettierweb/kani-browser/issues/new?title=' + encodeURIComponent('Bug: ') + '&body=' + encodeURIComponent(body), newTab: true });
+}
+
 function actions() {
   const t = active();
   const a = [];
@@ -1457,6 +1481,7 @@ function actions() {
   add('Trash', 'deleted pages and bookmarks', () => ((histView = 'trash'), openSheet('history')), { stay: true });
   add('Home', 'Ctrl+T', () => openBar('new'), { stay: true });
   add('What Kani can do', '', () => openSheet('about'), { stay: true });
+  add('Report a bug', '> bug', () => reportBug());
   add('Look and settings', 'Ctrl+,', () => openSheet('look'), { stay: true });
   if (S.pass.state === 'ready') add('Proton Pass', 'Ctrl+Shift+X', () => api.send('pass:open'));
   if (t) add('Find on this page', 'Ctrl+F', () => openFind());
@@ -6044,7 +6069,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
             b.textContent = tag && tag !== '0.2.0' ? `Update available: v${tag}` : 'Up to date (0.2.0)';
           } catch { b.textContent = 'Check failed'; }
         } }, 'Check for updates'),
-        h('button', { class: 'opt', onclick: () => api.send('nav:go', { text: 'https://github.com/prettierweb/kani-browser/issues/new?title=Bug%20report&body=OS%3A%20%0AKani%20version%3A%200.2.0%0A%0ASteps%20to%20reproduce%3A%0A', newTab: true }) }, 'Report a bug'),
+        h('button', { class: 'opt', onclick: () => reportBug() }, 'Report a bug'),
       ),
       h('h2', null, 'Keys'),
       h('div', { class: 'keys' }, keys.flatMap(([a, b]) => [h('span', null, a), h('span', null, b)])),
@@ -6592,6 +6617,7 @@ $('#b-emoji').onclick = (e) => {
   openEmoji({ at: e.currentTarget.getBoundingClientRect() });
 };
 $('#b-about').onclick = () => openSheet('about');
+$('#b-bug').onclick = () => reportBug();
 $('#b-mail').onclick = () => openMail();
 $('#b-pass').onclick = () => api.send('pass:open');
 $('#b-shield').onclick = () => openSheet('shield');

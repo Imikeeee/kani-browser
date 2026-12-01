@@ -52,6 +52,9 @@ asks for something new. Order inside a section = build order.
 - [x] Page scrollbars (Sean 11-24): every page gets a slim pill, no track or arrows, wider under the pointer; the look's ink on tinted pages, grey elsewhere (main.js SCROLLBAR).
 - [x] Clear, bars (11-25): Kani reads the glass off the screen (a coarse map, 24 x 14 cells, re-read on focus, move and resize) and a page's pinned bars take the colours the glass has where they sit (a gradient per bar; a picture of the map held to the window drew as a white or black strip), so a bar is the same glass as the page around it. Sites that forbid data: pictures get one flat glass colour.
 - [x] Tint rebuilt (Sean 11-25, "so buggy"): each part of a page is sorted once into a kind (ground, card, bar, line, menu, text by strength, accent) and one style sheet colours the kinds, so a look switch changes the whole page in one frame and a site resetting its own colours can not undo it; sites are always told dark while Tint can be on (X swapped its theme with every switch); Clear's bars drop the glass read under the last look. Picture: tools/tint-shot.js (no window shown).
+- [x] First paint on the look's ground (12-01): a held page stands on the colour the tint will give it (thin in Clear
+      and Planet) instead of bare glass, so the wash no longer comes on a beat after the page; and the page tells Kani
+      its own address when it asks to be held (tab-preload.js, main.js page:early). Not looked at on real Clear glass yet.
 - [x] No flash on load (11-25): a page Kani will tint is held out of sight (and its own ground taken away) until the tint is on, then fades in; it shows after 2.5 s whatever happens. The tab paints the new page's ground from the moment it is asked for. Picture: tools/tint-shot.js --early=1.
 - [x] Clear without lag (Sean 11-25, "weird lag"): the glass is read by a page never shown (ui/glass-read.html); desktopCapturer froze the whole window 0.4 to 0.7 s on every focus, move, resize and tinted page load, now 1 to 2 ms.
 - [x] Tint inside shadow roots and late frames (11-30): X's chat (x.com/i/chat) is drawn in an open shadow root, which the page's style sheet and Tint's walk never reached, so it stayed black. Each open root is now walked, watched and given the same rules (sitelook.js K.shade, adopt); a frame made after the page loaded is tinted when it loads (main.js did-frame-finish-load). Seen on a stand-in page only, not the live chat.
@@ -177,6 +180,12 @@ asks for something new. Order inside a section = build order.
 - [ ] Spotify, Netflix (DRM): needs castlabs Electron (Widevine). Swap the Electron build, test sign-in.
 - [x] Picture in picture: Alt+P, right-click a video, and on its own when you leave a tab playing video (back on return). Look > Video when you switch tabs.
 - [ ] Ad blocking on YouTube checked again on the real screen after the scriptlet change.
+
+- [x] Shields polish (12-01): a new profile no longer hangs on its first page (shield.js settle, VERIFY.md); the
+      commonest ad boxes are closed up before a page draws (shield.js HIDE); what a page asks of another company goes
+      without cookies (harden.js thirdParty: never pages, frames, sign-ins, payments, one company's own sites, this PC).
+- [x] Report a bug (12-01): a quiet button in the tools, `> bug` in the bar and the About sheet's button open a new
+      GitHub issue with Windows, Kani's version, the material and the page (no ? or # part) filled in.
 
 ## Waiting on Sean
 
@@ -318,6 +327,13 @@ The idea: Claude can see the page Sean is on, point at the right thing, and do i
 - [x] Home on a narrow stage (11-30): with the AI Dashboard docked, the search field was squeezed to "Sear" (media
       queries read the window, the dock narrows the stage). home-bento.js now sets .mid / .slim from the stage's width,
       the field keeps 180px+ and the AI buttons wrap under it, and under 980px Mail · AI folds to its edge button.
+- [x] Connect any AI (12-01): Hub has a "Connect any AI (MCP)" card. It says Ready or Connected (an AI app's
+      kani-mcp.js says hello with its name and process; connected while that process lives), copies the MCP JSON with
+      kani-mcp.js's real place on this PC (the built app keeps a copy in the profile, since node can not run it out of
+      app.asar), and names the two steps. main.js 'mcp', claude.js door(). Not pictured as Ready or Connected yet:
+      shot runs have no door, so the card says Off there.
+- [x] Claude reads and uses open shadow roots (12-01): read, the on-screen text, controls, click, type and point walk
+      open roots and their slots (Reddit's posts, X's chat); closed ones stay shut. Check: `--do=shadow --hidden=1`.
 - [ ] Neon's kani tool calls stop on an approval in T3 (pending request "Ran command"), even in auto mode and with the
       hook allowing them, so a Neon task stalls until approved in T3. Then page chats on any model.
 - [x] What Kani does (the i button, 11-27) is a reference: every feature in one line with its key, grouped Tabs, Pages,

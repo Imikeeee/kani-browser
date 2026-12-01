@@ -5,6 +5,8 @@
 //   full page (kani://ai). Finished ones can be dismissed (✕, Clear done).
 // - Clean Playbooks & Docs grid (hides boilerplate README/HANDOFF/VERIFY by default, with toggle + ★ Pin)
 // - Drag-and-drop .md files directly onto the browser window
+// - Connect any AI (12-01): one card that says whether an AI app is connected to Kani over MCP, copies the lines
+//   for that app's MCP config (with kani-mcp.js's real place on this PC), and names the two steps
 
 (function () {
   window.addEventListener('dragover', (e) => {
@@ -94,7 +96,83 @@
       h('div', { style: 'display:flex;align-items:center' }, repoToggle, refreshBtn)
     );
 
-    box.replaceChildren(tasksWrap, docsHead, search, folderBar, docsGrid);
+    /* ---------- Connect any AI (MCP) ---------- */
+    // Kani's MCP server (kani-mcp.js) is what lets an AI app see and use this browser. m is what main.js says of it:
+    // { path, json, hands, open, clients, last }. Open until an app has connected or he closes it; then as he left it.
+    const mcpWrap = h('section', { class: 'hs mcp' });
+    const APPS = [[/claude/i, 'Claude Code'], [/cursor/i, 'Cursor'], [/windsurf|codeium/i, 'Windsurf'], [/antigravity/i, 'Antigravity'], [/codex/i, 'Codex'], [/t3/i, 'T3 Code']];
+    const appName = (n) => (APPS.find(([re]) => re.test(n)) || [0, n || 'An AI app'])[1];
+    let mcp = null;
+    let mcpOpen = null; // null: he has not chosen yet
+    try {
+      const v = localStorage.getItem('kani-hub-mcp');
+      if (v === '1' || v === '0') mcpOpen = v === '1';
+    } catch {}
+    let mcpCopied = 0;
+    let mcpDrawn = '';
+    const mcpDraw = () => {
+      const m = mcp;
+      mcpWrap.hidden = !m; // nothing to say until Kani has answered (a moment)
+      if (!m) return;
+      const names = [...new Set((m.clients || []).map(appName))];
+      const recent = !!m.last && Date.now() - m.last < 5 * 60000; // an older copy of the script does not say who it is
+      const on = !!(m.open && (names.length || recent));
+      const state = !m.open ? 'Off' : on ? 'Connected' : 'Ready';
+      const open = mcpOpen == null ? !on : mcpOpen;
+      const copied = Date.now() - mcpCopied < 2500;
+      const sig = JSON.stringify([state, names, open, copied, m.path, m.hands]);
+      if (sig === mcpDrawn) return;
+      mcpDrawn = sig;
+      mcpWrap.className = 'hs mcp' + (on ? ' on' : '') + (open ? ' open' : '');
+      mcpWrap.replaceChildren(
+        h(
+          'button',
+          { class: 'hs-row', 'aria-expanded': String(open), title: open ? 'Close' : 'How to connect an AI app to Kani', onclick: () => {
+              mcpOpen = !open;
+              try { localStorage.setItem('kani-hub-mcp', mcpOpen ? '1' : '0'); } catch {}
+              mcpDraw();
+            } },
+          h('span', { class: 'ag-state' }, h('i'), state),
+          h('span', { class: 'hs-title' }, 'Connect any AI (MCP)'),
+          h('span', { class: 'hs-meta' }, on && names.length ? names.join(' · ') : 'Claude Code · T3 Code · Antigravity · Cursor · Windsurf'),
+        ),
+        open
+          ? h(
+              'div',
+              { class: 'hs-body' },
+              h(
+                'ol',
+                { class: 'mcp-steps' },
+                h('li', null, h('b', null, 'Paste into your AI client’s MCP config.'), h('span', null, 'Copy MCP JSON below, add it to the app’s MCP servers, and restart the app. It needs Node on this PC.')),
+                h('li', null, h('b', null, 'Keep Browser access On in Tasks.'), h('span', null, !m.hands ? 'It is Off now: the AI can read and point, but not open, click or type.' : 'It is On: the AI may open, click and type. Pause or Scroll Lock stops it from any app.')),
+              ),
+              m.path ? h('code', { class: 'mcp-path', title: 'Where Kani’s MCP server is on this PC' }, m.path) : '',
+              !m.open ? h('p', { class: 'note' }, 'Kani’s door for AI apps is not open in this window (a test run). Open Kani the usual way.') : '',
+              h(
+                'div',
+                { class: 'ag-acts' },
+                h('button', { class: 'opt sel', title: 'The lines for Claude Code, T3 Code, Antigravity, Cursor or Windsurf, with this PC’s real path', onclick: async () => {
+                    const r = await api.invoke('mcp', { do: 'copy' }).catch(() => null);
+                    if (!r) return;
+                    mcp = r;
+                    mcpCopied = Date.now();
+                    mcpDraw();
+                    setTimeout(mcpDraw, 2600);
+                  } }, copied ? 'Copied' : 'Copy MCP JSON'),
+                onOpenTasks ? h('button', { class: 'opt quiet', title: 'Browser access is switched in Tasks', onclick: () => onOpenTasks() }, 'Open Tasks') : '',
+              ),
+            )
+          : '',
+      );
+    };
+    const mcpLoad = async () => {
+      if (!visible()) return;
+      const r = await api.invoke('mcp', {}).catch(() => null);
+      if (r) mcp = r;
+      mcpDraw();
+    };
+
+    box.replaceChildren(tasksWrap, mcpWrap, docsHead, search, folderBar, docsGrid);
 
     const openDoc = (d, e) => {
       if (onOpenDoc) onOpenDoc(d.url, e);
@@ -393,11 +471,13 @@
       drawn = '';
       renderTasks();
       loadChats();
-      // the page chats are listed again every so often while Hub is on screen
+      mcpLoad();
+      // the page chats are listed again every so often while Hub is on screen, and the MCP card asked again
       if (!chatsT)
         chatsT = setInterval(() => {
           if (!box.isConnected) return clearInterval(chatsT), (chatsT = 0);
           loadChats();
+          mcpLoad();
         }, 10000);
       docsGrid.replaceChildren(h('div', { style: 'opacity:.6;padding:12px 4px;font-size:13px' }, 'Loading playbooks...'));
       try {
