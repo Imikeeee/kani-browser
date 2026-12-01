@@ -81,7 +81,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, restoreSession: true, compactMode: false, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, restoreSession: true, compactMode: false, keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -2819,6 +2819,47 @@ async function replaceInPage(o) {
 
 /* ---------- keys and menus ---------- */
 
+// Keys you can change in Look, Settings, Keys. settings.keybinds holds your own: action id -> 'Ctrl+Shift+K'.
+// was: the keys the action answers to until it is changed (onKey's list below still does those).
+// solo: no line of its own in onKey, so its first key here is the one that works.
+const KEY_ACTIONS = {
+  newtab: { was: ['Ctrl+T'], run: () => newTab() },
+  closetab: { was: ['Ctrl+W'], run: () => activeId && closeOrLeave(activeId) },
+  bar: { was: ['Ctrl+L', 'Ctrl+K', 'Ctrl+Shift+L', 'Ctrl+Shift+K', 'F6'], run: () => cmd('bar', 'edit') },
+  find: { was: ['Ctrl+F'], run: () => cmd('find') },
+  look: { was: ['Ctrl+,'], run: () => cmd('look') },
+  mail: { was: ['Ctrl+M'], run: () => cmd('mail') },
+  claude: { was: ['Ctrl+E'], run: () => cmd('claude') },
+  grid: { was: ['Ctrl+G', 'Ctrl+Space', 'Ctrl+Shift+Space'], run: () => cmd('overview') },
+  compact: { was: ['Ctrl+Shift+S'], run: () => setCompact() },
+  twin: { was: ['Ctrl+Shift+M'], run: () => activeId && splitView(activeId) },
+  reload: { was: ['Ctrl+R', 'Ctrl+Shift+R', 'F5'], run: (wc) => wc && wc.reload() },
+  back: { was: ['Alt+Left'], run: (wc) => back(wc) },
+  forward: { was: ['Alt+Right'], run: (wc) => wc && wc.navigationHistory.goForward() },
+  nextws: { was: ['Ctrl+Alt+PageDown'], solo: true, run: () => stepWs(1) },
+  prevws: { was: ['Ctrl+Alt+PageUp'], solo: true, run: () => stepWs(-1) },
+};
+const keyOf = (id) => (settings.keybinds || {})[id] || KEY_ACTIONS[id].was[0];
+const KEY_NAMES = { ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
+// The keys held, written the way settings.keybinds and the Keys list write them ('' for Ctrl, Alt or Shift alone).
+// ui.js has the same in keyCombo: keep the two alike.
+function comboOf(input) {
+  const key = input.key || '';
+  if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'].includes(key)) return '';
+  const name = KEY_NAMES[key] || (key.length === 1 ? key.toUpperCase() : key);
+  return [(input.control || input.meta) && 'Ctrl', input.alt && 'Alt', input.shift && 'Shift', name].filter(Boolean).join('+');
+}
+function cleanBinds(o) {
+  const out = {};
+  for (const id of Object.keys(KEY_ACTIONS)) if (o && typeof o[id] === 'string' && o[id] && o[id].length <= 40) out[id] = o[id];
+  return out;
+}
+function stepWs(by) {
+  const list = wsList();
+  switchWs(list[(list.findIndex((x) => x.id === wsNow()) + by + list.length) % list.length].id);
+}
+let keyCapture = false; // Look is waiting for a new shortcut: keys pressed in our own window go to it untouched
+
 let switching = false;
 let emojiTab = 0; // the page Ctrl+. was pressed in: the emoji picked is typed there
 function onKey(e, input, tab) {
@@ -2828,10 +2869,18 @@ function onKey(e, input, tab) {
     return cmd('switchend');
   }
   if (input.type !== 'keyDown') return;
+  if (keyCapture && !tab) return;
   const k = (input.key || '').toLowerCase();
   const c = input.control || input.meta;
   const s = input.shift;
   const wc = activeWc();
+  // Your own keys first. A changed action's old keys are let go: the page gets them.
+  const combo = comboOf(input);
+  const mine = settings.keybinds || {};
+  for (const [id, a] of Object.entries(KEY_ACTIONS)) {
+    if (combo && combo === (mine[id] || (a.solo && a.was[0]))) return (e.preventDefault(), a.run(wc));
+  }
+  for (const [id, a] of Object.entries(KEY_ACTIONS)) if (combo && mine[id] && a.was.includes(combo)) return;
   let hit = true;
   // Ctrl+Alt+1..9: the workspace at that place in the list
   if (c && input.alt && !s && /^Digit[1-9]$/.test(input.code || '')) {
@@ -2924,7 +2973,7 @@ function tabMenu(id) {
   const right = t.pin ? [] : own.slice(own.indexOf(id) + 1);
   const spots = wsList().filter((x) => x.id !== (t.ws || 'main'));
   const items = [
-    { label: 'Reload', hint: 'Ctrl+R', enabled: !!t.url && !t.app, click: () => wc.reload() },
+    { label: 'Reload', hint: keyOf('reload'), enabled: !!t.url && !t.app, click: () => wc.reload() },
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
     { label: 'Give Claude a task…', hint: 'Ctrl+Shift+E', click: () => cmd('bar', 'claude') },
@@ -4288,6 +4337,9 @@ function setupIpc() {
   on('page:focus', () => activeWc() && activeWc().focus());
   on('ui:zoom', (by) => zoomBy(+by || 0));
   on('settings:set', (patch) => {
+    // Not a setting: Look says it is waiting for a new shortcut (or has stopped waiting).
+    if (patch && 'keyCapture' in patch) return void (keyCapture = !!patch.keyCapture);
+    if (patch && 'keybinds' in patch) patch = { ...patch, keybinds: cleanBinds(patch.keybinds) };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     if (patch && 'workspaces' in patch) settings.workspaces = wsList();
     if (patch && 'compactMode' in patch) edgeWatch();

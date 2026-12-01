@@ -443,6 +443,14 @@ button.feat:hover { background: var(--a2); }
 .plain { list-style: none; display: grid; gap: 10px; color: var(--b2); line-height: 1.45; }
 .keys { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; }
 .keys span:nth-child(even) { color: var(--b2); }
+.keys span { align-self: center; }
+.keys .kbd { justify-self: start; margin: -4px -8px; padding: 4px 8px; border-radius: 6px; color: var(--b2); text-align: left; transition: background .15s; }
+.keys .kbd:hover, .keys .kbd:focus-visible { background: var(--a2); }
+.keys .kbd.set { color: var(--c); }
+.keys .kbd.grab { background: var(--a3); color: var(--c); }
+.keyhead { display: flex; align-items: center; gap: 12px; }
+.keyreset { height: 24px; padding: 0 10px; border-radius: 6px; background: var(--a2); font-size: 12px; font-weight: 500; transition: background .15s; }
+.keyreset:hover { background: var(--a3); }
 .look p { color: var(--b2); line-height: 1.45; margin-bottom: 10px; }
 
 /* ---------- mail ---------- */

@@ -5461,6 +5461,7 @@ let claudePop = () => {};
 
 let lookTab = 'colours'; // narrow, Look shows one of its two halves
 function buildLook() {
+  keyGrabEnd();
   const set = (patch) => api.send('settings:set', patch);
   const s = S.settings;
   const seg = (key, options) => {
@@ -5580,15 +5581,18 @@ function buildLook() {
   strength.gradLine = h('div', { class: 'line', title: 'How far the ground drifts through the other colours of the look across the window. The ink reads the same everywhere.' }, h('label', null, 'Gradient'), grad);
   strength.pad = pad;
   strength.accentSeg = accentSeg;
+  // A third word is the action's name in settings.keybinds (main.js KEY_ACTIONS): those rows can be given new keys.
   const keys = [
-    ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'],
-    ['Next tab, tab before', 'Ctrl+Tab, Ctrl+Shift+Tab'], ['Go to tab 1 to 8, last tab', 'Ctrl+1 to 8, Ctrl+9'], ['See every tab, the grid', 'Ctrl+G'],
+    ['The bar: search, addresses, commands', 'Ctrl+L', 'bar'], ['New tab', 'Ctrl+T', 'newtab'], ['Close tab', 'Ctrl+W', 'closetab'], ['Reopen closed tab', 'Ctrl+Shift+T'],
+    ['Next tab, tab before', 'Ctrl+Tab, Ctrl+Shift+Tab'], ['Go to tab 1 to 8, last tab', 'Ctrl+1 to 8, Ctrl+9'], ['See every tab, the grid', 'Ctrl+G', 'grid'],
+    ['Next workspace', 'Ctrl+Alt+PageDown', 'nextws'], ['Workspace before', 'Ctrl+Alt+PageUp', 'prevws'], ['Go to workspace 1 to 9', 'Ctrl+Alt+1 to 9'],
     ['Tile a tab beside this one', 'Shift+click it'], ['Open a link behind this tab', 'Middle click'],
     ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+N'],
-    ['Look and settings (this panel)', 'Ctrl+,'], ['Mail', 'Ctrl+M'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
-    ['Downloads', 'Ctrl+J'], ['Applications', 'Ctrl+Shift+J'], ['Ask Claude about this page', 'Ctrl+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
-    ['Find on page', 'Ctrl+F'], ['Reload', 'Ctrl+R'], ['Back, forward', 'Alt+Left, Alt+Right'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
-    ['Whole screen', 'F11'], ['Desktop and phone side by side', 'Ctrl+Shift+M'], ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
+    ['Look and settings (this panel)', 'Ctrl+,', 'look'], ['Mail', 'Ctrl+M', 'mail'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
+    ['Downloads', 'Ctrl+J'], ['Applications', 'Ctrl+Shift+J'], ['AI Dashboard, ask Claude about this page', 'Ctrl+E', 'claude'], ['Give Claude a task', 'Ctrl+Shift+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
+    ['Find on page', 'Ctrl+F', 'find'], ['Reload', 'Ctrl+R', 'reload'], ['Back', 'Alt+Left', 'back'], ['Forward', 'Alt+Right', 'forward'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
+    ['Whole screen', 'F11'], ['Compact: the tab bar out of sight', 'Ctrl+Shift+S', 'compact'], ['Desktop and phone side by side', 'Ctrl+Shift+M', 'twin'],
+    ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
   ];
   // Clearing takes two clicks: the first one says what you lose.
   const clearBtn = (label, warn, kind) => {
@@ -5984,6 +5988,86 @@ function colourPad(set, tonesEl, accentSeg) {
   return el;
 }
 // (the two halves of Look, built below and placed above)
+// Look, Settings, Keys. A row whose keys can be changed is a button: click it, press the new keys. Esc keeps the old.
+const KEY_NAMES = { ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
+// The keys held, written as main.js comboOf writes them ('' for Ctrl, Alt or Shift alone, or a key with no name).
+function keyCombo(e) {
+  const key = e.key || '';
+  if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'Dead', 'Unidentified', 'Process'].includes(key)) return '';
+  const name = KEY_NAMES[key] || (key.length === 1 ? key.toUpperCase() : key);
+  return [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', name].filter(Boolean).join('+');
+}
+let keyGrabEnd = () => {}; // stops waiting for a new shortcut, if a row is
+function keysBox(keys, set) {
+  const binds = () => S.settings.keybinds || {};
+  const save = (next) => ((S.settings.keybinds = next), set({ keybinds: next }), paint());
+  const reset = h('button', { class: 'keyreset', title: 'Every shortcut back to the one Kani came with', onclick: () => (keyGrabEnd(), save({})) }, 'Reset defaults');
+  const rows = [];
+  const paint = () => {
+    for (const r of rows) {
+      r.btn.textContent = binds()[r.id] || r.was;
+      r.btn.classList.toggle('set', !!binds()[r.id]);
+      r.btn.title = binds()[r.id] ? 'Yours. Kani came with ' + r.was + '. Click to change' : 'Click to change';
+    }
+    reset.hidden = !Object.keys(binds()).length;
+  };
+  // Who already has these keys: another row of the list, or something Kani keeps for itself.
+  const takenBy = (combo, id) => {
+    if (/^Ctrl\+(Alt\+)?[0-9]$/.test(combo)) return 'tabs and workspaces';
+    if (/^Ctrl\+[CVXAZY]$/.test(combo)) return 'copy, paste and undo';
+    for (const [label, was, rid] of keys) {
+      if (rid === id) continue;
+      if (rid ? (binds()[rid] || was) === combo : was.split(', ').includes(combo)) return label;
+    }
+    return '';
+  };
+  const grab = (r) => {
+    keyGrabEnd();
+    const say = (t) => (r.btn.textContent = t);
+    const end = () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('blur', end);
+      r.btn.classList.remove('grab');
+      keyGrabEnd = () => {};
+      api.send('settings:set', { keyCapture: false });
+      paint();
+    };
+    const away = (e) => e.target !== r.btn && end();
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') return end();
+      const combo = keyCombo(e);
+      if (!combo) return; // Ctrl, Alt or Shift alone: still waiting for the key
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^(Shift\+)?F\d+$/.test(combo)) return say('Hold Ctrl or Alt…');
+      const who = takenBy(combo, r.id);
+      if (who) return say(combo + ' is ' + who);
+      const next = { ...binds() };
+      if (combo === r.was) delete next[r.id];
+      else next[r.id] = combo;
+      end();
+      save(next);
+    };
+    keyGrabEnd = end;
+    r.btn.classList.add('grab');
+    say('Press keys…');
+    api.send('settings:set', { keyCapture: true }); // main.js lets the keys through to us while we wait
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('blur', end);
+  };
+  const cells = keys.flatMap(([label, was, id]) => {
+    if (!id) return [h('span', null, label), h('span', null, was)];
+    const r = { id, was, btn: h('button', { class: 'kbd' }) };
+    r.btn.addEventListener('click', () => (r.btn.classList.contains('grab') ? keyGrabEnd() : grab(r)));
+    rows.push(r);
+    return [h('span', null, label), r.btn];
+  });
+  paint();
+  return [h('h2', { class: 'keyhead' }, 'Keys', reset), h('div', { class: 'keys' }, cells)];
+}
+
 function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl) {
   return [
       h(
@@ -6078,8 +6162,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         } }, 'Check for updates'),
         h('button', { class: 'opt', onclick: () => reportBug() }, 'Report a bug'),
       ),
-      h('h2', null, 'Keys'),
-      h('div', { class: 'keys' }, keys.flatMap(([a, b]) => [h('span', null, a), h('span', null, b)])),
+      ...keysBox(keys, set),
       ),
   ];
 }
