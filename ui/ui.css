@@ -2119,6 +2119,11 @@ h4.mood { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing:
 #strip > #ws:active { transform: scale(.97); }
 #ws i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ws, var(--c)); box-shadow: 0 0 0 3px color-mix(in oklch, var(--ws, var(--c)) 24%, transparent); }
 #ws span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* isolated: a small lock after the name; through a proxy: a small arrow. Quiet, in the text's own colour. */
+#ws em { flex: none; width: 10px; height: 10px; margin-left: -3px; background: currentColor; opacity: .55;
+  -webkit-mask: var(--g) center / contain no-repeat; mask: var(--g) center / contain no-repeat; }
+#ws em.box { --g: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3.1 4.4V3a1.9 1.9 0 0 1 3.8 0v1.4' fill='none' stroke='%23000' stroke-width='1.1'/%3E%3Crect x='1.9' y='4.4' width='6.2' height='4.6' rx='1.2'/%3E%3C/svg%3E"); }
+#ws em.via { --g: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 5h7.2M5.6 2.2 8.4 5 5.6 7.8' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 #ws.tight { padding: 0 12px; }
 #ws.tight span { display: none; }
 

@@ -998,7 +998,11 @@ function renderWs() {
   wsBtn.style.setProperty('--ws', me.color || 'var(--c)');
   const text = (me.icon ? me.icon + ' ' : '') + me.name;
   if ($('span', wsBtn).textContent !== text) $('span', wsBtn).textContent = text;
-  const tip = 'Workspace: ' + me.name + (list.length > 1 ? '\n' + list.map((x, i) => 'Ctrl+Alt+' + (i + 1) + '  ' + x.name).join('\n') : '\nClick to add another, or to rename this one');
+  // a container of its own (a small lock), and a proxy its pages go through (a small arrow)
+  $('.box', wsBtn).hidden = !me.isolated;
+  $('.via', wsBtn).hidden = !me.proxy;
+  const kept = me.proxy ? '\nIsolated, through ' + me.proxy.replace(/^[a-z0-9]+:\/\//, '') : me.isolated ? '\nIsolated: sign-ins here stay here' : '';
+  const tip = 'Workspace: ' + me.name + kept + (list.length > 1 ? '\n' + list.map((x, i) => 'Ctrl+Alt+' + (i + 1) + '  ' + x.name).join('\n') : '\nClick to add another, or to rename this one');
   if (wsBtn.dataset.says !== tip) {
     wsBtn.dataset.says = tip;
     wsBtn.title = tip;
@@ -1008,7 +1012,7 @@ function renderWs() {
 function wsMenuOpen() {
   const r = wsBtn.getBoundingClientRect();
   const rows = (S.workspaces || []).length;
-  api.send('ws:menu', S.settings.tabPos === 'bottom' ? { x: r.left, y: r.top - (176 + rows * 30) } : { x: r.left, y: r.bottom + 6 });
+  api.send('ws:menu', S.settings.tabPos === 'bottom' ? { x: r.left, y: r.top - (250 + rows * 30) } : { x: r.left, y: r.bottom + 6 });
 }
 wsBtn.addEventListener('click', wsMenuOpen);
 wsBtn.addEventListener('contextmenu', (e) => (e.preventDefault(), wsMenuOpen()));
@@ -1505,6 +1509,9 @@ function actions() {
   wsl.forEach((x, i) => x.id !== S.ws && add('Workspace: ' + x.name, 'Ctrl+Alt+' + (i + 1), () => api.send('ws:do', { op: 'switch', ws: x.id })));
   if (wsl.length < 9) add('New workspace', 'a named set of tabs of its own', () => setTimeout(() => api.send('ws:do', { op: 'new' }), 220));
   add('Rename this workspace', (wsl.find((x) => x.id === S.ws) || { name: '' }).name, () => setTimeout(() => api.send('ws:do', { op: 'rename' }), 220));
+  const wsMe = wsl.find((x) => x.id === S.ws) || {};
+  if (!S.private && !wsMe.proxy) add(wsMe.isolated ? 'Container: share sign-ins again' : 'Container: isolate this workspace', wsMe.isolated ? 'its tabs open again, shared' : 'sign-ins here stay here', () => api.send('ws:do', { op: 'box' }));
+  if (!S.private) add('Container proxy', wsMe.proxy ? wsMe.proxy.replace(/^[a-z0-9]+:\/\//, '') : 'send this workspace through a proxy', () => setTimeout(() => api.send('ws:do', { op: 'proxy' }), 220));
   if (S.ws !== 'main') add('Delete this workspace', 'its tabs go to Main', () => api.send('ws:do', { op: 'delete', ws: S.ws }));
   if (t && t.url) add(t.pin ? 'Unpin from Essentials' : 'Pin to Essentials', t.pin ? '' : 'stays in every workspace', () => api.send('ws:do', { op: 'pin', id: t.id }));
   if (t && !t.pin) wsl.forEach((x) => x.id !== S.ws && add('Move this tab to workspace: ' + x.name, '', () => api.send('ws:do', { op: 'move', id: t.id, ws: x.id })));

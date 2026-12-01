@@ -1514,6 +1514,136 @@ app.on('login', (event, wc, _details, authInfo, callback) => {
 // shared by all windows (settings.workspaces: id, name, icon, color); each window is in a workspace of its own (w.ws).
 // Not the same thing as the saved sets further down (spaces.json), which reopen a whole window.
 const WS_MAX = 9; // one per Ctrl+Alt+1..9
+// Containers (12-01): a workspace marked isolated keeps its cookies, storage and cache in a place of its own
+// (the partition persist:kani-ws-<id>), so what you sign in to there is not signed in anywhere else. A workspace
+// can also send its pages through a proxy; a proxy is set on a whole session, so a proxied workspace is always
+// isolated and its proxy never reaches another one. Essentials are in sight everywhere and stay in the shared
+// session; private windows have a session of their own already.
+// A proxy as typed -> { ok, proxy } in the one shape Chromium takes (scheme://host:port), or { ok: false, why }.
+function cleanProxy(text) {
+  let s = String(text == null ? '' : text).trim();
+  if (!s) return { ok: true, proxy: '' };
+  const bad = (why) => ({ ok: false, why });
+  if (s.length > 255 || /[\s,;]/.test(s)) return bad('One proxy, like socks5://127.0.0.1:1080');
+  if (!/^[a-z0-9+.-]+:\/\//i.test(s)) s = 'http://' + s; // host:port alone is an http proxy
+  if (/^[a-z0-9+.-]+:\/\/[^/]*@/i.test(s)) return bad('Leave the name and password out of the address');
+  const m = /^(socks5|socks4|http|https):\/\/(\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?):(\d{1,5})\/?$/i.exec(s);
+  if (!m) return bad(/^(socks5|socks4|http|https):/i.test(s) ? 'It needs a host and a port, like socks5://127.0.0.1:1080' : 'It starts with socks5://, socks4://, http:// or https://');
+  if (+m[3] < 1 || +m[3] > 65535 || m[2].includes('..')) return bad('That host or port can not be right');
+  return { ok: true, proxy: m[1].toLowerCase() + '://' + m[2].toLowerCase() + ':' + +m[3] };
+}
+const proxyHost = (p) => String(p || '').replace(/^[a-z0-9]+:\/\//, '');
+function boxFields(x) {
+  const p = cleanProxy(x.proxy);
+  const proxy = p.ok ? p.proxy : '';
+  return { isolated: !!x.isolated || !!proxy, proxy };
+}
+const boxes = new Map(); // workspace id -> { ses, proxy: the one its session has now, ready: once that is in force }
+function boxOf(wsId) {
+  const x = wsList().find((y) => y.id === wsId);
+  if (!x || !x.isolated) return null;
+  let b = boxes.get(x.id);
+  if (!b) {
+    const ses = session.fromPartition('persist:kani-ws-' + x.id);
+    // the same rules as the shared session: Shields' headers, permissions, downloads, and the request blocking
+    if (setupSes) (setupSes(ses), shield.also(ses));
+    b = { ses, proxy: '', ready: Promise.resolve() };
+    boxes.set(x.id, b);
+  }
+  if (b.proxy !== x.proxy) {
+    b.proxy = x.proxy;
+    // A proxy that can not be set must not let pages out directly: they go nowhere instead.
+    b.ready = b.ses.setProxy(x.proxy ? { mode: 'fixed_servers', proxyRules: x.proxy } : { mode: 'system' })
+      .catch(() => b.ses.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:9' }).catch(() => {}))
+      .then(() => b.ses.closeAllConnections())
+      .catch(() => {});
+  }
+  return b;
+}
+// The session a tab ought to be in.
+const boxOfTab = (t) => (t.w.private || t.pin ? null : boxOf(t.ws || 'main'));
+const sesFor = (t) => (t.w.private ? t.w.ses : (boxOfTab(t) || { ses: session.defaultSession }).ses);
+const allSes = () => [session.defaultSession, ...wsList().map((x) => boxOf(x.id)).filter(Boolean).map((b) => b.ses)];
+// A page's session is fixed when the page is made. A tab that now belongs in another one (moved to another
+// workspace, its workspace's container turned on or off, pinned as an Essential) is opened again there, at the
+// same place in the strip; the old page goes. Gives back the tab's id, a new one if it was opened again.
+function rehome(id) {
+  const t = tabs.get(id);
+  if (!t || !live(t) || t.view.webContents.session === sesFor(t)) return id;
+  enter(t.w);
+  const i = order.indexOf(id);
+  if (i < 0) return id;
+  const on = id === activeId && inView(t);
+  if (t.group) {
+    t.group = 0;
+    tidyGroups();
+  }
+  const nid = createTab(t.url, { activate: false, at: i, lazy: !on, title: t.title, ws: t.ws, pin: t.pin });
+  const n = tabs.get(nid);
+  n.favicon = t.favicon;
+  n.usedAt = t.usedAt;
+  mru = mru.map((x) => (x === id ? nid : x));
+  if (on) activate_(nid);
+  else if (activeId === id) activeId = null;
+  t.url = ''; // not one for "Reopen closed tab"
+  closeTab(id);
+  return nid;
+}
+function rehomeAll() {
+  const was = here;
+  let n = 0;
+  for (const id of [...tabs.keys()]) if (rehome(id) !== id) n++;
+  if (was && wins.has(was)) enter(was);
+  return n;
+}
+const tabsWord = (n) => (n === 1 ? '1 tab' : n + ' tabs');
+function boxWs(id, on) {
+  const x = wsList().find((y) => y.id === id);
+  if (!x) return;
+  on = on === undefined ? !x.isolated : !!on;
+  if (on === x.isolated) return;
+  if (!on && x.proxy) return cmd('say', 'The proxy needs the container: clear the proxy first');
+  settings.workspaces = wsList().map((y) => (y.id === id ? { ...y, isolated: on } : y));
+  const n = rehomeAll();
+  push();
+  cmd('say', (on ? '"' + x.name + '" is isolated: what you sign in to here stays here' : '"' + x.name + '" shares sign-ins with the other workspaces again') + (n ? ' (' + tabsWord(n) + ' opened again)' : ''));
+}
+// text not given: asks for it, and asks again while it is not a proxy. Empty: straight to the net again.
+async function proxyWs(id, text) {
+  const w = here;
+  const x = wsList().find((y) => y.id === id);
+  if (!x) return false;
+  let p = null;
+  if (typeof text === 'string') {
+    p = cleanProxy(text);
+    if (!p.ok) return cmd('say', p.why), false;
+  } else {
+    let value = x.proxy;
+    for (let why = ''; !p; ) {
+      const v = await askBox({ who: 'Proxy for "' + x.name + '"', msg: why || (x.proxy ? 'Empty goes straight to the net again.' : 'Every page of this workspace goes through it, and the workspace becomes isolated. Other workspaces are not touched.'), fields: [{ value, label: 'socks5://127.0.0.1:1080' }], yes: 'Save' });
+      if (v == null || !wins.has(w)) return false;
+      value = String((Array.isArray(v) ? v[0] : v) || '');
+      const c = cleanProxy(value);
+      if (c.ok) p = c;
+      else why = c.why;
+    }
+    enter(w);
+  }
+  if (p.proxy === x.proxy) return true;
+  const had = boxes.get(id) && x.isolated ? boxes.get(id).ses : null; // tabs already in the container stay; they load again
+  settings.workspaces = wsList().map((y) => (y.id === id ? { ...y, proxy: p.proxy, isolated: y.isolated || !!p.proxy } : y));
+  const b = boxOf(id);
+  const n = rehomeAll();
+  for (const t of tabs.values()) {
+    const wc = t.view.webContents;
+    if (!had || !live(t) || wc.session !== had) continue;
+    wc.setWebRTCIPHandlingPolicy(p.proxy ? 'disable_non_proxied_udp' : 'default');
+    if (!t.lazy && !t.app && t.url) b.ready.then(() => live(t) && wc.reload());
+  }
+  push();
+  cmd('say', p.proxy ? '"' + x.name + '" goes through ' + proxyHost(p.proxy) + (n ? ' (' + tabsWord(n) + ' opened again, isolated)' : '') : '"' + x.name + '" goes straight to the net again');
+  return true;
+}
 const PIN_MAX = 12;
 function wsList() {
   const seen = new Set();
@@ -1521,9 +1651,9 @@ function wsList() {
   for (const x of Array.isArray(settings.workspaces) ? settings.workspaces : []) {
     if (!x || typeof x.id !== 'string' || !/^[a-z0-9-]{1,24}$/.test(x.id) || seen.has(x.id)) continue;
     seen.add(x.id);
-    out.push({ id: x.id, name: String(x.name || '').trim().slice(0, 32) || x.id, icon: String(x.icon || '').slice(0, 8), color: HEX.test(x.color || '') ? x.color : '' });
+    out.push({ id: x.id, name: String(x.name || '').trim().slice(0, 32) || x.id, icon: String(x.icon || '').slice(0, 8), color: HEX.test(x.color || '') ? x.color : '', ...boxFields(x) });
   }
-  if (!seen.has('main')) out.unshift({ id: 'main', name: 'Main', icon: '', color: '' });
+  if (!seen.has('main')) out.unshift({ id: 'main', name: 'Main', icon: '', color: '', isolated: false, proxy: '' });
   return out.slice(0, WS_MAX);
 }
 const wsNow = () => (here && here.ws && wsList().some((x) => x.id === here.ws) ? here.ws : 'main');
@@ -1606,8 +1736,16 @@ function deleteWs(id) {
   for (const t of tabs.values()) if ((t.ws || 'main') === id) (t.ws = 'main'), n++;
   for (const w of wins) if (w.ws === id) w.ws = 'main';
   settings.workspaces = wsList().filter((x) => x.id !== id);
+  // its container goes with it: the tabs are opened again in Main's session, and what the container kept is cleared
+  rehomeAll();
+  if (was.isolated) {
+    const ses = session.fromPartition('persist:kani-ws-' + id);
+    boxes.delete(id);
+    ses.setProxy({ mode: 'system' }).catch(() => {});
+    setTimeout(() => (ses.clearStorageData().catch(() => {}), ses.clearCache().catch(() => {})), 500);
+  }
   push();
-  cmd('say', '"' + was.name + '" removed' + (n ? ', its ' + (n === 1 ? 'tab is' : n + ' tabs are') + ' in Main' : ''));
+  cmd('say', '"' + was.name + '" removed' + (n ? ', its ' + (n === 1 ? 'tab is' : n + ' tabs are') + ' in Main' : '') + (was.isolated ? '; its container\'s sign-ins are cleared' : ''));
 }
 function moveTab(id, ws) {
   const t = tabs.get(id);
@@ -1617,7 +1755,8 @@ function moveTab(id, ws) {
     tidyGroups();
   }
   t.ws = ws;
-  if (id === activeId) return stepAway(id);
+  if (id === activeId) return stepAway(id), void rehome(id);
+  rehome(id); // into or out of a container: the page is opened again there
   layoutViews();
   push();
 }
@@ -1636,6 +1775,7 @@ function pinTab(id, on) {
   order = order.filter((x) => x !== id);
   order.splice(order.filter(isPin).length, 0, id);
   pinsFirst();
+  if (rehome(id) !== id) cmd('say', on ? 'Essentials are shared by every workspace: opened again outside the container' : 'Opened again in this workspace\'s container');
   layoutViews();
   push();
 }
@@ -1654,11 +1794,19 @@ function wsMenu(at) {
   const row = (cols) => ({ swatches: cols.map(([name, c]) => ({ label: name, color: c, on: me.color === c, click: () => colourWs(cur, c) })) });
   menu.popup(win, [
     { label: 'Workspaces', head: true },
-    ...list.map((x, i) => ({ label: x.name, dot: x.color || true, hint: x.id === cur ? 'here' : 'Ctrl+Alt+' + (i + 1), click: () => switchWs(x.id) })),
+    ...list.map((x, i) => ({ label: x.name, dot: x.color || true, hint: (x.proxy ? 'proxied · ' : x.isolated ? 'isolated · ' : '') + (x.id === cur ? 'here' : 'Ctrl+Alt+' + (i + 1)), click: () => switchWs(x.id) })),
     { type: 'separator' },
     { label: 'New workspace…', enabled: list.length < WS_MAX, click: () => newWs() },
+    { label: 'New isolated workspace…', enabled: list.length < WS_MAX && !here.private, click: async () => {
+      const made = await newWs();
+      if (made) boxWs(made.id, true);
+    } },
     { label: 'Rename "' + me.name + '"…', click: () => renameWs(cur) },
     { label: 'Colour of "' + me.name + '"', submenu: [row(TAB_COLOURS.slice(0, 8)), row(TAB_COLOURS.slice(8, 16)), row(TAB_COLOURS.slice(16)), { label: "The look's accent", hint: me.color ? '' : 'on', click: () => colourWs(cur, '') }] },
+    { type: 'separator' },
+    { label: 'Container: ' + (me.isolated ? 'Isolated' : 'Shared'), hint: here.private ? 'private window' : me.proxy ? 'kept by the proxy' : me.isolated ? 'sign-ins stay here' : 'click to isolate', enabled: !here.private && !me.proxy, click: () => boxWs(cur) },
+    { label: 'Container proxy…', hint: here.private ? '' : me.proxy ? proxyHost(me.proxy).slice(-24) : 'direct', enabled: !here.private, click: () => proxyWs(cur) },
+    { type: 'separator' },
     { label: 'Delete "' + me.name + '"', hint: cur === 'main' ? 'always kept' : n ? (n === 1 ? '1 tab goes' : n + ' tabs go') + ' to Main' : '', enabled: cur !== 'main', click: () => deleteWs(cur) },
   ], ok ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {});
 }
@@ -1796,8 +1944,10 @@ function layoutViews() {
     // Tabs from last time load the first time you look at them (so 30 tabs do not all load at start-up).
     if (wanted && t.lazy) {
       t.lazy = false;
-      if (t.asleep) wake(t);
-      else t.view.webContents.loadURL(t.url).catch(() => {});
+      const b = boxOfTab(t);
+      const start = () => (t.asleep ? wake(t) : t.view.webContents.loadURL(t.url).catch(() => {}));
+      if (b && b.proxy) b.ready.then(() => live(t) && start());
+      else start();
     }
     if (wanted) {
       t.usedAt = Date.now();
@@ -1863,11 +2013,14 @@ function tidyGroups() {
 
 function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load, adopt, ws, pin = false } = {}) {
   const id = nextId++;
+  const box = here.private || (pin && url) ? null : boxOf(ws || wsNow());
   const view = new WebContentsView({
     // adopt: the page Chromium already made for a tab a site opened; it loads itself.
     ...(adopt ? { webContents: adopt } : {}),
-    webPreferences: { ...(here.private ? { session: here.ses } : {}), ...(HIDDEN ? { offscreen: true } : {}), preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
+    webPreferences: { ...(here.private ? { session: here.ses } : box ? { session: box.ses } : {}), ...(HIDDEN ? { offscreen: true } : {}), preload: path.join(__dirname, 'tab-preload.js'), nodeIntegrationInSubFrames: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, plugins: true },
   });
+  // through a proxy, a page's calls (WebRTC) must not go round it and show the real address
+  if (box && box.proxy && !adopt) view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   view.setBackgroundColor('#ffffff');
   if (SHOT) view.webContents.setAudioMuted(true); // a test run is never heard
   const app = isApp(url);
@@ -1882,7 +2035,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   const wc = view.webContents;
   wc.once('destroyed', () => tabs.get(id) === t && (enter(t.w), closeTab(id)));
   fitUA(wc);
-  if (!here.private) pass.addTab(wc, win);
+  if (wc.session === session.defaultSession) pass.addTab(wc, win); // the extension lives in the shared session only
   // whatever the page does is about the window it is in (a tab can move to another one)
   // A sleeping tab's page is a blank one standing in for it: nothing that happens there is about the tab.
   const on = (ev, fn) => wc.on(ev, (...a) => (t.asleep ? undefined : (enter(t.w), fn(...a))));
@@ -2080,7 +2233,9 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
 
   if (url && !t.lazy && !app && !adopt) {
     const loadTarget = md.isMdFileUrl(url) ? md.fromFileUrl(url) : url;
-    wc.loadURL(loadTarget, load || {}).catch(() => {});
+    const start = () => wc.loadURL(loadTarget, load || {}).catch(() => {});
+    if (box && box.proxy) box.ready.then(() => !wc.isDestroyed() && start());
+    else start();
   }
   if (activate) activate_(id);
   else push();
@@ -2975,7 +3130,7 @@ function splitView(id) {
   frame.setBackgroundColor('#00000000');
   frame.webContents.loadURL(twinFrame(dev)).catch(() => {});
   const view = new WebContentsView({
-    webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), ...(t.w.private ? { session: t.w.ses } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+    webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), session: t.view.webContents.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
   });
   view.setBackgroundColor('#ffffff');
   for (const v of [frame, view]) {
@@ -3161,6 +3316,10 @@ function stripMenu() {
     { label: 'Workspaces', submenu: [
       ...wsList().map((x, i) => ({ label: x.name, dot: x.color || true, hint: x.id === wsNow() ? 'here' : 'Ctrl+Alt+' + (i + 1), click: () => switchWs(x.id) })),
       { label: 'New workspace…', enabled: wsList().length < WS_MAX, click: () => newWs() },
+      { label: 'New isolated workspace…', enabled: wsList().length < WS_MAX && !here.private, click: async () => {
+        const made = await newWs();
+        if (made) boxWs(made.id, true);
+      } },
     ] },
     { label: settings.compactMode ? 'Compact mode: turn off' : 'Compact mode', hint: 'Ctrl+Shift+S', click: () => setCompact() },
     ...spaceItems(),
@@ -4019,6 +4178,8 @@ function setupIpc() {
     else if (op === 'delete') deleteWs(String(ws || ''));
     else if (op === 'move') moveTab(id, String(ws || ''));
     else if (op === 'pin') pinTab(id, flag === undefined ? !isPin(id) : !!flag);
+    else if (op === 'box') boxWs(String(ws || wsNow()), flag === undefined ? undefined : !!flag);
+    else if (op === 'proxy') proxyWs(String(ws || wsNow()), typeof name === 'string' ? name : undefined);
     else if (op === 'compact') setCompact(flag === undefined ? undefined : !!flag);
   });
   on('tab:activate', (id) => activate_(id));
@@ -4655,13 +4816,12 @@ function setupIpc() {
   // Clear everything of one kind. history: the pages you visited. sites: cookies and storage, which signs you
   // out everywhere. cache: saved copies of files, which only makes the next visit a little slower.
   handle('data:clear', async (kind) => {
-    const ses = session.defaultSession;
     if (kind === 'history') {
       read.clear();
       history.clear();
       saveHistory();
-    } else if (kind === 'sites') await ses.clearStorageData();
-    else if (kind === 'cache') await ses.clearCache();
+    } else if (kind === 'sites') await Promise.all(allSes().map((ses) => ses.clearStorageData()));
+    else if (kind === 'cache') await Promise.all(allSes().map((ses) => ses.clearCache()));
     return true;
   });
   // Forget a site: its cookies, storage and cached files, on every subdomain. Signs you out of it, and clears
@@ -4671,16 +4831,20 @@ function setupIpc() {
     const p = host.split('.');
     const site = p.slice(p.length > 2 && p[p.length - 1].length === 2 && p[p.length - 2].length <= 3 ? -3 : -2).join('.');
     if (!site.includes('.')) return 0;
-    const ses = session.defaultSession;
     const mine = (d) => (d = String(d || '').replace(/^\./, '')) === site || d.endsWith('.' + site);
-    const jar = (await ses.cookies.get({})).filter((c) => mine(c.domain));
-    await Promise.all(jar.map((c) => ses.cookies.remove((c.secure ? 'https://' : 'http://') + c.domain.replace(/^\./, '') + (c.path || '/'), c.name).catch(() => {})));
     const origins = new Set(['https://' + site, 'https://www.' + site, 'https://api.' + site]);
     for (const t of tabs.values()) if (mine(hostOf(t.url))) origins.add(new URL(t.url).origin);
-    for (const origin of origins) await ses.clearStorageData({ origin, storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql', 'shadercache', 'filesystem'] }).catch(() => {});
-    await ses.clearCache();
+    let gone = 0;
+    // the shared session and every workspace's container
+    for (const ses of allSes()) {
+      const jar = (await ses.cookies.get({})).filter((c) => mine(c.domain));
+      gone += jar.length;
+      await Promise.all(jar.map((c) => ses.cookies.remove((c.secure ? 'https://' : 'http://') + c.domain.replace(/^\./, '') + (c.path || '/'), c.name).catch(() => {})));
+      for (const origin of origins) await ses.clearStorageData({ origin, storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage', 'websql', 'shadercache', 'filesystem'] }).catch(() => {});
+      await ses.clearCache();
+    }
     for (const t of tabs.values()) if (mine(hostOf(t.url)) && !t.lazy) t.view.webContents.reload();
-    return jar.length;
+    return gone;
   });
   // Let one site through, or block it again, then reload it so the change shows.
   on('live:start', (o) => liveStart(o));
@@ -4919,6 +5083,102 @@ function shotRun() {
         const st = winState();
         console.log('ws kept:', JSON.stringify({ ws: st.ws, tabs: st.tabs.map((t) => (t.pin ? '*' : '') + hostOf(t.url) + '@' + (t.ws || 'main')), list: settings.workspaces.map((x) => x.name) }));
         if (arg('wsmenu')) setTimeout(() => wsMenu(null), 800);
+      }, 3400);
+    }
+    // --do=box: containers. An isolated workspace and Main each keep a cookie of their own on one site; the
+    // workspace is then sent through a proxy run here, and Main is asked whether it still goes direct. Prints
+    // PASS/FAIL lines. --boxend=1 stays in the container for the picture, --wsmenu=1 pictures its menu.
+    if (act === 'box') {
+      const net = require('net');
+      const http = require('http');
+      const check = (name, ok, more = '') => console.log(`box ${ok ? 'PASS' : 'FAIL'}  ${name}${more ? '  [' + more + ']' : ''}`);
+      const hits = [];
+      // a proxy of our own: passes https through (CONNECT) and notes who asked for what
+      const proxy = http.createServer((_q, r) => r.end('no'));
+      proxy.on('connect', (q, sock) => {
+        hits.push(q.url);
+        const [h, p] = q.url.split(':');
+        const up = net.connect(+p || 443, h, () => (sock.write('HTTP/1.1 200 OK\r\n\r\n'), up.pipe(sock), sock.pipe(up)));
+        up.on('error', () => sock.destroy());
+        sock.on('error', () => up.destroy());
+      });
+      // a page on this PC that says back the headers it was asked with
+      const echo = http.createServer((q, r) => (r.setHeader('content-type', 'text/html'), r.end('<title>echo</title><pre>' + JSON.stringify(q.headers) + '</pre>')));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const js = (id, code) => tabs.get(id).view.webContents.executeJavaScript(code);
+      const loaded = async (id) => {
+        for (let i = 0; i < 80; i++) {
+          const t = tabs.get(id);
+          if (t && !t.lazy && !t.loading && t.view.webContents.getURL().startsWith('http') && !t.view.webContents.isLoading()) return;
+          await wait(150);
+        }
+      };
+      setTimeout(async () => {
+        try {
+          await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+          await new Promise((r) => echo.listen(0, '127.0.0.1', r));
+          const P = proxy.address().port;
+          for (const [text, ok] of [['socks5://127.0.0.1:1080', 1], ['HTTP://Host.Example:8080/', 1], ['10.0.0.2:3128', 1], ['https://[::1]:8443', 1], ['', 1], ['socks5://127.0.0.1', 0], ['ftp://a:1', 0], ['http://u:p@h:1', 0], ['http://h:99999', 0], ['a b:1', 0], ['http://h:1;direct://', 0], ['javascript:alert(1)', 0]])
+            check('proxy text ' + JSON.stringify(text) + (ok ? ' taken' : ' refused'), cleanProxy(text).ok === !!ok, cleanProxy(text).proxy || cleanProxy(text).why || 'direct');
+          const main = createTab('https://example.com/');
+          await loaded(main);
+          await js(main, "document.cookie='kani=main; max-age=600; path=/'; localStorage.setItem('kani','main'); 1");
+          const dev = await newWs('Dev', false);
+          boxWs(dev.id, true);
+          switchWs(dev.id);
+          const mine = createTab('https://example.com/');
+          await loaded(mine);
+          const boxSes = tabs.get(mine).view.webContents.session;
+          check('the container has a session of its own', boxSes !== session.defaultSession && tabs.get(main).view.webContents.session === session.defaultSession, 'persistent: ' + boxSes.isPersistent());
+          check('Main\'s cookie and storage are not seen in the container', (await js(mine, "document.cookie + '|' + localStorage.getItem('kani')")) === '|null', await js(mine, "document.cookie + '|' + localStorage.getItem('kani')"));
+          await js(mine, "document.cookie='kani=box; max-age=600; path=/'; localStorage.setItem('kani','box'); 1");
+          check('the container\'s cookie and storage are not seen in Main', (await js(main, "document.cookie + '|' + localStorage.getItem('kani')")) === 'kani=main|main', await js(main, "document.cookie + '|' + localStorage.getItem('kani')"));
+          const jar = async (ses) => (await ses.cookies.get({ name: 'kani' })).map((c) => c.value).join(',');
+          check('each jar holds its own', (await jar(session.defaultSession)) === 'main' && (await jar(boxSes)) === 'box', 'main: ' + (await jar(session.defaultSession)) + ', box: ' + (await jar(boxSes)));
+          // Shields' rules are on the container's session too
+          const e = createTab('http://127.0.0.1:' + echo.address().port + '/');
+          await loaded(e);
+          const heads = await js(e, 'document.body.innerText');
+          check('Shields\' headers go out from the container (Sec-GPC)', /"sec-gpc":"1"/.test(heads));
+          closeTab(e);
+          // a tab moved out of the container is opened again in the shared session, and back
+          const mover = createTab('https://example.org/');
+          await loaded(mover);
+          moveTab(mover, 'main');
+          const out = order.find((id) => hostOf(tabs.get(id).url) === 'example.org' && tabs.get(id).ws === 'main');
+          check('a tab moved to Main is opened again in the shared session', !!out && out !== mover && !tabs.has(mover) && tabs.get(out).view.webContents.session === session.defaultSession);
+          moveTab(out, dev.id);
+          const back = order.find((id) => hostOf(tabs.get(id).url) === 'example.org' && tabs.get(id).ws === dev.id);
+          check('and back in the container when moved in', !!back && tabs.get(back).view.webContents.session === boxSes);
+          // the proxy
+          check('a bad proxy is not kept', (await proxyWs(dev.id, 'socks5://nowhere')) === false && !wsList().find((x) => x.id === dev.id).proxy);
+          await proxyWs(dev.id, 'http://127.0.0.1:' + P);
+          await boxes.get(dev.id).ready;
+          check('the container resolves through the proxy', (await boxSes.resolveProxy('https://example.com/')) === 'PROXY 127.0.0.1:' + P, await boxSes.resolveProxy('https://example.com/'));
+          check('Main still goes direct', (await session.defaultSession.resolveProxy('https://example.com/')) === 'DIRECT', await session.defaultSession.resolveProxy('https://example.com/'));
+          await wait(600);
+          await loaded(mine);
+          const n0 = hits.length;
+          check('the container\'s page came through the proxy', hits.some((h) => /^example\.com:443$/.test(h)) && /Example Domain/.test(await js(mine, 'document.title')), hits.slice(0, 4).join(' '));
+          check('its sign-in is still there after the proxy was set', (await js(mine, 'document.cookie')) === 'kani=box');
+          tabs.get(main).view.webContents.reload();
+          await wait(2500);
+          check('Main\'s page did not touch the proxy', hits.slice(n0).every((h) => !/example\.com/.test(h)) && /Example Domain/.test(await js(main, 'document.title')), 'new hits: ' + hits.slice(n0).join(' '));
+          check('a workspace with a proxy stays isolated', (boxWs(dev.id, false), wsList().find((x) => x.id === dev.id).isolated === true));
+          const st = winState();
+          check('kept in state.json', settings.workspaces.some((x) => x.id === dev.id && x.isolated && x.proxy === 'http://127.0.0.1:' + P), JSON.stringify(settings.workspaces) + ' tabs ' + st.tabs.map((t) => hostOf(t.url) + '@' + (t.ws || 'main')).join(' '));
+          if (!arg('boxend')) {
+            await proxyWs(dev.id, '');
+            await boxes.get(dev.id).ready;
+            check('cleared: the container goes direct again and is still isolated', (await boxSes.resolveProxy('https://example.com/')) === 'DIRECT' && wsList().find((x) => x.id === dev.id).isolated);
+            boxWs(dev.id, false);
+            check('container off: its tabs are back in the shared session', [...tabs.values()].every((t) => t.view.webContents.session === session.defaultSession));
+            switchWs('main');
+          } else if (arg('wsmenu')) setTimeout(() => wsMenu(null), 800);
+        } catch (err) {
+          check('the run itself', false, String((err && err.stack) || err));
+        }
+        console.log('box done');
       }, 3400);
     }
     // --do=space: tiles two tabs, keeps the window as a workspace, opens it again and prints both windows.
