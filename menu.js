@@ -10,6 +10,12 @@ let sfx = () => {}; // main says how a menu makes a sound
 let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y} }
 let test = false;
 let look = { a: '#141615', b: '#e8ece9', c: '#aefb00' };
+let hex = null; // the ground and ink as plain hex, when the UI has said: the menu page works out how dense its glass must be
+// Clear, on Windows: the menu is a pane of Windows' own blurred glass (acrylic) with the look as a wash over it. Any
+// other time it is a solid box drawn by the page in a see-through window. Tried 11-30: Windows rounds the corners of
+// an acrylic window and gives it a shadow only when the window is not made see-through (transparent: false with a
+// clear background colour); a see-through window with acrylic keeps square corners, glass showing past the box.
+let glass = false;
 
 const ROLES = { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all' };
 const safeColour = (v) => (typeof v === 'string' && v.length < 240 && /^[#a-z0-9 ().,%+*\/\-]+$/i.test(v) ? v : null);
@@ -17,27 +23,41 @@ const safeColour = (v) => (typeof v === 'string' && v.length < 240 && /^[#a-z0-9
 function setLook(l) {
   const next = { a: safeColour(l && l.a), b: safeColour(l && l.b), c: safeColour(l && l.c) };
   if (next.a && next.b && next.c) look = next;
+  const six = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null);
+  const t = (l && l.tones) || {};
+  hex = six(t.a) && six(t.b) ? { a: t.a, b: t.b } : null;
+}
+
+// The material is given to the window as it is made: one made for the other kind goes, and the next menu makes its own.
+function setGlass(on) {
+  on = !!on && process.platform === 'win32';
+  if (on === glass) return;
+  glass = on;
+  if (cur) close();
+  if (mw && !mw.isDestroyed()) mw.destroy();
+  mw = null;
+  ready = null;
 }
 
 function make(parent) {
-  mw = new BrowserWindow({
+  const w = (mw = new BrowserWindow({
     parent,
     show: false,
     frame: false,
-    transparent: true,
+    ...(glass ? { transparent: false, backgroundColor: '#00000000', backgroundMaterial: 'acrylic', hasShadow: true } : { transparent: true, hasShadow: false }),
     resizable: false,
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
-    hasShadow: false,
     width: 240,
     height: 120,
     webPreferences: { preload: path.join(__dirname, 'menu-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
-  });
+  }));
   mw.webContents.on('will-navigate', (e) => e.preventDefault());
   mw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mw.on('blur', () => close());
   mw.on('closed', () => {
+    if (mw !== w) return;
     mw = null;
     ready = null;
   });
@@ -57,7 +77,9 @@ function make(parent) {
     const y = Math.max(area.y + 4, Math.min(cur.at.y, area.y + area.height - height - 4));
     // Screenshot runs keep the menu off the screen and never take the focus.
     if (test) {
-      mw.setBounds({ x: -7000, y: -7000, width, height });
+      const p = test === 'screen' && mw.getParentWindow();
+      const pb = p && p.getContentBounds();
+      mw.setBounds(pb ? { x: pb.x + 48, y: pb.y + 56, width, height } : { x: -7000, y: -7000, width, height });
       if (!mw.isVisible()) mw.showInactive();
       return;
     }
@@ -132,9 +154,9 @@ async function popup(parent, template, opts = {}) {
   const mine = cur;
   await ready;
   if (cur !== mine || !mw) return;
-  mw.webContents.send('menu:show', { rows, look });
+  mw.webContents.send('menu:show', { rows, look, glass, hex });
 }
 
 const shot = async () => (mw && mw.isVisible() ? (await mw.webContents.capturePage()).toPNG() : null);
 const open = (key) => mw && mw.webContents.executeJavaScript(`(() => { const i = flat.findIndex((f) => f.r.label.startsWith(${JSON.stringify(key)})); if (i >= 0) go(i); })()`);
-module.exports = { popup, setLook, close, shot, open, isOpen: () => !!cur, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };
+module.exports = { popup, setLook, setGlass, close, shot, open, isOpen: () => !!cur, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };

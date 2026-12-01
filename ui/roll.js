@@ -143,6 +143,8 @@ const Roll = (() => {
   // A colour from outside (a site's own) as the accent on a ground: its hue and chroma stay, and only its
   // lightness moves, away from the ground, until what is written on it can be read.
   const onto = (h, ground) => hex(clear(lch(h), ground, 4.6, lum(ground) < 0.2));
-  return { roll, ratio, onto, lch, hex };
+  // The most colour the screen can show at a lightness and hue: the top edge of Look's colour pad.
+  const room = (L, H) => fit({ L, C: 0.4, H }).C;
+  return { roll, ratio, onto, lch, hex, room, clear, unmud };
 })();
 if (typeof module !== 'undefined') module.exports = Roll;

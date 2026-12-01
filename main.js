@@ -80,7 +80,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, restoreSession: true, compactMode: false, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, restoreSession: true, compactMode: false, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -3600,6 +3600,8 @@ function applyLook() {
     if (process.platform === 'win32' && win.__clear !== clear) win.setBackgroundMaterial((win.__clear = clear) ? 'acrylic' : 'none');
     win.setBackgroundColor(clear ? '#00000000' : a);
   });
+  // Kani's menus are panes of the same glass in Clear
+  menu.setGlass(clear);
   if (clear) readGlass(700);
   else glass = glassMap = null;
 }
@@ -3614,6 +3616,8 @@ function loadData() {
   // --tabpos=top|bottom|left|right and --compact=1 picture the strip where it can be put, and Compact mode
   if (SHOT && arg('tabpos')) settings.tabPos = arg('tabpos');
   if (SHOT && arg('compact')) settings.compactMode = true;
+  // --gradient=0..100 pictures Look > Colours > Gradient
+  if (SHOT && arg('gradient')) settings.gradient = Math.max(0, Math.min(100, +arg('gradient') || 0));
   if (SHOT && arg('tones')) settings.custom = { a: '#' + arg('tones').split(',')[0], b: '#' + arg('tones').split(',')[1], dark: false, name: 'shot', id: 'shot' };
   if (SHOT && arg('pair') && arg('do') !== 'lookpair') settings.pair = +arg('pair') || 0;
   if (SHOT && arg('level') && arg('open')) settings[arg('level') === '0' ? 'paused' : 'light'] = [hostOf(arg('open'))];
@@ -4641,9 +4645,12 @@ function setupIpc() {
 function shotRun() {
   if (SHOT) {
     const act = arg('do');
-    menu.setTest(true);
+    // --screen runs show a menu inside the shot window (never at the pointer), so the screen copy has its glass in it
+    menu.setTest(ONSCREEN ? 'screen' : true);
     // --uijs=code runs that in the UI after --uiat ms (6000 if not given), to picture one state of it.
-    if (arg('uijs')) setTimeout(() => win.webContents.executeJavaScript(arg('uijs')).catch((e) => console.log('uijs:', String(e))), +arg('uiat') || 6000);
+    // --uijs=<script> runs in the UI at --uiat ms; --uijsfile=<path> reads it from a file (long scripts break on the command line)
+    const uijs = arg('uijsfile') ? fs.readFileSync(arg('uijsfile'), 'utf8') : arg('uijs');
+    if (uijs) setTimeout(() => win.webContents.executeJavaScript(uijs).then((v) => v !== undefined && console.log('uijs said:', typeof v === 'string' ? v : JSON.stringify(v)), (e) => console.log('uijs:', String(e))), +arg('uiat') || 6000);
     tip.setTest(true);
     // Test runs are silent. --do=sounds plays every sound once (run it with --mute-audio) and prints any that throw.
     settings.sound = act === 'sounds' ? 60 : 0;

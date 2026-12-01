@@ -129,6 +129,7 @@ const active = () => S && S.tabs.find((t) => t.id === S.activeId);
 /* ---------- look ---------- */
 
 let onLook = null; // the look sheet repaints its slider when the colours change
+let padLive = null; // the settings a drag on the colour pad has changed and not saved yet
 // The look in use: a rolled or kept palette when one is picked, else the preset at the saved position.
 const curPal = () => {
   const c = S.settings.custom;
@@ -195,9 +196,55 @@ function applyLook() {
   // Tinted pages get these same colours, hue shift and strength included, so the page and Kani never disagree.
   // Read from the colours just set, not var(--a): the colours fade over half a second, and var() gave the start of
   // the fade, so pages, menus and the planet always got the look before last (Swap seemed to do nothing).
-  const tones = { a: cssHex(toneNow('--a')), b: cssHex(toneNow('--b')), c: cssHex(toneNow('--c')), d: p.d && !swap ? cssHex(toneNow('--a2')) : null, e: p.e && !swap ? cssHex(toneNow('--b2')) : null };
+  const tones = lookTones();
   api.send('ui:look', { a: root.getPropertyValue('--a'), b: root.getPropertyValue('--b'), c: root.getPropertyValue('--c'), tones });
   Planet.tint([tones.a, tones.b, tones.c]);
+  paintWash(tones);
+}
+// Gradient (Look > Colours): the window's ground drifts through three colours instead of being one. Each is the
+// ground at its own lightness, turned to another hue and given more colour: towards the accent from the top left,
+// towards the surface (or a step round the wheel) from the top right, the ground's own hue deepened from below. The
+// lightness hardly moves, so the ink reads on every part of it as it did on the plain ground; a stop that would
+// cost the ink its contrast gives up colour until it does not.
+function washStops(t, k) {
+  const A = Roll.lch(t.a);
+  const acc = Roll.lch(t.c || t.b);
+  const sur = t.d ? Roll.lch(t.d) : null;
+  const dark = A.L < 0.6;
+  const own = Roll.ratio(t.b, t.a);
+  const need = Math.min(own, Math.max(7, own * 0.82));
+  const far = (x, y) => Math.abs(((x - y + 540) % 360) - 180);
+  const stop = (H, more, dL) => {
+    H = Roll.unmud(H, dark);
+    const L = Math.max(0.03, Math.min(0.99, A.L + dL * k * (dark ? 1 : -0.6)));
+    let C = Math.min(Roll.room(L, H) * 0.94, A.C + more * k);
+    let hex = Roll.hex({ L, C, H });
+    for (let i = 0; i < 14 && Roll.ratio(t.b, hex) < need; i++) hex = Roll.hex({ L: A.L, C: (C *= 0.8), H });
+    return Roll.ratio(t.b, hex) < need ? t.a : hex;
+  };
+  return [
+    stop(acc.C > 0.05 ? acc.H : A.H + 46, 0.12, 0.03),
+    stop(sur && far(sur.H, A.H) > 14 ? sur.H : A.H - 38, 0.09, 0.012),
+    stop(A.H, 0.07, 0),
+  ];
+}
+// The colours last set by applyLook, as hex.
+function lookTones() {
+  const p = curPal();
+  const plain = !swapped();
+  return { a: cssHex(toneNow('--a')), b: cssHex(toneNow('--b')), c: cssHex(toneNow('--c')), d: p.d && plain ? cssHex(toneNow('--a2')) : null, e: p.e && plain ? cssHex(toneNow('--b2')) : null };
+}
+function paintWash(tones) {
+  const k = Math.max(0, Math.min(100, S.settings.gradient || 0)) / 100;
+  const root = document.documentElement;
+  root.classList.toggle('grad', k > 0);
+  // every tab change comes through here: the stops are worked out again only when a colour or the amount has changed
+  const key = k ? [k, tones.a, tones.b, tones.c, tones.d].join() : '';
+  if (key === paintWash.key) return;
+  paintWash.key = key;
+  if (!k) return;
+  washStops(tones, k).forEach((c, i) => root.style.setProperty('--g' + (i + 1), c));
+  root.style.setProperty('--gk', String(k));
 }
 
 /* ---------- cover: pages are native and always sit on top, so they hide while the UI draws over them ---------- */
@@ -5386,6 +5433,7 @@ function buildLook() {
         set({ [key]: value });
       } }, label));
     }
+    box.show = (v) => [...box.children].forEach((b, i) => b.classList.toggle('sel', options[i][0] === v));
     return box;
   };
   const hue = h('input', { type: 'range', min: '-180', max: '180', step: '1', value: String(s.hue) });
@@ -5402,7 +5450,9 @@ function buildLook() {
   };
   paintHue();
   const tonesEl = toneEditor(set);
-  onLook = () => (paintHue(), paintStrength(), drawMine(), requestAnimationFrame(tonesEl.redraw));
+  const accentSeg = seg('siteAccent', [[false, 'From the look'], [true, 'From the site']]);
+  const pad = colourPad(set, tonesEl, accentSeg);
+  onLook = () => (paintHue(), paintStrength(), paintGrad(), drawMine(), document.activeElement !== strength && (strength.value = String(S.settings.strength ?? 100)), requestAnimationFrame(() => (tonesEl.redraw(), pad.isConnected && (pad.redraw(), paintGrad()))));
   const presets = h('div', null);
   // Rolled and kept looks sit above the presets. Keep saves the roll in use for good; Remove on a kept one
   // puts it back among the rolled. Redrawn only when one of them or the pick changes.
@@ -5480,6 +5530,18 @@ function buildLook() {
   see.style.background = 'linear-gradient(to right, var(--a), color-mix(in oklch, var(--b) 22%, transparent))';
   see.addEventListener('input', () => set({ see: +see.value }));
   strength.seeLine = S.settings.material === 'clear' ? h('div', { class: 'line' }, h('label', null, 'Clarity'), see) : null;
+  // Gradient: none, to the ground drifting through the look's other colours (applyLook, paintWash). The strip shows the drift.
+  const grad = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.gradient || 0) });
+  function paintGrad() {
+    const t = tonesEl.tones();
+    const [g1, g2, g3] = washStops({ ...t, c: t.c || t.b }, 1);
+    grad.style.background = `linear-gradient(to right in oklab, ${t.a} 6%, ${g3} 34%, ${g2} 66%, ${g1})`;
+  }
+  paintGrad();
+  grad.addEventListener('input', () => ((S.settings.gradient = +grad.value), paintWash(lookTones()), set({ gradient: +grad.value })));
+  strength.gradLine = h('div', { class: 'line', title: 'How far the ground drifts through the other colours of the look across the window. The ink reads the same everywhere.' }, h('label', null, 'Gradient'), grad);
+  strength.pad = pad;
+  strength.accentSeg = accentSeg;
   const keys = [
     ['The bar: search, addresses, commands', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'],
     ['Next tab, tab before', 'Ctrl+Tab, Ctrl+Shift+Tab'], ['Go to tab 1 to 8, last tab', 'Ctrl+1 to 8, Ctrl+9'], ['See every tab, the grid', 'Ctrl+G'],
@@ -5533,6 +5595,8 @@ function toneNow(v) {
   return document.documentElement.style.getPropertyValue(v).trim() || `var(${v})`;
 }
 function cssHex(css) {
+  // A plain hex is itself. The colour pad sets one every frame of a drag, and the probe below costs a style pass.
+  if (/^#[0-9a-f]{6}$/i.test(css)) return css.toLowerCase();
   const probe = h('i', { style: `color:${css};display:none` });
   document.body.append(probe);
   const resolved = getComputedStyle(probe).color;
@@ -5559,15 +5623,17 @@ function toneEditor(set) {
   };
   // What the swatches and sliders start from: the hand-made look itself, else the colours on screen now.
   const tones = () => ({ ...shown(), ...(handMade() || {}) });
-  const put = (k, hex) => {
+  // What changing some colours does to the settings: the look becomes (or stays) the hand-made one. Kept here at once.
+  const change = (colours) => {
     const base = handMade() || { ...shown(), id: Date.now().toString(36), name: 'Your own', how: 'made by hand', hand: true };
-    const p = { ...base, [k]: hex };
+    const p = { ...base, ...colours };
     const rolls = [p, ...(S.settings.rolls || []).filter((r) => r.id !== p.id)].slice(0, 8);
     const kept = (S.settings.kept || []).map((r) => (r.id === p.id ? p : r));
     const patch = { custom: p, rolls, kept, hue: 0, swap: false, strength: 100 };
     Object.assign(S.settings, patch);
-    set(patch);
+    return patch;
   };
+  const put = (k, hex) => set(change({ [k]: hex }));
   const fromSliders = () => Roll.hex({ L: +L.value / 100, C: +C.value / 100, H: +H.value });
   const paintSliders = (hex) => {
     const { L: l, C: c, H: hh } = Roll.lch(hex);
@@ -5619,6 +5685,264 @@ function toneEditor(set) {
     if (open) load(tones()[open]);
   };
   el.pick = (k) => ((open = k), draw(), load(tones()[k]));
+  el.tones = tones;
+  el.change = change;
+  return el;
+}
+// Look > Colours, the pad: the look's colours as dots to drag. Across is hue. Up is how much colour: grey along the
+// bottom, the most the screen can show at that colour's own lightness along the top. A drag never changes the
+// lightness, so a dark ground stays dark and the ink keeps reading on it. The field under the dots is drawn at the
+// lightness of the dot last held, so what lies under the pointer is the colour that dot would become there (a
+// near-black or near-white ground is drawn a little towards the middle, or its hues could not be told apart).
+// Ground always; Accent on three tones and more; Surface on four and more, tied to the ground by a hairline.
+// Every frame of a drag changes Kani, its menus and tinted pages (applyLook); it is saved when the dot is let go.
+function colourPad(set, tonesEl, accentSeg) {
+  const DOTS = [['a', 'Ground'], ['c', 'Accent'], ['d', 'Surface']];
+  const EDGE = 11; // dots stay this far inside the pad, so one at the edge is whole
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  const field = h('canvas', { width: '112', height: '56' });
+  const NS = 'http://www.w3.org/2000/svg';
+  const wires = document.createElementNS(NS, 'svg');
+  wires.setAttribute('viewBox', '0 0 1 1');
+  wires.setAttribute('preserveAspectRatio', 'none');
+  const wire = {};
+  for (const k of ['c', 'd']) {
+    wire[k] = ['under', 'over'].map((cls) => {
+      const l = document.createElementNS(NS, 'line');
+      l.setAttribute('class', cls);
+      wires.append(l);
+      return l;
+    });
+  }
+  const box = h('div', { class: 'cpad', title: 'Drag a dot: across turns its hue, up gives it more colour. Click the pad to send the dot you last held there. Double-click a dot for its light and hex.' }, field, wires);
+  const list = h('div', { class: 'cpad-list' });
+  const dots = {};
+  const rows = {};
+  let sel = 'a'; // the dot last held: the field is drawn for it, and a click on the pad moves it
+  let hold = null; // a drag: { k, t (colours at its start), L, start, sur, own, x, y, dx, dy, moved }
+  let next = null;
+  let raf = 0;
+  let fieldKey = '';
+  let run = null;
+  const at = {}; // where each dot is drawn, 0 to 1 both ways
+  const stay = {}; // where a dot was let go and the colour that gave: it stays there for as long as it has that colour
+  const posOf = (k, hex) => {
+    if (stay[k] && stay[k].hex === hex) return { x: stay[k].x, y: stay[k].y };
+    const { L, C, H } = Roll.lch(hex);
+    return { x: H / 360, y: 1 - clamp(C / Math.max(0.004, Roll.room(L, H))) };
+  };
+  const size = () => [(box.clientWidth || 300) - EDGE * 2, (box.clientHeight || 160) - EDGE * 2];
+  for (const [k, name] of DOTS) {
+    dots[k] = h('button', { class: 'cdot ' + k, 'data-k': k, 'aria-label': name, hidden: '' });
+    rows[k] = h('button', { class: 'cpad-row', hidden: '', title: name + ': click to draw the pad for it, double-click for its light and hex', onclick: () => ((sel = k), redraw()), ondblclick: () => tonesEl.pick(k) }, h('u'), h('span', null, name), h('i'));
+    dots[k].addEventListener('dblclick', () => tonesEl.pick(k));
+    // Arrows move the dot you are on: two degrees of hue or two hundredths of colour a press, five times that with Shift.
+    dots[k].addEventListener('keydown', (e) => {
+      const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const n = e.shiftKey ? 5 : 1;
+      begin(k);
+      drag(clamp(hold.start.x + (by[0] * n * 2) / 360), clamp(hold.start.y + by[1] * n * 0.02));
+      end();
+    });
+    box.append(dots[k]);
+    list.append(rows[k]);
+  }
+  // The field: every hue across, from grey up to the most colour, at one lightness.
+  const paintField = (L) => {
+    const [pw, ph] = size();
+    const key = L.toFixed(3) + ':' + pw + ':' + ph;
+    if (key === fieldKey) return;
+    fieldKey = key;
+    const W = field.width;
+    const H = field.height;
+    const x = field.getContext('2d');
+    const img = x.createImageData(W, H);
+    for (let i = 0; i < W; i++) {
+      const hue = clamp(((i / (W - 1)) * (pw + EDGE * 2) - EDGE) / pw) * 360;
+      const most = Roll.room(L, hue);
+      for (let j = 0; j < H; j++) {
+        const c = Roll.hex({ L, C: (1 - clamp(((j / (H - 1)) * (ph + EDGE * 2) - EDGE) / ph)) * most, H: hue });
+        const o = (j * W + i) * 4;
+        img.data[o] = parseInt(c.slice(1, 3), 16);
+        img.data[o + 1] = parseInt(c.slice(3, 5), 16);
+        img.data[o + 2] = parseInt(c.slice(5, 7), 16);
+        img.data[o + 3] = 255;
+      }
+    }
+    x.putImageData(img, 0, 0);
+  };
+  const place = () => {
+    for (const [k] of DOTS) {
+      if (!at[k]) continue;
+      dots[k].style.setProperty('--x', at[k].x.toFixed(4));
+      dots[k].style.setProperty('--y', at[k].y.toFixed(4));
+    }
+    for (const k of ['c', 'd']) for (const l of wire[k]) {
+      const on = at.a && at[k] && !dots[k].hidden;
+      l.style.display = on ? '' : 'none';
+      if (!on) continue;
+      l.setAttribute('x1', at.a.x);
+      l.setAttribute('y1', at.a.y);
+      l.setAttribute('x2', at[k].x);
+      l.setAttribute('y2', at[k].y);
+    }
+  };
+  // Two dots on one spot (a surface that is its ground a step lifted): the smaller one stands just beside the other.
+  const apart = (want) => {
+    const [pw, ph] = size();
+    const ks = DOTS.map(([k]) => k).filter((k) => want[k]);
+    for (let i = 1; i < ks.length; i++) for (let j = 0; j < i; j++) {
+      const p = want[ks[i]];
+      const q = want[ks[j]];
+      if (hold && hold.k === ks[i]) continue;
+      let dx = (p.x - q.x) * pw;
+      let dy = (p.y - q.y) * ph;
+      const far = Math.hypot(dx, dy);
+      if (far >= 20) continue;
+      if (far < 0.5) [dx, dy] = [0.8, -0.6];
+      else [dx, dy] = [dx / far, dy / far];
+      let x = q.x + (dx * 20) / pw;
+      let y = q.y + (dy * 20) / ph;
+      if (x < 0 || x > 1) x = q.x - (dx * 20) / pw;
+      if (y < 0 || y > 1) y = q.y - (dy * 20) / ph;
+      p.x = clamp(x);
+      p.y = clamp(y);
+    }
+  };
+  function redraw() {
+    const t = tonesEl.tones();
+    if (!t[sel]) sel = 'a';
+    const want = {};
+    for (const [k, name] of DOTS) {
+      dots[k].hidden = rows[k].hidden = !t[k];
+      if (!t[k]) {
+        delete at[k];
+        continue;
+      }
+      dots[k].style.setProperty('--k', t[k]);
+      dots[k].classList.toggle('on', k === sel);
+      rows[k].classList.toggle('on', k === sel);
+      const c = Roll.lch(t[k]);
+      rows[k].firstChild.style.background = t[k];
+      rows[k].lastChild.textContent = (Math.round(c.H) % 360) + '° ' + Math.round(clamp(c.C / Math.max(0.004, Roll.room(c.L, c.H))) * 100) + '%';
+      dots[k].title = name + ' ' + t[k];
+      want[k] = hold && hold.k === k ? { x: hold.x, y: hold.y } : posOf(k, t[k]);
+    }
+    apart(want);
+    paintField(Math.max(0.36, Math.min(0.86, hold ? hold.L : Roll.lch(t[sel]).L)));
+    // Held, or drawn for the first time: the dots are there at once. A look changed elsewhere (Roll, a preset): they travel.
+    const ks = Object.keys(want);
+    const near = ks.every((k) => at[k] && Math.abs(at[k].x - want[k].x) < 0.002 && Math.abs(at[k].y - want[k].y) < 0.002);
+    if (run) (run.stop(), (run = null));
+    if (hold || near || !ks.every((k) => at[k]) || !box.clientWidth) {
+      for (const k of ks) at[k] = want[k];
+      return place();
+    }
+    const from = Object.fromEntries(ks.map((k) => [k, { ...at[k] }]));
+    run = M.animate(0, 1, { ...SP, visualDuration: 0.34, onUpdate: (u) => {
+      for (const k of ks) at[k] = { x: from[k].x + (want[k].x - from[k].x) * u, y: from[k].y + (want[k].y - from[k].y) * u };
+      place();
+    } });
+  }
+  function begin(k) {
+    const t = tonesEl.tones();
+    sel = k;
+    hold = { k, t, L: Roll.lch(t[k]).L, start: posOf(k, t[k]), sur: k === 'a' && t.d ? { lch: Roll.lch(t.d), at: posOf('d', t.d) } : null, own: Roll.ratio(t.b, t.a), dx: 0, dy: 0, moved: false };
+    hold.x = hold.start.x;
+    hold.y = hold.start.y;
+  }
+  function drag(x, y) {
+    const { k, L } = hold;
+    hold.x = x;
+    hold.y = y;
+    hold.moved = true;
+    const H = x * 360;
+    const colours = { [k]: Roll.hex({ L, C: (1 - y) * Roll.room(L, H), H }) };
+    stay[k] = { hex: colours[k], x, y };
+    const more = {};
+    if (k === 'a') {
+      // The surface is its ground a step lifted: it turns with the ground and gains or loses colour with it.
+      if (hold.sur) {
+        const d = hold.sur.lch;
+        const dH = (((d.H + (x - hold.start.x) * 360) % 360) + 360) % 360;
+        const rel = clamp(1 - hold.sur.at.y + (hold.start.y - y));
+        colours.d = Roll.hex({ L: d.L, C: rel * Roll.room(d.L, dH), H: dH });
+        stay.d = { hex: colours.d, x: dH / 360, y: 1 - rel };
+      }
+      // The ink has to go on reading on the ground: it moves away in lightness when the new ground would cost it that.
+      const want = Math.min(7, hold.own);
+      colours.b = Roll.ratio(hold.t.b, colours.a) < want ? Roll.hex(Roll.clear(Roll.lch(hold.t.b), colours.a, want, L < 0.6)) : hold.t.b;
+    }
+    // An accent taken from the site would hide the one being dragged: holding the dot says the look gives it.
+    if (k === 'c' && S.settings.siteAccent) {
+      more.siteAccent = S.settings.siteAccent = false;
+      accentSeg.show(false);
+    }
+    padLive = { ...(padLive || {}), ...tonesEl.change(colours), ...more };
+    applyLook();
+    redraw();
+  }
+  function end() {
+    if (!hold) return;
+    const moved = hold.moved;
+    hold = next = null;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    box.classList.remove('live');
+    if (moved && padLive) {
+      const mine = padLive;
+      set(mine);
+      // main answers with the settings as saved; anything it sent just before would be the look before the drag
+      setTimeout(() => padLive === mine && (padLive = null), 400);
+    }
+    redraw();
+  }
+  const spot = (e) => {
+    const r = box.getBoundingClientRect();
+    return { x: clamp((e.clientX - hold.dx - r.left - EDGE) / (r.width - EDGE * 2)), y: clamp((e.clientY - hold.dy - r.top - EDGE) / (r.height - EDGE * 2)) };
+  };
+  box.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    const dot = e.target.closest('.cdot');
+    begin(dot ? dot.dataset.k : sel);
+    try {
+      box.setPointerCapture(e.pointerId);
+    } catch {}
+    box.classList.add('live');
+    if (dot) {
+      const r = dot.getBoundingClientRect();
+      hold.dx = e.clientX - (r.left + r.width / 2);
+      hold.dy = e.clientY - (r.top + r.height / 2);
+      // taken from where it is drawn, which for a dot standing beside another is not quite where its colour lies
+      Object.assign(hold, at[hold.k] || {});
+      hold.start = { x: hold.x, y: hold.y };
+      return redraw();
+    }
+    const p = spot(e);
+    drag(p.x, p.y);
+  });
+  // The pointer can report several times a frame: the last place it said is used, once a frame.
+  box.addEventListener('pointermove', (e) => {
+    if (!hold) return;
+    next = spot(e);
+    if (!raf) raf = requestAnimationFrame(() => {
+      raf = 0;
+      if (hold && next) drag(next.x, next.y);
+    });
+  });
+  const up = () => {
+    if (hold && next && raf) drag(next.x, next.y);
+    end();
+  };
+  box.addEventListener('pointerup', up);
+  box.addEventListener('pointercancel', up);
+  new ResizeObserver(() => !hold && redraw()).observe(box);
+  redraw();
+  const el = h('div', { class: 'padrow' }, box, h('div', { class: 'cpad-side' }, h('button', { class: 'opt roll', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll'), list));
+  el.redraw = redraw;
   return el;
 }
 // (the two halves of Look, built below and placed above)
@@ -5631,9 +5955,11 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         h('div', { class: 'pin' },
         h('h2', null, 'Colours'),
         h('div', { class: 'line' }, h('label', null, 'Surface'), seg('material', [['matte', 'Matte'], ['clear', 'Clear']])),
-        h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'), h('button', { class: 'opt', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll')),
+        strength.pad,
+        h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset')),
         h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
         strength.seeLine,
+        strength.gradLine,
         // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
         h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 adds a surface' }, h('label', null, 'Roll'), (() => {
           const box = h('div', { class: 'seg' });
@@ -5646,7 +5972,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
           return box;
         })()),
         tonesEl,
-        h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), seg('siteAccent', [[false, 'From the look'], [true, 'From the site']])),
+        h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), strength.accentSeg),
         ),
         presets,
       ),
@@ -6376,6 +6702,8 @@ api.on('state', (s) => {
   const first = !S;
   const was = S;
   S = s;
+  // A colour being dragged on Look's pad is saved when it is let go: until then it lies over what main knows.
+  if (padLive) Object.assign(S.settings, padLive);
   chromeSync();
   Sound.setLevel(S.settings.sound);
   showClaudeZoom();

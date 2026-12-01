@@ -9,6 +9,12 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 - Reference: the garden (Sean's favourite) until refs/ has pictures; fresh-eyes reviewer per verify skill 1b
 
 ## Breakages (trigger -> check, date)
+- frosting anything in Clear -> backdrop-filter does nothing in a see-through (acrylic) window, what is behind stays sharp
+  (tried in a bare window, Nov 30); blur the thing behind itself (the page pictures under a sheet) or make the surface dense (Nov 30)
+- a pop-up window of Windows' glass -> made with transparent: false and backgroundColor #00000000; with transparent: true
+  acrylic keeps square corners and no shadow, and glass shows past the rounded box (menu.js make) (Nov 30)
+- menu wider than its rows -> the box is measured with max-height off: in a window still as short as the last menu it grew a
+  scroll bar and the 8px were counted (menu-ui.js draw); in Clear the spare strip is bare glass (Nov 30)
 - tint judging a part by its computed colours -> not in the batch that sorts it: the ground read there is still the site's own
   (YouTube's ytd-app kept data-kl and every word under it took the wrong ink); probe: no [data-kl] on a settled page (Nov 30)
 - a new setting the UI sets -> its key must be in DEFAULTS in main.js: settings:set drops any key that is not, without a word
