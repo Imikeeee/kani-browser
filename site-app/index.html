@@ -34,6 +34,7 @@
       <nav class="nav-links">
         <a href="#try">Try it</a>
         <a href="#more">Features</a>
+        <a href="#changelog">Changelog</a>
         <a href="#suggest">Ideas</a>
         <a href="https://prettierweb.com" target="_blank" rel="noopener">PrettierWeb &nearr;</a>
       </nav>
@@ -213,6 +214,134 @@
           <div class="row is-kani"><span class="who">Kani</span><span class="track"><i style="--v:0%"></i></span><span class="val">0</span></div>
           <div class="row is-ref"><span class="who">Chrome default</span><span class="track"><i class="ghost" style="--v:100%"></i></span><span class="val val-sm">on by default</span></div>
         </figure>
+      </div>
+    </section>
+
+    <!-- CHANGELOG: the milestones and the saved commits below are the instant, offline copy.
+         src/changelog.js keeps the milestones and swaps the plain commits for the live GitHub feed. -->
+    <section class="block block-changelog" id="changelog" aria-labelledby="clTitle">
+      <div class="block-head">
+        <h2 id="clTitle">Changelog</h2>
+        <p>Kani ships most days. The big releases are written up here, and everything between them comes straight from the commit log.</p>
+      </div>
+
+      <div class="cl-bar">
+        <div class="cl-filters" id="clFilters" role="group" aria-label="Filter the changelog">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="ui" aria-pressed="false">UI</button>
+          <button type="button" data-filter="ai" aria-pressed="false">AI</button>
+          <button type="button" data-filter="privacy" aria-pressed="false">Privacy</button>
+          <button type="button" data-filter="mail" aria-pressed="false">Mail</button>
+          <button type="button" data-filter="speed" aria-pressed="false">Speed</button>
+        </div>
+        <p class="cl-status" id="clStatus" data-state="saved" aria-live="polite"><i class="cl-dot" aria-hidden="true"></i><span>Latest milestones</span></p>
+      </div>
+
+      <ol class="cl-list" id="clList">
+        <li class="cl-item" data-tags="mail" data-shas="22a8ae5">
+          <time class="cl-when" datetime="2026-11-30T17:18:54-08:00">Nov 30</time>
+          <div class="cl-body">
+            <p class="cl-title">Support Mouse Button 4 (Back) &amp; 5 (Forward) navigation in Kani Mail</p>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="mail">Mail</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/22a8ae5" target="_blank" rel="noopener">22a8ae5</a></div>
+        </li>
+        <li class="cl-item" data-tags="mail" data-shas="e84e945">
+          <time class="cl-when" datetime="2026-11-30T15:55:50-08:00">Nov 30</time>
+          <div class="cl-body">
+            <p class="cl-title">Make Mail unread vs read rows unmistakable across Stream, Split, and Command</p>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="mail">Mail</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/e84e945" target="_blank" rel="noopener">e84e945</a></div>
+        </li>
+        <li class="cl-item cl-ms" data-tags="ui fix" data-shas="a7d77eb ce3d29f">
+          <time class="cl-when" datetime="2026-11-30T12:47:22-08:00">Nov 30</time>
+          <div class="cl-body">
+            <h3 class="cl-title">Shadow DOM Tinting and Multi-Frame Replace</h3>
+            <p class="cl-sum">Colour now reaches the parts of a page that used to stay untouched, and Find and Replace follows it there.</p>
+            <ul class="cl-points">
+              <li><b>X Chat DMs take the tint</b>Shadow roots and late frames get the Look</li>
+              <li><b>Reddit in Clear mode</b>No more opaque cutouts behind comments</li>
+              <li><b>Replace All, everywhere</b>Works across frames and shadow roots</li>
+              <li><b>Find and Replace bar</b>Its own bar, clear of the page</li>
+            </ul>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="ui">UI</span><span class="cl-tag" data-tag="fix">Fix</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/a7d77eb" target="_blank" rel="noopener">a7d77eb</a><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/ce3d29f" target="_blank" rel="noopener">ce3d29f</a></div>
+        </li>
+        <li class="cl-item" data-tags="ui" data-shas="d2f88a4">
+          <time class="cl-when" datetime="2026-11-30T12:04:49-08:00">Nov 30</time>
+          <div class="cl-body">
+            <p class="cl-title">Home Dock: middle-click/Ctrl+click, safe right-click remove + Undo, smart Bookmarks/History/Tabs Add picker</p>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="ui">UI</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/d2f88a4" target="_blank" rel="noopener">d2f88a4</a></div>
+        </li>
+        <li class="cl-item cl-ms" data-tags="ai" data-shas="c9c5326">
+          <time class="cl-when" datetime="2026-11-30T10:49:35-08:00">Nov 30</time>
+          <div class="cl-body">
+            <h3 class="cl-title">AI Mission Control</h3>
+            <p class="cl-sum">A dashboard for the agents working in your tabs. Watch each one, and step in when you want to.</p>
+            <ul class="cl-points">
+              <li><b>Live agent cards</b>One for every agent that is running</li>
+              <li><b>Steer, Pause, Stop, Focus</b>Redirect or halt an agent mid-task</li>
+              <li><b>Step status timeline</b>Every step marked as it happens</li>
+              <li><b>Local MCP</b>Bring your own agent to the same dashboard</li>
+            </ul>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="ai">AI</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/c9c5326" target="_blank" rel="noopener">c9c5326</a></div>
+        </li>
+        <li class="cl-item cl-ms" data-tags="ui privacy" data-shas="f018c63 87ca05c">
+          <time class="cl-when" datetime="2026-11-30T10:20:32-08:00">Nov 30</time>
+          <div class="cl-body">
+            <h3 class="cl-title">The Braver Than You Update</h3>
+            <p class="cl-sum">Put the tab bar on any edge, split your tabs into workspaces, and let Kani Shields clean up what pages send out.</p>
+            <ul class="cl-points">
+              <li><b>Tab bar anywhere</b>Top, bottom, left or right</li>
+              <li><b>Compact Auto-Hide</b>Tabs tuck away until the pointer reaches the edge</li>
+              <li><b>Workspaces and Pinned Essentials</b>Named tab sets, with pinned tiles in every one</li>
+              <li><b>Kani Shields</b>Tracking tags stripped from URLs, GPC on, WebRTC IP locked</li>
+            </ul>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="ui">UI</span><span class="cl-tag" data-tag="privacy">Privacy</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/f018c63" target="_blank" rel="noopener">f018c63</a><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/87ca05c" target="_blank" rel="noopener">87ca05c</a></div>
+        </li>
+        <li class="cl-item" data-tags="mail" data-shas="0051d71">
+          <time class="cl-when" datetime="2026-11-30T08:59:27-08:00">Nov 30</time>
+          <div class="cl-body">
+            <p class="cl-title">Dark-mode Mail reader body (no blinding white box) + PrettierWeb portfolio link in nav</p>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="mail">Mail</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/0051d71" target="_blank" rel="noopener">0051d71</a></div>
+        </li>
+        <li class="cl-item" data-tags="mail" data-shas="05b9dec">
+          <time class="cl-when" datetime="2026-11-30T08:47:00-08:00">Nov 30</time>
+          <div class="cl-body">
+            <p class="cl-title">Add 1-click Send-As alias filter pills in Kani Mail (Inbox + Sent + Compose pre-select)</p>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="mail">Mail</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/05b9dec" target="_blank" rel="noopener">05b9dec</a></div>
+        </li>
+        <li class="cl-item cl-ms" data-tags="speed ui" data-shas="e1e1419 162a3bc f3f5811 9087105">
+          <time class="cl-when" datetime="2026-11-30T07:12:47-08:00">Nov 30</time>
+          <div class="cl-body">
+            <h3 class="cl-title">Glass Studio and Speed</h3>
+            <p class="cl-sum">The new Glass Studio Home, and the startup work behind the numbers on this page.</p>
+            <ul class="cl-points">
+              <li><b>400 ms</b>Cold start to window</li>
+              <li><b>225 ms</b>Until the UI is ready</li>
+              <li><b>29 / 29</b>Trackers blocked</li>
+              <li><b>Hover Preconnect and Prefetch</b>Links warm up before you click</li>
+            </ul>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="speed">Speed</span><span class="cl-tag" data-tag="ui">UI</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/e1e1419" target="_blank" rel="noopener">e1e1419</a><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/162a3bc" target="_blank" rel="noopener">162a3bc</a><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/f3f5811" target="_blank" rel="noopener">f3f5811</a><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/9087105" target="_blank" rel="noopener">9087105</a></div>
+        </li>
+        <li class="cl-item" data-tags="ui" data-shas="4ede359">
+          <time class="cl-when" datetime="2026-11-29T21:58:25-08:00">Nov 29</time>
+          <div class="cl-body">
+            <p class="cl-title">Add On startup setting (Restore last session / Fresh home) and 1-click Restore button</p>
+          </div>
+          <div class="cl-meta"><span class="cl-tag" data-tag="ui">UI</span><a class="cl-sha" href="https://github.com/prettierweb/kani-browser/commit/4ede359" target="_blank" rel="noopener">4ede359</a></div>
+        </li>
+      </ol>
+      <p class="cl-empty" id="clEmpty" hidden></p>
+
+      <div class="cl-foot">
+        <button type="button" class="cl-more" id="clMore" hidden>Show more</button>
+        <a class="cl-all" href="https://github.com/prettierweb/kani-browser/commits/main" target="_blank" rel="noopener">View all commits on GitHub &nearr;</a>
       </div>
     </section>
 
