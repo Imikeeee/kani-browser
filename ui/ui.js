@@ -752,6 +752,19 @@ function syncSelTabs() {
   for (const [id, el] of tabEls) el.classList.toggle('msel', selTabs.has(id));
 }
 
+// The red count on a localhost tab: the AI Dashboard opens on This page with the errors written into its box, ready to send.
+async function errsToAi(id) {
+  const r = await api.invoke('tab:errs', id).catch(() => null);
+  if (!r || !r.errs.length) return;
+  const where = (e) => (e.src ? ' (' + e.src.replace(/^https?:\/\/[^/]+/, '') + (e.line ? ':' + e.line : '') + ')' : e.line ? ' (line ' + e.line + ')' : '');
+  const text = 'Debug the console error' + (r.errs.length > 1 ? 's' : '') + ' on ' + r.url + '\n\n' + r.errs.map((e, i) => i + 1 + '. ' + e.text + where(e)).join('\n') + (r.n > r.errs.length ? '\n\n(the last ' + r.errs.length + ' of ' + r.n + ')' : '') + '\n\nFind the cause and tell me the fix.';
+  if (id !== S.activeId) api.send('tab:activate', id);
+  claudeView = 'page';
+  if (isOpen('claude')) claudeShow('page');
+  else await openSheet('claude');
+  claudeFill(text);
+}
+
 function makeTab(t) {
   const el = h(
     'div',
@@ -759,6 +772,7 @@ function makeTab(t) {
     h('span', { class: 'fav' }),
     h('span', { class: 'name' }),
     h('span', { class: 'host' }),
+    h('button', { class: 'err', hidden: '' }),
     h('button', { class: 'snd', hidden: '' }),
     h('button', { class: 'x', title: 'Close tab (Ctrl+W)' }, ico('close')),
   );
@@ -770,6 +784,7 @@ function makeTab(t) {
     const id = t.id;
     if (el.dataset.dragged) return;
     if (e.target.closest('.snd')) return api.send('tab:mute', id);
+    if (e.target.closest('.err')) return errsToAi(id);
     if (e.target.closest('.x')) return mouseClose(id);
     const me = S.tabs.find((x) => x.id === id);
     if (e.ctrlKey && e.shiftKey) {
@@ -948,6 +963,15 @@ function renderTabs(anim) {
     if (tg) el.style.setProperty('--tg', tg.color);
     el.classList.toggle('gl', same(seq[ix - 1]));
     el.classList.toggle('gr', same(seq[ix + 1]));
+    // a localhost page that printed errors: a small red count, one click from the AI
+    const errs = t.errs ? (t.errs > 10 ? '10+' : String(t.errs)) : '';
+    if ((el.dataset.errs || '') !== errs) {
+      el.dataset.errs = errs;
+      const b = $('.err', el);
+      b.hidden = !errs;
+      b.textContent = errs ? '! ' + errs : '';
+      b.title = errs ? (errs === '1' ? '1 console error' : errs + ' console errors') + ': click to ask AI to fix ' + (errs === '1' ? 'it' : 'them') : '';
+    }
     const snd = t.muted ? 'muted' : t.audible ? 'sound' : '';
     if (el.dataset.snd !== snd) {
       el.dataset.snd = snd;
@@ -5454,8 +5478,16 @@ function buildClaude(root) {
   claudeShow(claudeView);
   viewTasks.classList.toggle('live', tasksAll().some(working));
   claudeAsk = ask;
+  // text written into the box for you to read, change and send
+  claudeFill = (text) => {
+    box.value = text;
+    fit();
+    box.focus();
+    box.setSelectionRange(text.length, text.length);
+  };
 }
 let claudeAsk = () => {};
+let claudeFill = () => {};
 let claudePick = () => {};
 let claudePop = () => {};
 
@@ -7560,7 +7592,7 @@ document.addEventListener('mouseover', (e) => {
     if (tipFor !== el || !el.isConnected) return;
     const r = el.getBoundingClientRect();
     const tabEl = el.closest && el.closest('.tab[data-id]');
-    api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height, tabId: tabEl ? +tabEl.dataset.id : 0 });
+    api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height, tabId: tabEl ? +tabEl.dataset.id : 0, mem: el === tabEl });
   }, 600);
 }, true);
 for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);

@@ -1894,6 +1894,8 @@ function snapshot() {
         loading: t.loading,
         wait: !!t.url && !t.app && !t.painted,
         asleep: !!t.asleep,
+        // console errors of a page on this machine (localhost): the tab's red count, 11 standing for "more than 10"
+        errs: Math.min(t.errN || 0, 11),
         // a page in another language offers Translate; a translated one says so and offers the original
         lang: t.lang && t.lang !== 'en' ? Tr.nameOf(t.lang) || t.lang : '',
         translated: t.tr ? t.tr.state : '',
@@ -2055,6 +2057,8 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (t.phone) emulate(wc);
     if (t.twin) twinFollow(t);
     shield.reset(wc.id);
+    t.errs = [];
+    t.errN = 0;
     trStop(t);
     t.lang = '';
     t.favicon = '';
@@ -2226,9 +2230,15 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   on('did-create-window', (w) => isPopup(w) && popupRules(w.webContents));
   on('context-menu', (_e, p) => pageMenu(id, p));
   // Errors a page prints go in the trouble log too, so a broken sign-in can be read afterwards.
-  on('console-message', (e, level, message) => {
-    const d = e && e.message !== undefined ? e : { level, message };
-    if (d.level === 'error' || d.level === 3) troubleNote(`console ${String(d.message).slice(0, 300).replace(/s+/g, ' ')} on ${hostOf(wc.getURL())}`);
+  on('console-message', (e, level, message, lineNumber, sourceId) => {
+    const d = e && e.message !== undefined ? e : { level, message, lineNumber, sourceId };
+    if (d.level !== 'error' && d.level !== 3) return;
+    troubleNote(`console ${String(d.message).slice(0, 300).replace(/s+/g, ' ')} on ${hostOf(wc.getURL())}`);
+    // A page you are building (localhost): its last 10 errors are kept for the tab's red count, one click from the AI.
+    if (!isLocalDev(wc.getURL())) return;
+    t.errs = [...(t.errs || []).slice(-9), { text: String(d.message).slice(0, 600), line: +d.lineNumber || 0, src: String(d.sourceId || '').slice(0, 300) }];
+    t.errN = (t.errN || 0) + 1;
+    if (t.errN <= 11) push(); // past "10+" the count on the tab no longer changes
   });
 
   if (url && !t.lazy && !app && !adopt) {
@@ -2458,6 +2468,24 @@ function sleepTab(t) {
   t.view.setVisible(false);
   wc.loadURL('about:blank').catch(() => {});
 }
+// Right-click > Sleep tab: the same rules as the sweep, without the wait.
+function canSleep(id) {
+  const t = tabs.get(id);
+  return !!t && !t.lazy && !t.app && isWeb(t.url) && !t.loading && !t.audible && id !== activeId && !shownIds().includes(id) && live(t) && !t.view.webContents.isDevToolsOpened();
+}
+function sleepNow(ids) {
+  const go = ids.filter(canSleep);
+  go.forEach((id) => sleepTab(tabs.get(id)));
+  if (go.length) push();
+}
+// How much memory a tab's page holds, in MB: asked only when its hover hint is about to show.
+function tabMb(t) {
+  if (!t || t.asleep || t.lazy || !live(t)) return 0;
+  const pid = t.view.webContents.getOSProcessId();
+  const m = pid && app.getAppMetrics().find((x) => x.pid === pid);
+  return m && m.memory ? Math.round(m.memory.workingSetSize / 1024) : 0;
+}
+const isLocalDev = (u) => /^https?:\/\/(localhost|[\w.-]+\.localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(u || ''));
 function wake(t) {
   t.asleep = false;
   const wc = t.view.webContents;
@@ -2976,6 +3004,8 @@ function tabMenu(id) {
     { label: 'Reload', hint: keyOf('reload'), enabled: !!t.url && !t.app, click: () => wc.reload() },
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
+    { label: 'Sleep tab', hint: t.asleep ? 'asleep' : '', enabled: canSleep(id), click: () => sleepNow([id]) },
+    { label: 'Sleep other tabs', enabled: others.some(canSleep), click: () => sleepNow(others) },
     { label: 'Give Claude a task…', hint: 'Ctrl+Shift+E', click: () => cmd('bar', 'claude') },
     { type: 'separator' },
     { label: t.pin ? 'Unpin from Essentials' : 'Pin to Essentials', hint: t.pin ? '' : 'in every workspace', enabled: !!t.url, click: () => pinTab(id, !t.pin) },
@@ -4394,6 +4424,15 @@ function setupIpc() {
         }
       }
     }
+    // a tab's hint says what its page holds in memory: "YouTube · 148 MB"
+    if (o.tabId && o.mem) {
+      const t = tabs.get(+o.tabId);
+      const mb = tabMb(t);
+      const lines = o.text.split('\n');
+      if (t && (t.asleep || t.lazy) && t.url && !t.app) lines[0] = lines[0].replace(/ \(asleep: [^)]*\)$/, '') + '\nSleeping · 0 MB';
+      else if (mb) lines[0] += ' · ' + mb + ' MB';
+      o.text = lines.join('\n');
+    }
     tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook, img);
   });
   on('tip:hide', () => tip.hide());
@@ -4490,6 +4529,11 @@ function setupIpc() {
   handle('thumb', (id) => thumbOf(tabs.get(id)));
   // The Claude panel's Tasks view: a small live picture of the tab Claude works in, asked about once a second while
   // the panel shows it. stayHidden: a tab behind another one is drawn without being brought up.
+  // The red count on a localhost tab, clicked: its address and the errors kept for it.
+  handle('tab:errs', (id) => {
+    const t = tabs.get(Number(id));
+    return t ? { url: t.url, errs: t.errs || [], n: t.errN || 0 } : null;
+  });
   handle('tab:peek', async (id) => {
     const t = tabs.get(Number(id));
     if (!t || t.app || t.lazy || t.view.webContents.isDestroyed()) return null;

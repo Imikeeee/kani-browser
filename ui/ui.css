@@ -850,6 +850,10 @@ body.clear .mday { background: color-mix(in oklch, var(--a) 92%, transparent); }
 .tab.gr { border-top-right-radius: 2px; border-bottom-right-radius: 2px; }
 .tab .snd { flex: none; width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; opacity: .75; }
 .tab .snd svg { width: 13px; height: 13px; }
+/* a localhost page's console errors: a small red count, click to hand them to the AI */
+.tab .err { flex: none; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 18px; color: oklch(0.62 0.21 25); background: color-mix(in oklch, oklch(0.62 0.21 25) 16%, transparent); }
+.tab .err:hover { background: color-mix(in oklch, oklch(0.62 0.21 25) 28%, transparent); }
+.tab.tiny .err { display: none; }
 .tab .snd:hover { opacity: 1; background: color-mix(in oklch, currentColor 18%, transparent); }
 .tab.lift { opacity: .55; }
 #drop { position: absolute; z-index: 4; border-radius: 10px; border: 2px dashed var(--c); background: color-mix(in oklch, var(--c) 14%, transparent); display: grid; place-items: center; pointer-events: none; transition: background .15s; }
