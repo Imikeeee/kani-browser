@@ -31,6 +31,230 @@ try {
   }
 } catch {}
 
+// Shields: fingerprint noise. Sites tell browsers apart by what this PC draws and plays: the same hidden picture or
+// sound comes out a hair different on every machine, and the same on this one every time. So what a page reads back
+// is changed by a hair of Kani's own, made from a number that is new each time Kani starts (key, from main.js:
+// this run's and the site's in the tab; 0 where pages are left alone). The same all session, so nothing flickers.
+// - A canvas read back (toDataURL, toBlob, getImageData): the lowest bit of one colour in a few solid pixels.
+//   Nothing the eye can see, and the canvas itself is never changed, only the copy that is read.
+//   Reads under 16 by 16 are left alone: pages read one pixel to pick a colour or to find what is under the pointer.
+// - Sound read back (getChannelData, copyFromChannel): 0.0000001 on about one sample in forty. Silence stays silence.
+// - Processor count says 4 or 8, memory says 8, and the battery is not there to ask (as in Firefox and Brave).
+// Runs in the page's own world before any of its scripts, in every frame that has an address. An empty frame a page
+// makes (about:blank) gets no preload from Electron, and its untouched functions were the way round all of this: so
+// it is given the same treatment from here, the moment the page reaches for it (contentWindow, contentDocument).
+// Not covered: workers, and an empty frame reached as window[0] in the same breath it was made.
+function farble(key) {
+  const { apply, setPrototypeOf } = Reflect;
+  const { imul } = Math;
+  const def = Object.defineProperty;
+  const desc = Object.getOwnPropertyDescriptor;
+  const tag = Object.prototype.toString;
+  const call = (fn, self, ...a) => apply(fn, self, a);
+  const has = WeakMap.prototype.has;
+  const get = WeakMap.prototype.get;
+  const set = WeakMap.prototype.set;
+  // the same numbers every time from the same start
+  const rng = (a) => () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = imul(a ^ (a >>> 15), 1 | a);
+    t = (t + imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return (t ^ (t >>> 14)) >>> 0;
+  };
+  const says = new WeakMap(); // stand-in -> what the real one prints as
+  const done = new WeakMap(); // sound buffer -> its channels that have their noise
+  // asked of toString, says "this window is done": twice over, the noise would undo itself
+  const mark = '\u2063kani\u2063' + key;
+
+  // Pictures. data: the pixels as read (4 numbers each), w by h. Returns the pixels it changed.
+  const noisy = (data, w, h) => {
+    const n = w * h;
+    const hit = [];
+    if (n < 256 || call(tag, data) !== '[object Uint8ClampedArray]' || data.length < n * 4) return hit;
+    const next = rng(key ^ imul(w, 0x9e3779b1) ^ imul(h, 0x85ebca6b));
+    const want = Math.min(24, 6 + (n >>> 13));
+    let left = n * 2; // how far it may look for solid pixels, so a huge empty canvas costs next to nothing
+    while (hit.length < want && left > 0) {
+      let p = next() % n;
+      // on to the next solid pixel: on a see-through one the change would not last
+      let far = 0;
+      while (data[p * 4 + 3] !== 255 && far < n) (p = p + 1 === n ? 0 : p + 1), far++;
+      left -= far + 1;
+      if (data[p * 4 + 3] !== 255) break; // nothing drawn
+      if (hit.includes(p)) continue; // twice would put it back
+      data[p * 4 + (next() % 3)] ^= 1;
+      hit.push(p);
+    }
+    return hit;
+  };
+  // A copy of a canvas with the noise in it, or nothing when there is nothing to change.
+  const copy = (c, kit) => {
+    const w = c.width;
+    const h = c.height;
+    if (!(w * h >= 256) || w * h > 16777216) return null;
+    const k = kit.make(w, h);
+    const x = call(kit.ctx, k, '2d', { willReadFrequently: true });
+    call(kit.draw, x, c, 0, 0);
+    const img = call(kit.read, x, 0, 0, w, h);
+    const hit = noisy(img.data, w, h);
+    for (const p of hit) call(kit.put, x, img, 0, 0, p % w, (p / w) | 0, 1, 1);
+    return hit.length ? k : null;
+  };
+  // Sound. A buffer's samples are handed out as they are kept, so the noise goes into the buffer, once.
+  const push = (key & 1 ? 1 : -1) * 1e-7;
+  const hum = (buf, ch, data) => {
+    let seen = call(get, done, buf);
+    if (!seen) call(set, done, buf, (seen = {}));
+    if (seen[ch]) return;
+    seen[ch] = 1;
+    const n = data.length;
+    const next = rng(key ^ imul(n, 0x9e3779b1) ^ imul(ch + 1, 0xc2b2ae35));
+    for (let i = next() % 40; i < n; i += 16 + (next() % 48)) {
+      const v = data[i];
+      if (v) data[i] = v > 0 ? v + push : v - push; // louder or quieter by a hair, never from silence
+    }
+  };
+
+  // One window (the page's, or an empty frame's inside it) is given the stand-ins.
+  const arm = (W) => {
+    const print = W.Function.prototype.toString;
+    try {
+      if (call(print, mark) === mark) return; // done already
+    } catch {}
+    // A stand-in for one of the browser's own functions has its name and length and prints as it does: bot checks
+    // turn away a browser whose canvas functions are not the built-in ones.
+    const stand = (real, fn) => {
+      setPrototypeOf(fn, W.Function.prototype);
+      def(fn, 'name', { value: real.name, configurable: true });
+      def(fn, 'length', { value: real.length, configurable: true });
+      call(set, says, fn, call(print, real));
+      return fn;
+    };
+    const swap = (proto, name, make, kind = 'value') => {
+      const d = proto && desc(proto, name);
+      if (!d || typeof d[kind] !== 'function') return;
+      def(proto, name, { ...d, [kind]: stand(d[kind], make(d[kind])) });
+    };
+    const of = (C) => C && C.prototype;
+    swap(W.Function.prototype, 'toString', (real) => ({
+      toString() {
+        if (this === mark) return mark;
+        return call(has, says, this) ? call(get, says, this) : call(real, this);
+      },
+    }).toString);
+
+    const kitOf = (C, X, make) => C && X && { make, ctx: C.prototype.getContext, draw: X.prototype.drawImage, read: X.prototype.getImageData, put: X.prototype.putImageData };
+    const doc = W.document;
+    const el = W.Document.prototype.createElement;
+    const Off = W.OffscreenCanvas;
+    const page = kitOf(W.HTMLCanvasElement, W.CanvasRenderingContext2D, (w, h) => {
+      const k = call(el, doc, 'canvas');
+      k.width = w;
+      k.height = h;
+      return k;
+    });
+    const off = kitOf(Off, W.OffscreenCanvasRenderingContext2D, (w, h) => new Off(w, h));
+    // a canvas the page may not read (another site's picture on it) fails in the copy too: the real call then says so
+    const out = (kit, name) => (real) => ({
+      [name](...a) {
+        let k = null;
+        try {
+          k = copy(this, kit);
+        } catch {}
+        return apply(real, k || this, a);
+      },
+    })[name];
+    const read = (real) => ({
+      getImageData(...a) {
+        const img = apply(real, this, a);
+        try {
+          noisy(img.data, img.width, img.height);
+        } catch {}
+        return img;
+      },
+    }).getImageData;
+    if (page) {
+      swap(of(W.HTMLCanvasElement), 'toDataURL', out(page, 'toDataURL'));
+      swap(of(W.HTMLCanvasElement), 'toBlob', out(page, 'toBlob'));
+      swap(of(W.CanvasRenderingContext2D), 'getImageData', read);
+    }
+    if (off) {
+      swap(of(Off), 'convertToBlob', out(off, 'convertToBlob'));
+      swap(of(W.OffscreenCanvasRenderingContext2D), 'getImageData', read);
+    }
+
+    const AB = of(W.AudioBuffer);
+    const channel = AB && AB.getChannelData;
+    swap(AB, 'getChannelData', (real) => ({
+      getChannelData(...a) {
+        const data = apply(real, this, a);
+        try {
+          hum(this, a[0] >>> 0, data);
+        } catch {}
+        return data;
+      },
+    }).getChannelData);
+    swap(AB, 'copyFromChannel', (real) => ({
+      copyFromChannel(...a) {
+        try {
+          hum(this, a[1] >>> 0, call(channel, this, a[1] >>> 0));
+        } catch {}
+        return apply(real, this, a);
+      },
+    }).copyFromChannel);
+
+    // The machine. Asked of anything but the real navigator, the real getter complains as it always did.
+    const Nav = of(W.Navigator);
+    swap(Nav, 'hardwareConcurrency', (real) => desc({
+      get hardwareConcurrency() {
+        return call(real, this) >= 8 ? 8 : 4;
+      },
+    }, 'hardwareConcurrency').get, 'get');
+    swap(Nav, 'deviceMemory', (real) => desc({
+      get deviceMemory() {
+        return call(real, this), 8;
+      },
+    }, 'deviceMemory').get, 'get');
+    if (Nav) delete Nav.getBattery;
+    delete W.BatteryManager;
+
+    // Frames inside this window: one with no page of its own yet is done as the page reaches for it. Another
+    // site's frame can not be reached from here (and has had its own preload).
+    const inner = (w) => {
+      try {
+        if (w && w.Function) arm(w);
+      } catch {}
+    };
+    for (const F of [W.HTMLIFrameElement, W.HTMLFrameElement, W.HTMLObjectElement, W.HTMLEmbedElement]) {
+      const P = of(F);
+      const win = P && desc(P, 'contentWindow');
+      const reach = (name) => (real) => desc({
+        get [name]() {
+          const v = call(real, this);
+          try {
+            inner(win && win.get ? call(win.get, this) : v && v.defaultView);
+          } catch {}
+          return v;
+        },
+      }, name).get;
+      swap(P, 'contentWindow', reach('contentWindow'), 'get');
+      swap(P, 'contentDocument', reach('contentDocument'), 'get');
+      swap(P, 'getSVGDocument', (real) => ({
+        getSVGDocument(...a) {
+          const v = apply(real, this, a);
+          inner(v && v.defaultView);
+          return v;
+        },
+      }).getSVGDocument);
+    }
+  };
+  arm(window);
+}
+try {
+  const key = ipcRenderer.sendSync('page:farble');
+  if (key && contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: farble, args: [key] });
+} catch {}
+
 contextBridge.exposeInMainWorld('__kaniPrompt', (msg, value) => ipcRenderer.sendSync('page:prompt', String(msg ?? ''), String(value ?? '')));
 const swap = `(() => {
   const ask = window.__kaniPrompt;

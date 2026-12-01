@@ -1484,7 +1484,7 @@ function actions() {
   if (t && t.url) add(t.pin ? 'Unpin from Essentials' : 'Pin to Essentials', t.pin ? '' : 'stays in every workspace', () => api.send('ws:do', { op: 'pin', id: t.id }));
   if (t && !t.pin) wsl.forEach((x) => x.id !== S.ws && add('Move this tab to workspace: ' + x.name, '', () => api.send('ws:do', { op: 'move', id: t.id, ws: x.id })));
   add(S.settings.compactMode ? 'Compact mode: turn off' : 'Compact mode', 'Ctrl+Shift+S', () => api.send('ws:do', { op: 'compact' }));
-  add(S.settings.shields === false ? 'Shields: turn on' : 'Shields: turn off', 'strip URL trackers, GPC, WebRTC IP lock', () => api.send('settings:set', { shields: S.settings.shields === false }));
+  add(S.settings.shields === false ? 'Shields: turn on' : 'Shields: turn off', 'URL trackers, HTTPS upgrades, GPC, WebRTC IP lock, fingerprint noise', () => api.send('settings:set', { shields: S.settings.shields === false }));
   add('Import bookmarks from Vivaldi', '', () => api.send('marks:import'));
   return a;
 }
@@ -6023,7 +6023,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       h('p', null, 'Compact puts the tab bar out of sight so the page fills the window. It comes back while the pointer is at its edge, and with the address bar or Find (Ctrl+Shift+S).'),
       seg('compactMode', [[false, 'Always in sight'], [true, 'Compact']]),
       h('h2', null, 'Shields'),
-      h('p', null, 'Auto-strip tracking parameters from URLs, trim cross-origin referrers, send Global Privacy Control (Sec-GPC: 1), and lock WebRTC against local IP leaks.'),
+      h('p', null, 'Tracker blocking (29/29), URL tracker stripping, HTTPS upgrades, cross-origin Referrer trim, Sec-GPC: 1, WebRTC IP lock, hardware sensor lockdown, and per-session anti-fingerprinting (Canvas, Audio, Battery).'),
       seg('shields', [[true, 'On'], [false, 'Off']]),
       h('h2', null, 'On startup'),
       h('p', null, 'Choose whether Kani reopens your previous tabs when it starts, or opens a fresh Home tab.'),

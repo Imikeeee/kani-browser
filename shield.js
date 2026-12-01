@@ -58,7 +58,16 @@ let engineNow = null; // kept so a private window's own session can be covered t
 let held = [];
 let skipNow = () => false;
 const holds = (d) => d.resourceType !== 'mainFrame' && !!d.webContents && /^(https?|wss?):/.test(d.url) && !skipNow(d.webContents);
+// A session has one say over a request before it leaves, and this is it: whatever main.js had asked for the same
+// way was silently replaced. So a page's address is first shown to main.js (first: trackers taken off the address,
+// https instead of http), which may send it somewhere else, and only then judged here.
+let firstNow = null;
+const first = (fn) => (firstNow = fn);
 const onBefore = (d, cb) => {
+  if (firstNow && d.resourceType === 'mainFrame') {
+    const to = firstNow(d);
+    if (to) return cb({ redirectURL: to });
+  }
   if (engineNow) return engineNow.onBeforeRequest(d, cb);
   if (d.resourceType === 'mainFrame') topOf(d);
   if (state === 'loading' && holds(d)) return held.push([d, cb]);
@@ -143,4 +152,4 @@ const also = (ses) => {
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBefore);
   ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeaders);
 };
-module.exports = { init, also, reset, count, stats };
+module.exports = { init, also, reset, count, stats, first, site };

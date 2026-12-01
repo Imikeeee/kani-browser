@@ -5,6 +5,7 @@ const os = require('os');
 const PAIRS = require('./ui/pairs.js');
 const pass = require('./pass.js');
 const shield = require('./shield.js');
+const harden = require('./harden.js');
 const menu = require('./menu.js');
 const sitelook = require('./sitelook.js');
 const read = require('./read.js');
@@ -1175,6 +1176,20 @@ ipcMain.on('page:early', (e) => {
   const url = (e.senderFrame && e.senderFrame.url) || '';
   // the tint itself and the look, so the page can put it on in its first frame (tab-preload.js)
   e.returnValue = t && !t.app && e.senderFrame && !e.senderFrame.parent && isWeb(url) && lookOf(url) === 'tint' ? { src: sitelook.source(), pal: lookPal() } : false;
+});
+// Shields: the number a page's fingerprint noise is made from (harden.js key, tab-preload.js farble). 0, no noise,
+// for Kani's own pages, this PC's, and the pages blocking leaves alone too: a site you let through, sign-ins,
+// checkouts, and the bot checks and payment boxes inside any page (they refuse a browser that looks altered).
+const shieldsOff = (url, top) => (top ? settings.paused.includes(hostOf(url)) || signIn(url) || shopping(url) : signIn(url) || antiBot(url) || payment(url));
+ipcMain.on('page:farble', (e) => {
+  let k = 0;
+  try {
+    const f = e.senderFrame;
+    // a frame with no address of its own (about:blank, blob:) is the site that made it
+    const at = (x) => (x ? (isWeb(x.url) ? x.url : x.origin) : '');
+    if (settings.shields !== false) k = harden.key(e.sender.session, at(f && f.top) || e.sender.getURL(), at(f), shield.site, shieldsOff);
+  } catch {}
+  e.returnValue = k;
 });
 // a page's "choose file": Atrium picks, the files are read here and handed to the page as if chosen in Windows' window
 ipcMain.handle('page:pickFiles', async (e, o) => {
@@ -5598,6 +5613,8 @@ function openApp(argv) {
 // Nothing in the app may open a new window or attach a webview behind our back.
 app.on('web-contents-created', (_e, wc) => {
   wc.on('will-attach-webview', (e) => e.preventDefault());
+  harden.watch(wc); // an https upgrade that failed goes back to http
+  harden.pickNone(wc); // no Bluetooth device is ever handed to a page
   if (settings.shields !== false && typeof wc.setWebRTCIPHandlingPolicy === 'function') {
     try { wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp'); } catch {}
   }
@@ -5623,14 +5640,9 @@ function stripTrackers(raw) {
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   setupSes = (ses) => {
-  // Kani Shields: strip tracking query parameters on top-level navigations before the request leaves.
-  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'], types: ['mainFrame'] }, (d, cb) => {
-    if (settings.shields !== false) {
-      const clean = stripTrackers(d.url);
-      if (clean && clean !== d.url) return cb({ redirectURL: clean });
-    }
-    cb({});
-  });
+  // Kani Shields: tracking parameters come off a page's address and http becomes https before the request leaves.
+  // Not asked for here: a session keeps only the last onBeforeRequest it is given, and that is shield.js's, so the
+  // one that stood here never ran. shield.js shows each page address to harden.rewrite first (shield.first, below).
   // Unified request headers: Google sign-in Firefox UA + Kani Shields (Sec-GPC: 1 + cross-origin Referrer trim).
   ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
     const headers = { ...d.requestHeaders };
@@ -5640,6 +5652,8 @@ app.whenReady().then(async () => {
     }
     if (settings.shields !== false) {
       headers['Sec-GPC'] = '1';
+      // a site that asked for the memory hint gets what the page is told (tab-preload.js farble)
+      for (const k of Object.keys(headers)) if (/^(sec-ch-)?device-memory$/i.test(k)) headers[k] = '8';
       const refKey = Object.keys(headers).find((k) => k.toLowerCase() === 'referer');
       if (refKey && headers[refKey]) {
         try {
@@ -5707,7 +5721,10 @@ app.whenReady().then(async () => {
     }
     pending.get(key).then(cb);
   }
+  harden.lockDevices(ses);
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    // USB, HID, serial, Bluetooth, MIDI, idle time, speakers, screens: no site, no extension, never asked
+    if (harden.LOCKED.has(permission)) return cb(false);
     const asker = [...tabs.values()].find((t) => t.view.webContents === wc);
     if (asker) enter(asker.w);
     if (permission === 'openExternal') return openApp_(wc, details, cb);
@@ -5751,6 +5768,7 @@ app.whenReady().then(async () => {
     pending.get(key).then(cb);
   });
   ses.setPermissionCheckHandler((_wc, permission, origin, details) => {
+    if (harden.LOCKED.has(permission)) return false;
     if (allowed.has(permission) || trusted(origin)) return true;
     const mine = (settings.perms || {})[hostOf(origin)] || {};
     if (permission === 'media') {
@@ -5897,6 +5915,8 @@ app.whenReady().then(async () => {
   ses.webRequest.onErrorOccurred((d) => (BENCH && benchSeen(d, d.error), note(d, d.error)));
 
   setTimeout(painted, 1500);
+  // Sign-in addresses keep every parameter (this stripping never ran before Dec 1, and logins are what such things break).
+  shield.first((d) => harden.rewrite(d, settings.shields !== false, (u) => (signIn(u) ? null : stripTrackers(u))));
   shield.init(ses, {
     dir: app.getPath('userData'),
     start: firstPaint,

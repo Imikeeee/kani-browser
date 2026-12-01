@@ -8,7 +8,19 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 - Numbers: black% >97 = blank frame, blown% >2, lit% <3 empty / >45 mush, calm >1.6 = busy behind headline
 - Reference: the garden (Sean's favourite) until refs/ has pictures; fresh-eyes reviewer per verify skill 1b
 
+## Shields (harden.js, tab-preload.js farble)
+- npx electron tools/shields-test.js : no window, about 5 s, prints PASS/FAIL (noise, https upgrades, hardware). The real
+  app: a --hidden --do=bench run with --open=http://example.com/?utm_source=x and a --jsfile probe; "page" must be https
+  with the parameter gone. Use a --profile that has run before (see the fresh profile line below).
+
 ## Breakages (trigger -> check, date)
+- a second webRequest.onBeforeRequest on one session -> it replaces the first without a word (shield.js's replaced
+  main.js's, so URL tracker stripping never ran until Dec 1); what must see a page address first goes through shield.first (Dec 1)
+- fingerprint noise -> an empty iframe gets no preload from Electron (its clean functions gave the real fingerprint), and
+  noise put on twice undoes itself (farble's mark); both are lines in tools/shields-test.js (Dec 1)
+- a --shot run on a fresh --profile, page with a script of its own (example.com has one now) -> the script is held while
+  the block lists download and never arrives after, the page hangs half loaded; same on the commit before Shields v2,
+  not looked into (shield.js held/letGo) (Dec 1)
 - tint sorting a fixed part -> a drawer or modal with no role must come out data-kg="O..." (solid in Clear), a fixed bar
   under 140px "p...", an app in one fixed box "c..." (still glass); a part kept with display: none has no size when first
   sorted, so open it by its class and look again (sitelook.js above(), rise()) (Dec 1)
