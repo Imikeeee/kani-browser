@@ -169,7 +169,7 @@ function tint(pal) {
       // (X's right column, short on a tall window) or the whole app in one fixed box is not a bar. A site's own frosting
       // counts too. Nor is a box that sticks inside a column that itself sticks (X's search box): nothing scrolls under
       // it, and its square ground showed as corners around the round search field.
-      pinned: up.pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140 && !up.stuck) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
+      pinned: up.pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140 && !up.stuck && parseFloat(cs.top) <= 16) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
       stuck: up.stuck || cs.position === 'sticky' || cs.position === 'fixed',
       // A box laid over other parts (absolute, not the whole page): a phone's screen over a picture on a
       // landing page. Its ground is what keeps the picture behind from showing through, so it never opens up, even
@@ -414,7 +414,7 @@ function tint(pal) {
       // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the look's ground over the
       // glass (pane() above; bgRef is the glass as Kani has read it, else as guessed; bar() paints the same from the
       // glass right where the bar sits).
-      else if (clear && type === 'p') c = css(pane(bgRef), 0.9);
+      else if (clear && type === 'p') c = css(pane(bgRef), 0.55);
       // cards and boxes: a lighter pane of the same ground, as Kani's own rails are (ui.css body.clear .gs-rail)
       else if (clear) c = open ? 'transparent' : css(P.a, (light(P.a) > 0.5 ? 0.5 : 0.42) * al);
       else c = open ? 'transparent' : css(ground, al);
@@ -479,7 +479,7 @@ function tint(pal) {
     const wide = b.width >= b.height;
     const n = Math.max(1, Math.min(8, Math.ceil((wide ? b.width : b.height) / 150)));
     const stops = [];
-    for (let i = 0; i <= n; i++) stops.push(css(pane(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n)), 0.9));
+    for (let i = 0; i <= n; i++) stops.push(css(pane(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n)), 0.55));
     if (!o.own) o.own = BAR.map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
     el.style.setProperty('background-color', 'transparent', 'important');
     el.style.setProperty('background-image', 'linear-gradient(' + (wide ? 'to right' : 'to bottom') + ', ' + stops.join(', ') + ')', 'important');
