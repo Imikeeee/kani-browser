@@ -1764,7 +1764,13 @@ function layoutViews() {
       if (t.asleep) wake(t);
       else t.view.webContents.loadURL(t.url).catch(() => {});
     }
-    if (wanted) t.usedAt = Date.now();
+    if (wanted) {
+      t.usedAt = Date.now();
+      if (t.bgHold) {
+        t.bgHold = false;
+        t.view.webContents.executeJavaScript("document.querySelectorAll('video[data-__khold],audio[data-__khold]').forEach(m=>{delete m.dataset.__khold;m.play().catch(()=>{});})").catch(() => {});
+      }
+    }
     // A page goes on screen once it has something to show, or after 1.2s max so heavy sites (YouTube) never stall hidden.
     if (wanted && !t.painted && !t._paintTimer) {
       t._paintTimer = setTimeout(() => {
@@ -1830,7 +1836,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   view.setBackgroundColor('#ffffff');
   if (SHOT) view.webContents.setAudioMuted(true); // a test run is never heard
   const app = isApp(url);
-  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, usedAt: Date.now(), snap: '', app, painted: false, w: here, ws: ws || wsNow(), pin: !!pin && !!url };
+  const t = { view, url: url || '', title: app ? APPS[url] : title, favicon: '', loading: false, group, lazy: lazy && !!url && !app, usedAt: Date.now(), snap: '', app, painted: false, w: here, ws: ws || wsNow(), pin: !!pin && !!url, bgHold: !activate };
   tabs.set(id, t);
   if (!app && isWeb(url)) viewGround(t, lookOf(url)); // a new tab of a tinted site never starts white
   order.splice(at, 0, id);
@@ -1850,6 +1856,10 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     visit(t.url, '');
     push();
   };
+  on('media-started-playing', () => {
+    if (!t.bgHold) return;
+    wc.executeJavaScript("document.querySelectorAll('video,audio').forEach(m=>{if(!m.paused){m.dataset.__khold='1';m.pause();}})").catch(() => {});
+  });
   on('did-navigate', () => {
     // each site comes back at the size you last gave it
     const z = (settings.zooms || {})[hostOf(wc.getURL())] || 0;
