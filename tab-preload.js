@@ -41,7 +41,7 @@ try {
 // Shields: the commonest ad boxes are closed up before anything is drawn (shield.js HIDE; main.js page:hide gives
 // the sheet, or nothing where Shields leaves a page alone). One fixed sheet, no script watching the page.
 try {
-  const hide = /^https?:$/.test(location.protocol) && ipcRenderer.sendSync('page:hide', location.href);
+  const hide = window.top === window && /^https?:$/.test(location.protocol) && ipcRenderer.sendSync('page:hide', location.href);
   if (hide && typeof hide === 'string') webFrame.insertCSS(hide, { cssOrigin: 'user' });
 } catch {}
 
@@ -265,7 +265,7 @@ function farble(key) {
   arm(window);
 }
 try {
-  const key = ipcRenderer.sendSync('page:farble');
+  const key = window.top === window && ipcRenderer.sendSync('page:farble');
   if (key && contextBridge.executeInMainWorld) contextBridge.executeInMainWorld({ func: farble, args: [key] });
 } catch {}
 
@@ -312,7 +312,7 @@ window.addEventListener('leavepictureinpicture', (e) => {
 }, true);
 let picking = false;
 window.addEventListener('focus', (e) => { if (picking) e.stopImmediatePropagation(); }, true);
-if (ipcRenderer.sendSync('page:hasAtrium')) {
+if (window.top === window && ipcRenderer.sendSync('page:hasAtrium')) {
   document.addEventListener('click', (e) => {
     const el = e.composedPath()[0];
     if (!(el instanceof HTMLInputElement) || el.type !== 'file' || el.disabled || el.webkitdirectory) return;
