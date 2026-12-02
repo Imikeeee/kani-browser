@@ -1774,13 +1774,13 @@ body.clear .pane img.page { transition: filter .28s; }
 body.clear.covered:has(#sheet:not([hidden], .dock, .shield, .downloads, .jobs)) .pane :is(img.page, .blank) { filter: blur(18px) saturate(1.15); }
 body.clear #sheet:is(.shield, .downloads, .jobs:not(.full)) { background: color-mix(in oklch, var(--a) 92%, transparent); }
 body.clear #sheet, body.clear #emoji {
-  background: color-mix(in oklch, var(--a) 74%, transparent);
+  background: color-mix(in oklch, var(--a) 44%, transparent);
   backdrop-filter: blur(24px) saturate(1.18);
   border-color: color-mix(in oklch, var(--b) 16%, transparent);
   box-shadow: 0 24px 64px -12px rgb(0 0 0 / .45), inset 0 1px 0 color-mix(in oklch, var(--b) 12%, transparent);
 }
 body.clear #sheet.dock {
-  background: color-mix(in oklch, var(--a) 62%, transparent);
+  background: color-mix(in oklch, var(--a) 28%, transparent);
   backdrop-filter: blur(28px) saturate(1.2);
 }
 body.clear .pop, body.clear .picker, body.clear .plist {
