@@ -1958,14 +1958,8 @@ function layoutViews() {
         t.view.webContents.executeJavaScript("document.querySelectorAll('video[data-__khold],audio[data-__khold]').forEach(m=>{delete m.dataset.__khold;m.play().catch(()=>{});})").catch(() => {});
       }
     }
-    // A page goes on screen once it has something to show, or after 1.2s max so heavy sites (YouTube) never stall hidden.
-    if (wanted && !t.painted && !t._paintTimer) {
-      t._paintTimer = setTimeout(() => {
-        t._paintTimer = null;
-        if (!t.painted) { t.painted = true; enter(t.w); layoutViews(); push(); }
-      }, 1200);
-    }
-    const visible = wanted && t.painted;
+    // Show the active view immediately; tab-preload.js already paints the Look ground at document_start so there is no white flash.
+    const visible = wanted;
     t.view.setVisible(visible);
     const fs_ = htmlFullscreen && id === activeId;
     // Split (Ctrl+Shift+M): the page keeps the left part, its phone twin stands in the right part.
