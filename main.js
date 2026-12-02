@@ -2855,11 +2855,17 @@ const KEY_ACTIONS = {
   grid: { was: ['Ctrl+G', 'Ctrl+Space', 'Ctrl+Shift+Space'], run: () => cmd('overview') },
   compact: { was: ['Ctrl+Shift+S'], run: () => setCompact() },
   twin: { was: ['Ctrl+Shift+M'], run: () => activeId && splitView(activeId) },
-  reload: { was: ['Ctrl+R', 'Ctrl+Shift+R', 'F5'], run: (wc) => wc && wc.reload() },
+  reload: { was: ['Ctrl+R', 'Ctrl+Shift+R', 'F5'], run: () => reloadTab(tabs.get(activeId)) },
   back: { was: ['Alt+Left'], run: (wc) => back(wc) },
   forward: { was: ['Alt+Right'], run: (wc) => wc && wc.navigationHistory.goForward() },
   nextws: { was: ['Ctrl+Alt+PageDown'], solo: true, run: () => stepWs(1) },
   prevws: { was: ['Ctrl+Alt+PageUp'], solo: true, run: () => stepWs(-1) },
+};
+const reloadTab = (t, hard) => {
+  if (!t || !t.view) return;
+  const fn = hard ? 'reloadIgnoringCache' : 'reload';
+  t.view.webContents[fn]();
+  if (t.twin && t.twin.sync && t.twin.view && !t.twin.view.webContents.isDestroyed()) t.twin.view.webContents[fn]();
 };
 const keyOf = (id) => (settings.keybinds || {})[id] || KEY_ACTIONS[id].was[0];
 const KEY_NAMES = { ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
@@ -2941,7 +2947,7 @@ function onKey(e, input, tab) {
     const vis = visIds();
     activate_(k === '9' ? vis[vis.length - 1] : vis[+k - 1]);
   }
-  else if ((c && k === 'r') || k === 'f5') wc && wc.reload();
+  else if ((c && k === 'r') || k === 'f5') reloadTab(tabs.get(activeId), s);
   else if (input.alt && k === 'arrowleft') back(wc);
   else if (input.alt && k === 'arrowright') wc && wc.navigationHistory.goForward();
   // From our own window (no tab), the UI says who gets it: the Claude panel if the keyboard or pointer is in it.
@@ -2995,7 +3001,7 @@ function tabMenu(id) {
   const right = t.pin ? [] : own.slice(own.indexOf(id) + 1);
   const spots = wsList().filter((x) => x.id !== (t.ws || 'main'));
   const items = [
-    { label: 'Reload', hint: keyOf('reload'), enabled: !!t.url && !t.app, click: () => wc.reload() },
+    { label: 'Reload', hint: keyOf('reload'), enabled: !!t.url && !t.app, click: () => reloadTab(t) },
     { label: wc.isAudioMuted() ? 'Unmute tab' : 'Mute tab', enabled: !t.app, click: () => muteTab(id) },
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
     { label: 'Sleep tab', hint: t.asleep ? 'asleep' : '', enabled: canSleep(id), click: () => sleepNow([id]) },
@@ -4514,7 +4520,7 @@ function setupIpc() {
     wc.once('did-stop-loading', end);
   }));
   on('nav:forward', () => activeWc() && activeWc().navigationHistory.goForward());
-  on('nav:reload', () => activeWc() && activeWc().reload());
+  on('nav:reload', () => reloadTab(tabs.get(activeId)));
   on('page:focus', () => activeWc() && activeWc().focus());
   on('ui:zoom', (by) => zoomBy(+by || 0));
   on('settings:set', (patch) => {
