@@ -81,7 +81,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -4168,6 +4168,163 @@ function tabOut(id, pt) {
   if (!left) fromWin.close();
 }
 
+// ---- Calendar ("Up next" on home) ----
+// The user's own https .ics feeds (Google, iCloud, Outlook, Fastmail), fetched here without cookies, kept in memory
+// for 15 minutes. No library: calParse reads VEVENTs (SUMMARY, DTSTART, DTEND, LOCATION) for today and the next 7
+// days, with the plain repeats (RRULE daily/weekly/monthly/yearly, EXDATE, moved or cancelled single days).
+const CAL_TTL = 15 * 60e3;
+const CAL_DAY = 864e5;
+const calCache = new Map(); // address -> { at, events, error }
+const calUrl = (u) => {
+  u = String(u || '').trim().replace(/^webcals?:\/\//i, 'https://');
+  return shield.httpsOnly(u) ? u : '';
+};
+const calClean = (list) => [...new Set((Array.isArray(list) ? list : []).map(calUrl).filter(Boolean))].slice(0, 8);
+const calFmt = new Map();
+// A wall-clock time in a named zone, as an instant. A zone Intl does not know (Outlook's Windows names) reads as local.
+const calZoned = (w, tz) => {
+  const guess = Date.UTC(w[0], w[1] - 1, w[2], w[3], w[4], w[5]);
+  try {
+    if (!calFmt.has(tz)) calFmt.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }));
+    const wall = (ms) => {
+      const p = {};
+      for (const x of calFmt.get(tz).formatToParts(ms)) p[x.type] = +x.value;
+      return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+    };
+    const first = guess - (wall(guess) - guess);
+    return guess - (wall(first) - first);
+  } catch {
+    return new Date(w[0], w[1] - 1, w[2], w[3], w[4], w[5]).getTime();
+  }
+};
+// 20261201T150000Z, TZID=Europe/Paris:20261201T150000, 20261201T150000 (local) or 20261201 (a whole day).
+const calTime = (params, value) => {
+  const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?/.exec(String(value).trim());
+  if (!m) return null;
+  const tz = /TZID=("?)([^";:]+)\1/i.exec(params || '');
+  return { w: [+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)], day: !m[4], z: m[7] ? 'utc' : m[4] && tz ? tz[2] : '' };
+};
+const calMs = (t) => (t.z === 'utc' ? Date.UTC(t.w[0], t.w[1] - 1, t.w[2], t.w[3], t.w[4], t.w[5]) : t.z ? calZoned(t.w, t.z) : new Date(t.w[0], t.w[1] - 1, t.w[2], t.w[3], t.w[4], t.w[5]).getTime());
+const calText = (s) => String(s || '').replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim();
+const CAL_WD = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+// Does the rule fall on this day (n days after the first one)?
+const calOn = (r, t0, day, n) => {
+  const wd = CAL_WD[day.getUTCDay()];
+  const date = day.getUTCDate();
+  const by = r.BYDAY ? r.BYDAY.split(',') : null;
+  const every = Math.max(1, +r.INTERVAL || 1);
+  const months = (day.getUTCFullYear() - t0.getUTCFullYear()) * 12 + day.getUTCMonth() - t0.getUTCMonth();
+  if (r.FREQ === 'DAILY') return n % every === 0 && (!by || by.includes(wd));
+  if (r.FREQ === 'WEEKLY') return Math.floor((n + ((t0.getUTCDay() + 6) % 7)) / 7) % every === 0 && (by ? by.some((b) => b.slice(-2) === wd) : day.getUTCDay() === t0.getUTCDay());
+  if (r.FREQ === 'MONTHLY') {
+    if (months % every) return false;
+    if (r.BYMONTHDAY) return r.BYMONTHDAY.split(',').includes(String(date));
+    if (!by) return date === t0.getUTCDate();
+    const last = date + 7 > new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
+    return by.some((b) => b.slice(-2) === wd && (b.length === 2 || +b.slice(0, -2) === Math.ceil(date / 7) || (+b.slice(0, -2) === -1 && last)));
+  }
+  if (r.FREQ === 'YEARLY') return months % (12 * every) === 0 && date === t0.getUTCDate();
+  return false;
+};
+// Every event that is still on or ahead between from and to (ms), soonest first: { start, end, allDay, title, where }.
+function calParse(text, from, to) {
+  const evs = [];
+  let ev = null;
+  let deep = 0; // inside a VALARM (its own DESCRIPTION and DURATION are not the event's)
+  for (const line of String(text).replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
+    if (line === 'BEGIN:VEVENT') ev = { ex: [] };
+    else if (line === 'END:VEVENT') ev && evs.push(ev), (ev = null), (deep = 0);
+    else if (!ev) continue;
+    else if (/^BEGIN:/.test(line)) deep++;
+    else if (/^END:/.test(line)) deep--;
+    else if (!deep) {
+      const m = /^([A-Za-z-]+)((?:;(?:[^:;"]|"[^"]*")*)*):(.*)$/.exec(line);
+      if (!m) continue;
+      const k = m[1].toUpperCase();
+      if (k === 'SUMMARY') ev.title = calText(m[3]);
+      else if (k === 'LOCATION') ev.where = calText(m[3]);
+      else if (k === 'DTSTART') ev.start = calTime(m[2], m[3]);
+      else if (k === 'DTEND') ev.end = calTime(m[2], m[3]);
+      else if (k === 'DURATION') {
+        const d = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(m[3].trim());
+        if (d) ev.dur = (+d[1] || 0) * 7 * CAL_DAY + (+d[2] || 0) * CAL_DAY + (+d[3] || 0) * 36e5 + (+d[4] || 0) * 6e4 + (+d[5] || 0) * 1e3;
+      } else if (k === 'RRULE') ev.rule = Object.fromEntries(m[3].split(';').map((p) => p.split('=')));
+      else if (k === 'EXDATE') ev.ex.push(...m[3].split(',').map((v) => calTime(m[2], v)).filter(Boolean).map(calMs));
+      else if (k === 'RECURRENCE-ID') ev.rid = calTime(m[2], m[3]);
+      else if (k === 'UID') ev.uid = m[3];
+      else if (k === 'STATUS') ev.off = /CANCELLED/i.test(m[3]);
+    }
+  }
+  // one day of a repeat that was moved or cancelled comes as its own VEVENT: the repeat leaves that day out
+  const moved = new Set(evs.filter((e) => e.rid && e.uid).map((e) => e.uid + '|' + calMs(e.rid)));
+  const out = [];
+  for (const e of evs) {
+    if (!e.start || e.off) continue;
+    const s0 = calMs(e.start);
+    const dur = Math.max(0, e.end ? calMs(e.end) - s0 : e.dur != null ? e.dur : e.start.day ? CAL_DAY : 0);
+    const add = (s) => s + dur >= from && s < to && out.push({ start: s, end: s + dur, allDay: e.start.day, title: e.title || '(no title)', where: e.where || '' });
+    const r = e.rule;
+    if (!r || e.rid) {
+      add(s0);
+      continue;
+    }
+    const w = e.start.w;
+    const d0 = Date.UTC(w[0], w[1] - 1, w[2]);
+    const t0 = new Date(d0);
+    const until = r.UNTIL && calTime('', r.UNTIL);
+    const stop = until ? calMs(until) + (until.day ? CAL_DAY - 1 : 0) : Infinity;
+    const count = +r.COUNT || Infinity;
+    const ex = new Set(e.ex);
+    // an endless daily or weekly repeat that began years ago starts counting just before the window, in whole periods
+    const jump = 7 * Math.max(1, +r.INTERVAL || 1);
+    let n = count === Infinity && (r.FREQ === 'DAILY' || r.FREQ === 'WEEKLY') ? Math.max(0, Math.floor((from - dur - 2 * CAL_DAY - d0) / (CAL_DAY * jump)) * jump) : 0;
+    for (let made = 0; n < 366 * 40 && made < count; n++) {
+      const at = d0 + n * CAL_DAY;
+      if (at > to + 2 * CAL_DAY) break;
+      const day = new Date(at);
+      if (!calOn(r, t0, day, n)) continue;
+      made++;
+      if (at < from - dur - 2 * CAL_DAY) continue;
+      const s = calMs({ w: [day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), w[3], w[4], w[5]], z: e.start.z });
+      if (s > stop) break;
+      if (!ex.has(s) && !(e.uid && moved.has(e.uid + '|' + s))) add(s);
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+async function calFeed(u) {
+  const hit = calCache.get(u);
+  const now = Date.now();
+  if (hit && now - hit.at < CAL_TTL) return hit;
+  let rec;
+  try {
+    const r = await net.fetch(u, { signal: AbortSignal.timeout(12000), redirect: 'follow', credentials: 'omit', cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!shield.httpsOnly(r.url || u)) throw new Error('sent on to an address that is not https');
+    const text = await r.text();
+    if (text.length > 12e6) throw new Error('too large');
+    if (!/BEGIN:VCALENDAR/i.test(text.slice(0, 4000))) throw new Error('not a calendar (.ics) feed');
+    const today = new Date(now);
+    rec = { at: now, events: calParse(text, now, new Date(today.getFullYear(), today.getMonth(), today.getDate() + 8).getTime()).slice(0, 60) };
+  } catch (e) {
+    // the last good copy stays; asked again in a minute, not on every new tab
+    rec = { at: now - CAL_TTL + 60e3, events: hit ? hit.events : [], error: String((e && e.message) || e) };
+  }
+  calCache.set(u, rec);
+  return rec;
+}
+async function calEvents() {
+  const urls = calClean(settings.calendarUrls);
+  for (const k of calCache.keys()) if (!urls.includes(k)) calCache.delete(k);
+  const got = await Promise.all(urls.map(calFeed));
+  const now = Date.now();
+  return {
+    urls,
+    events: got.flatMap((g) => g.events).filter((e) => e.end >= now).sort((a, b) => a.start - b.start).slice(0, 20),
+    errors: got.map((g, i) => (g.error ? { url: urls[i], error: g.error } : null)).filter(Boolean),
+  };
+}
+
 function setupIpc() {
   // Every message must come from the UI itself, and acts on the window it came from.
   const on = (ch, fn) =>
@@ -4372,6 +4529,8 @@ function setupIpc() {
     if (patch && 'keybinds' in patch) patch = { ...patch, keybinds: cleanBinds(patch.keybinds) };
     // Your own filter lists (shield.js): https addresses only, each once, 30 at most.
     if (patch && 'filterLists' in patch) patch = { ...patch, filterLists: [...new Set((Array.isArray(patch.filterLists) ? patch.filterLists : []).map((u) => String(u || '').trim()).filter(shield.httpsOnly))].slice(0, 30) };
+    // Calendar feeds for Up next on home: https only (webcal:// is the same address), each once, 8 at most.
+    if (patch && 'calendarUrls' in patch) patch = { ...patch, calendarUrls: calClean(patch.calendarUrls) };
     if (patch && 'mailPics' in patch) patch = { ...patch, mailPics: patch.mailPics === 'always' ? 'always' : 'ask' };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     if (patch && 'workspaces' in patch) settings.workspaces = wsList();
@@ -4653,6 +4812,8 @@ function setupIpc() {
   // Look, Settings, Shields, "Update lists now": every list fetched again and the engine rebuilt. cached: only what
   // is not kept yet is fetched (a list was just added or taken off). Answers { ok, count, error }.
   handle('shield:refresh', (o) => shield.refresh(settings.filterLists || [], !(o && o.cached)));
+  // Home, Up next: { urls, events: [{ start, end, allDay, title, where }], errors }. Feeds are kept 15 minutes.
+  handle('cal:events', () => calEvents());
   handle('chat:opts', () => chat.options());
   // how much each account has left this week (usage.js): numbers only, never a sign-in
   handle('chat:usage', () =>
