@@ -1355,6 +1355,24 @@ body.clear .gs-editbar, body.clear .gs-calpop { background: color-mix(in oklch, 
 .gs-editbar > .gs-eb-done, .gs-editbar > .gs-eb-done:focus-visible { margin-left: 4px; padding-inline: 14px; color: var(--a); background: var(--c); }
 .gs-editbar > .gs-eb-done:hover { color: var(--a); background: color-mix(in oklch, var(--c) 86%, var(--b)); }
 .gs-calpop { position: absolute; top: calc(100% + 8px); left: 50%; translate: -50% 0; width: min(420px, 100%); display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; white-space: normal; background: var(--a2); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); box-shadow: 0 12px 26px -14px rgb(0 0 0 / .5); }
+/* The wallpaper: behind everything on home, out of the layout. .tint washes it with the Look's own colour so any picture sits in any Look. */
+.gs-wall { position: absolute; inset: 0; z-index: -1; overflow: hidden; isolation: isolate; pointer-events: none; }
+.gs-wall img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s ease; }
+.gs-wall img.in { opacity: 1; }
+.gs-wall.tint::before { content: ''; position: absolute; inset: 0; z-index: 1; background: var(--a); mix-blend-mode: color; opacity: .6; }
+.gs-wall.tint::after { content: ''; position: absolute; inset: 0; z-index: 2; background: linear-gradient(color-mix(in oklch, var(--a) 22%, transparent), color-mix(in oklch, var(--a) 46%, transparent)); }
+.gs-wall:empty::before, .gs-wall:empty::after { display: none; }
+body.clear .gs-wall { opacity: .62; } /* Clear: the desktop still shows through the picture */
+.gs-wallpop { width: min(520px, 100%); }
+.gs-walls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gs-wallpick { display: flex; flex-direction: column; gap: 5px; padding: 4px 4px 6px; border-radius: 10px; font-size: 11.5px; font-weight: 600; color: var(--b2); border: 1px solid transparent; }
+.gs-wallpick img, .gs-wallpick i { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; border: 1px solid color-mix(in oklch, var(--b) 12%, transparent); }
+.gs-wallpick i { background: radial-gradient(120% 120% at 20% 0%, color-mix(in oklch, var(--c) 22%, var(--a)), var(--a) 70%); }
+.gs-wallpick:hover, .gs-wallpick:focus-visible { color: var(--b); background: color-mix(in oklch, var(--b) 7%, transparent); outline: none; }
+.gs-wallpick.on { color: var(--c); border-color: color-mix(in oklch, var(--c) 55%, transparent); background: color-mix(in oklch, var(--c) 10%, transparent); }
+.gs-wallpop .gs-calrow > .gs-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-wallpop .gs-calrow > span:first-child { flex: none; }
+.gs-wall-tint { margin: 0; padding: 0; border: 0; }
 .gs-calrow { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 .gs-calrow .gs-pick-q { flex: 1; min-width: 0; margin: 0; }
 .gs-calrow > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 550; color: var(--b); padding-left: 4px; }

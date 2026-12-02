@@ -56,6 +56,8 @@
   const GRID = 24;
   const FENCE_MIN = 168; // a fence's least width: 7 grid steps
   const SIZES = { s: 32, m: 40, l: 50 };
+  // The pictures home can sit on (ui/wallpapers/<key>.jpg); '' is none, the plain Look.
+  const WALLS = { launch: 'Launch', alpine: 'Alpine', observatory: 'Observatory', coast: 'Coast', prism: 'Prism' };
   // A pinned site as it is stored: its name, its address, and the icon it had where it was picked (if it had one).
   const pinOf = (x) => (x.icon ? { name: x.name, url: x.url, icon: String(x.icon) } : { name: x.name, url: x.url });
   const layoutGet = () => {
@@ -65,7 +67,7 @@
     const fences = (Array.isArray(v.fences) ? v.fences : [])
       .filter((f) => f && f.id)
       .map((f) => ({ id: String(f.id), name: String(f.name || 'Fence'), x: +f.x || 0, y: +f.y || 0, ...(+f.w > 0 ? { w: +f.w } : {}), items: (Array.isArray(f.items) ? f.items : []).filter((x) => x && x.url).map(pinOf) }));
-    return { size: SIZES[v.size] ? v.size : 'm', pos, fences };
+    return { size: SIZES[v.size] ? v.size : 'm', pos, fences, wallpaper: Object.hasOwn(WALLS, v.wallpaper) ? v.wallpaper : '', wallpaperTint: v.wallpaperTint !== false };
   };
   const snap = (v) => Math.round(v / GRID) * GRID;
   // v on the grid, and all of size inside room (the last grid line that still fits it)
@@ -723,6 +725,18 @@
     // Off, none of this costs anything: no grid, no frames, no listeners; a home nobody rearranged has no moves to apply.
     let L = layoutGet();
     const save = () => cacheSet(LAYOUT_KEY, L);
+    // The wallpaper: one layer behind everything on home, washed with the Look's colour when Sync tint is on.
+    const wall = h('div', { class: 'gs-wall', 'aria-hidden': 'true' });
+    wrap.prepend(wall);
+    const drawWall = () => {
+      wrap.classList.toggle('walled', !!L.wallpaper);
+      wall.classList.toggle('tint', L.wallpaperTint);
+      const src = L.wallpaper ? 'wallpapers/' + L.wallpaper + '.jpg' : '';
+      if (wall.dataset.src === src) return;
+      wall.dataset.src = src;
+      wall.replaceChildren(...(src ? [h('img', { src, alt: '', draggable: 'false', onload: (e) => e.target.classList.add('in'), onerror: (e) => e.target.remove() })] : []));
+    };
+    drawWall();
     const drawSize = () => wrap.style.setProperty('--gs-ico', SIZES[L.size] + 'px');
     drawSize();
     // The two blocks that move. parts: what is measured (the centre column is as tall as home; its content is not).
@@ -1029,6 +1043,27 @@
       );
     };
 
+    let wallOpen = false;
+    const wallPanel = () =>
+      h(
+        'div',
+        { class: 'gs-calpop gs-wallpop', oncontextmenu: (e) => e.stopPropagation() },
+        h(
+          'div',
+          { class: 'gs-walls' },
+          ...['', ...Object.keys(WALLS)].map((k) =>
+            h('button', { class: 'gs-wallpick' + (L.wallpaper === k ? ' on' : ''), title: k ? WALLS[k] : 'No wallpaper: the plain Look', onclick: () => ((L.wallpaper = k), save(), drawWall(), drawBar()) }, k ? h('img', { src: 'wallpapers/' + k + '.jpg', alt: '', draggable: 'false', loading: 'lazy' }) : h('i', { 'aria-hidden': 'true' }), h('span', null, k ? WALLS[k] : 'None')),
+          ),
+        ),
+        h(
+          'div',
+          { class: 'gs-calrow' },
+          h('span', null, 'Sync tint'),
+          h('span', { class: 'gs-meta' }, 'Washes the picture with your Look colour'),
+          h('span', { class: 'gs-eb-size gs-wall-tint' }, ...[true, false].map((v) => h('button', { class: L.wallpaperTint === v ? 'on' : '', onclick: () => ((L.wallpaperTint = v), save(), drawWall(), drawBar()) }, v ? 'On' : 'Off'))),
+        ),
+      );
+
     // The bar at the top while editing, and Reset (which can be undone for a few seconds).
     const barEl = h('div', { class: 'gs-editbar', role: 'toolbar', 'aria-label': 'Edit Home' });
     let resetUndo = '';
@@ -1058,6 +1093,7 @@
       clearTimeout(resetT);
       closeAdder();
       L = layoutGet();
+      drawWall();
       drawFences();
       relay();
       drawBar();
@@ -1072,10 +1108,11 @@
           h('span', null, 'Dock'),
           ...Object.keys(SIZES).map((k) => h('button', { class: L.size === k ? 'on' : '', title: SIZES[k] + 'px icons', onclick: () => ((L.size = k), save(), relay(), drawBar()) }, k.toUpperCase())),
         ),
-        h('button', { class: calOpen ? 'on' : '', title: 'Show what is next in your calendar on home', onclick: () => ((calOpen = !calOpen), drawBar(), calOpen && barEl.querySelector('.gs-calpop input').focus()) }, cal.urls.length ? 'Calendar · ' + cal.urls.length : '+ Calendar'),
+        h('button', { class: wallOpen || L.wallpaper ? 'on' : '', title: 'Put a picture behind home', onclick: () => ((wallOpen = !wallOpen), (calOpen = false), drawBar()) }, 'Wallpaper'),
+        h('button', { class: calOpen ? 'on' : '', title: 'Show what is next in your calendar on home', onclick: () => ((calOpen = !calOpen), (wallOpen = false), drawBar(), calOpen && barEl.querySelector('.gs-calpop input').focus()) }, cal.urls.length ? 'Calendar · ' + cal.urls.length : '+ Calendar'),
         resetUndo ? h('button', { class: 'gs-eb-undo', onclick: undoReset }, 'Undo reset') : h('button', { title: 'Everything back to the centred layout, medium tiles. Fences keep their shortcuts.', onclick: reset }, 'Reset layout'),
         h('button', { class: 'gs-eb-done', title: 'Leave edit mode (Esc)', onclick: () => setEdit(false) }, 'Done'),
-        ...(calOpen ? [calPanel()] : []),
+        ...(calOpen ? [calPanel()] : wallOpen ? [wallPanel()] : []),
       );
     let editEls = null; // the dot grid, the bar and the two frames: they exist only while editing
     const setEdit = (on) => {
@@ -1098,7 +1135,7 @@
         wrap.append(...editEls);
         frames();
         editEsc = (e) => wrap.isConnected && wrap.clientWidth && (e.preventDefault(), e.stopPropagation(), setEdit(false));
-      } else calOpen = false;
+      } else calOpen = wallOpen = false;
       for (const v of fenceEls.values()) v.draw();
     };
     editBtn.onclick = () => setEdit(!editing);
