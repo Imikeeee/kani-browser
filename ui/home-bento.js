@@ -54,14 +54,17 @@
   const LAYOUT_KEY = 'kani_home_layout';
   const CAL_CACHE = 'kani_home_cal_v1';
   const GRID = 24;
+  const FENCE_MIN = 168; // a fence's least width: 7 grid steps
   const SIZES = { s: 32, m: 40, l: 50 };
+  // A pinned site as it is stored: its name, its address, and the icon it had where it was picked (if it had one).
+  const pinOf = (x) => (x.icon ? { name: x.name, url: x.url, icon: String(x.icon) } : { name: x.name, url: x.url });
   const layoutGet = () => {
     const v = cacheGet(LAYOUT_KEY) || {};
     const pos = {};
     for (const k of ['center', 'dock']) if (v.pos && v.pos[k]) pos[k] = { x: +v.pos[k].x || 0, y: +v.pos[k].y || 0 };
     const fences = (Array.isArray(v.fences) ? v.fences : [])
       .filter((f) => f && f.id)
-      .map((f) => ({ id: String(f.id), name: String(f.name || 'Fence'), x: +f.x || 0, y: +f.y || 0, items: (Array.isArray(f.items) ? f.items : []).filter((x) => x && x.url).map((x) => ({ name: x.name, url: x.url })) }));
+      .map((f) => ({ id: String(f.id), name: String(f.name || 'Fence'), x: +f.x || 0, y: +f.y || 0, ...(+f.w > 0 ? { w: +f.w } : {}), items: (Array.isArray(f.items) ? f.items : []).filter((x) => x && x.url).map(pinOf) }));
     return { size: SIZES[v.size] ? v.size : 'm', pos, fences };
   };
   const snap = (v) => Math.round(v / GRID) * GRID;
@@ -122,6 +125,29 @@
     return w.charAt(0).toUpperCase() + w.slice(1);
   };
 
+  // A page title as a tile's name: the first part of it ("Kani Browser · Home" is Kani Browser). '' when that is not
+  // a name (an address, or too long for a tile): the site's own word names it then.
+  const tidyTitle = (t) => {
+    t = String(t || '').replace(/\s+/g, ' ').trim();
+    if (!t || /^[a-z][\w+.-]*:\/\//i.test(t) || urlLike(t)) return '';
+    const first = t.split(/\s+[|·•—–-]\s+|:\s+/)[0].replace(/^\(\d+\+?\)\s*/, '').trim();
+    return first && first.length <= 24 ? first : t.length <= 24 ? t : '';
+  };
+  // One row per page in the picker: http or https, www or not, a last slash or a #part are all the same page.
+  const rowKey = (u) => {
+    try {
+      const x = new URL(fixUrl(u) || u);
+      return (x.host.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + x.search).toLowerCase();
+    } catch { return norm(u).toLowerCase(); }
+  };
+  // Kani's saved site icons by host, as main last sent them (asked for once per home; tiles without their own use it).
+  let favs = {};
+  const iconOf = (icons, url) => {
+    let host = '';
+    try { host = new URL(url).host; } catch {}
+    return icons[host] || icons[host.replace(/^www\./, '')] || icons[hostOf(url)] || '';
+  };
+
   // The dock lives in localStorage (kani_dock_v1). The first time, it starts from the old settings dock if there was one.
   let seed = null;
   const dockGet = () => {
@@ -129,10 +155,10 @@
       const v = JSON.parse(localStorage.getItem(DOCK_KEY) || 'null');
       if (Array.isArray(v)) return v.filter((x) => x && x.url);
     } catch {}
-    return (Array.isArray(seed) && seed.length ? seed : DOCK).map((x) => ({ name: x.name, url: x.url }));
+    return (Array.isArray(seed) && seed.length ? seed : DOCK).map(pinOf);
   };
   const dockSet = (list) => {
-    try { localStorage.setItem(DOCK_KEY, JSON.stringify(list.map((x) => ({ name: x.name, url: x.url })))); } catch {}
+    try { localStorage.setItem(DOCK_KEY, JSON.stringify(list.map(pinOf))); } catch {}
   };
 
   function create(o) {
@@ -398,10 +424,10 @@
         clearTimeout(t);
         g.draw();
       };
-      g.pin = (name, url) => {
+      g.pin = (name, url, icon) => {
         const list = get();
         if (list.some((x) => same(x.url, url))) return;
-        list.push({ name: name || siteName(url), url });
+        list.push(pinOf({ name: name || siteName(url), url, icon: icon || iconOf(favs, url) }));
         set(list);
         g.fresh = url;
         g.draw(true);
@@ -410,18 +436,26 @@
       return g;
     };
     const dockG = group(() => 'the dock', dockGet, dockSet, (end) => (drawDock(), end && (dockEl.scrollLeft = dockEl.scrollWidth)));
-    // A site's picture: Kani's own saved icon if it has one, else (dock tiles only) the public favicon, else its letter.
+    // A site's picture: the icon it was pinned with or Kani's own saved one, else (tiles only) the public favicon,
+    // else its letter. The public service answers a site it does not know with a 16px globe: that counts as none.
     const favBox = (cls, url, name, src, remote) => {
       const box = h('span', { class: cls });
       const host = hostOf(url);
       const letter = h('b', null, (name || host || '?').trim().charAt(0).toUpperCase());
-      const tries = [src, remote && host && !/^(localhost|127\.)/.test(host) ? `https://www.google.com/s2/favicons?domain=${host}&sz=64` : ''].filter(Boolean);
+      const tries = [...new Set([].concat(src))].filter(Boolean).concat(remote && host && !/^(localhost|127\.)/.test(host) ? `https://www.google.com/s2/favicons?domain=${host}&sz=64` : []);
       const next = () => {
         const s = tries.shift();
-        box.replaceChildren(s ? h('img', { src: s, alt: '', draggable: 'false', onerror: next }) : letter);
+        const globe = (e) => /google\.com\/s2\/favicons/.test(s) && e.target.naturalWidth <= 16 && next();
+        box.replaceChildren(s ? h('img', { src: s, alt: '', draggable: 'false', onerror: next, onload: globe }) : letter);
       };
       next();
       return box;
+    };
+    // The icon of the open tab that is on this site, if one is.
+    const tabIcon = (url) => {
+      const host = hostOf(url);
+      const t = host && o.tabs ? (o.tabs() || []).find((x) => x && x.favicon && hostOf(x.url) === host) : null;
+      return t ? t.favicon : '';
     };
     const tileMenu = (item, g) =>
       o.menu &&
@@ -444,21 +478,23 @@
           onkeydown: (e) => (e.key === 'Enter' ? go(e) : e.key === 'Delete' && g.remove(item)),
           oncontextmenu: (e) => (e.preventDefault(), e.stopPropagation(), tileMenu(item, g)),
         },
-        favBox('gs-ico', item.url, item.name, '', true),
+        favBox('gs-ico', item.url, item.name, [item.icon, tabIcon(item.url), iconOf(favs, item.url)], true),
         h('span', { class: 'gs-lbl' }, item.name || hostOf(item.url)),
       );
     };
 
     // The + picker: a panel above the dock. One field filters the list (or takes an address: Enter pins it), and the
     // pills pick the list: Bookmarks, History, Open tabs, or Custom (an address and a name of your own).
+    // One row per page, and no two rows that read the same (same title on the same site): the first, the newest, stays.
     const uniq = (list) => {
       const seen = new Set();
-      return list.filter((r) => r.url && !seen.has(norm(r.url)) && seen.add(norm(r.url)));
-    };
-    const iconOf = (icons, url) => {
-      let host = '';
-      try { host = new URL(url).host; } catch {}
-      return icons[host] || icons[host.replace(/^www\./, '')] || '';
+      return list.filter((r) => {
+        if (!r.url) return false;
+        const k = rowKey(r.url);
+        const looks = '\n' + String(r.title || '').trim().toLowerCase() + '\n' + hostOf(r.url);
+        if (seen.has(k) || seen.has(looks)) return false;
+        return seen.add(k), seen.add(looks), true;
+      });
     };
     const flatMarks = (tree, icons) => {
       const out = [];
@@ -466,9 +502,9 @@
       walk(Array.isArray(tree) ? tree : []);
       return uniq(out);
     };
-    const pageRows = (list, icon) => uniq((list || []).filter((v) => v && /^(https?|file):/i.test(v.url || '')).map((v) => ({ title: v.title || v.url, url: v.url, icon: v[icon] || '' })));
+    const pageRows = (list, icon) => uniq((list || []).filter((v) => v && /^(https?|file):/i.test(v.url || '')).map((v) => ({ title: v.title || v.url, url: v.url, icon: v[icon] || iconOf(favs, v.url) })));
     const load = {
-      marks: () => api.invoke('marks:get').then((r) => flatMarks(r && r.tree, (r && r.icons) || {})),
+      marks: () => api.invoke('marks:get').then((r) => (r && r.icons && (favs = r.icons), flatMarks(r && r.tree, (r && r.icons) || {}))),
       // with words, main searches the whole history; rows found only inside a page's text (snip) are left out
       history: (q) => api.invoke('history', q || '').then((rows) => pageRows((rows || []).filter((v) => !v.snip), 'icon')),
     };
@@ -534,9 +570,9 @@
       const act = (r) => {
         if (r.custom) return g.pin('', r.url), closeAdder(true);
         const cur = g.get().find((x) => same(x.url, r.url));
-        // a bookmark has a name he gave it; a page from History or a tab has a page title, so the site names the tile
+        // the tile takes the row's own name (a bookmark's, or the page title's first part) and the icon the row shows
         if (cur) g.remove(cur);
-        else g.pin(r.named && r.title.length <= 20 ? r.title : '', r.url);
+        else g.pin(tidyTitle(r.title), r.url, r.icon || tabIcon(r.url));
         input.focus();
       };
       const addCustom = () => {
@@ -630,6 +666,14 @@
       if (editing) frames();
     };
     drawDock();
+    let fillFences = () => {};
+    const fillIcons = () => {
+      const fill = (list) => list.reduce((n, x) => (x.icon ? n : (x.icon = tabIcon(x.url) || iconOf(favs, x.url)) ? n + 1 : (delete x.icon, n)), 0);
+      const d = dockGet();
+      if (fill(d)) dockSet(d), dockG.draw();
+      fillFences(fill);
+    };
+    afterPaint(() => api.invoke('marks:get').then((r) => ((favs = (r && r.icons) || favs), fillIcons())).catch(() => {}));
 
     const aura = h('div', { class: 'gs-aura', 'aria-hidden': 'true' }, h('i'), h('i'));
     const flowBtn = h('button', { class: 'gs-flow', title: 'Slow light behind home, on or off' }, 'Flow');
@@ -698,6 +742,10 @@
       const v = fenceEls.get(f.id);
       if (!v) return;
       const rm = wrap.clientWidth ? room() : null;
+      // a width he dragged it to: tiles wrap inside it, and a narrower home narrows it
+      v.el.style.width = f.w ? f.w + 'px' : '';
+      v.el.style.height = f.h ? f.h + 'px' : '';
+      v.el.style.maxWidth = f.w ? 'calc(100% - 24px)' : '';
       v.el.style.left = (rm ? onGrid(f.x, v.el.offsetWidth, rm.w) : f.x) + 'px';
       v.el.style.top = (rm ? onGrid(f.y, v.el.offsetHeight, rm.h) : f.y) + 'px';
     };
@@ -770,6 +818,27 @@
         };
         drag(e, move, save);
       };
+      // The corner handle: width and height follow the pointer a grid step at a time.
+      const size = (e) => {
+        e.stopPropagation();
+        const w0 = el.offsetWidth;
+        const h0 = el.offsetHeight;
+        const left = parseFloat(el.style.left) || 0;
+        const top = parseFloat(el.style.top) || 0;
+        const rm = room();
+        const maxW = Math.max(FENCE_MIN, Math.floor((rm.w - left - 12) / GRID) * GRID);
+        const maxH = Math.max(120, Math.floor((rm.h - top - 12) / GRID) * GRID);
+        const move = (dx, dy) => {
+          f.w = Math.max(FENCE_MIN, Math.min(snap(w0 + dx), maxW));
+          f.h = Math.max(120, Math.min(snap(h0 + dy), maxH));
+          el.style.width = f.w + 'px';
+          el.style.height = f.h + 'px';
+          el.style.maxWidth = 'calc(100% - 24px)';
+          if (adder && adder.g === g) place();
+        };
+        drag(e, move, () => (save(), placeFence(f)));
+      };
+      const unsize = () => (delete f.w, delete f.h, save(), placeFence(f));
       const del = () => {
         if (!f.items.length || sure) return clearTimeout(sure), dropFence(f);
         sure = setTimeout(() => ((sure = 0), draw()), 3000);
@@ -800,6 +869,7 @@
         el.replaceChildren(
           h('div', { class: 'gs-fence-head', onpointerdown: grab }, editing ? h('i', { class: 'gs-grip', 'aria-hidden': 'true' }) : null, name, add, x),
           h('div', { class: 'gs-fence-body' }, ...(tiles.length ? tiles : [h('span', { class: 'gs-empty' }, 'Add a site with +')]), g.undoPill()),
+          editing ? h('i', { class: 'gs-fence-size', title: 'Drag to make it wider or narrower · double-click fits it to its tiles', onpointerdown: size, ondblclick: unsize }) : null,
         );
         placeFence(f);
       };
@@ -814,6 +884,11 @@
       const p = L.pos.center || { x: 0, y: 0 };
       const mid = c.x + p.x + c.w / 2;
       return { x: snap(n ? mid - 96 + (i - (n - 1) / 2) * 216 : mid - 96) + (n ? 0 : (i % 5) * GRID), y: snap(c.y + p.y + c.h + GRID) + (n ? 0 : (i % 5) * GRID) };
+    };
+    fillFences = (fill) => {
+      let n = 0;
+      for (const f of L.fences) if (fill(f.items)) n++, fenceEls.get(f.id) && fenceEls.get(f.id).draw();
+      if (n) save();
     };
     const FENCE_NAMES = ['Dev', 'Social', 'Work', 'Read', 'Play'];
     const newFence = () => {
@@ -913,7 +988,7 @@
       for (const k in BLOCKS) shift(k, null);
       L.pos = {};
       L.size = 'm';
-      L.fences.forEach((f, i) => Object.assign(f, spot(i, L.fences.length)));
+      L.fences.forEach((f, i) => (delete f.w, Object.assign(f, spot(i, L.fences.length))));
       save();
       relay();
       clearTimeout(resetT);
