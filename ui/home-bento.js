@@ -432,6 +432,7 @@
         g.fresh = url;
         g.draw(true);
       };
+      g.rename = (item, name) => { item.name = name; set(get()); draw(); };
       g.undoPill = () => (g.undo ? h('button', { class: 'gs-undo', title: 'Put it back where it was', onclick: g.putBack }, h('span', null, 'Removed ' + (g.undo.item.name || 'site')), h('b', null, 'Undo')) : null);
       return g;
     };
@@ -457,10 +458,40 @@
       const t = host && o.tabs ? (o.tabs() || []).find((x) => x && x.favicon && hostOf(x.url) === host) : null;
       return t ? t.favicon : '';
     };
-    const tileMenu = (item, g) =>
+    const renameTile = (item, g, el) => {
+      const lbl = el && el.querySelector('.gs-name');
+      if (!lbl) return;
+      const inp = h('input', {
+        class: 'gs-fence-name',
+        value: item.name || '',
+        maxlength: '24',
+        spellcheck: 'false',
+        style: 'width:72px;text-align:center;font-size:11px;padding:1px 4px;',
+      });
+      let done = false;
+      const finish = (saveIt) => {
+        if (done) return;
+        done = true;
+        const v = inp.value.trim();
+        if (saveIt && v && v !== item.name) g.rename(item, v);
+        else lbl.textContent = item.name || '';
+      };
+      inp.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') (e.preventDefault(), finish(true));
+        else if (e.key === 'Escape') (e.preventDefault(), finish(false));
+      });
+      inp.addEventListener('blur', () => finish(true));
+      inp.addEventListener('click', (e) => e.stopPropagation());
+      lbl.replaceChildren(inp);
+      inp.focus();
+      inp.select();
+    };
+    const tileMenu = (item, g, el) =>
       o.menu &&
       o.menu([
         ['Open in a new tab', () => openBg(item.url)],
+        ['Rename', () => renameTile(item, g, el)],
         '-',
         ['Remove from ' + g.word(), () => g.remove(item)],
       ]);
@@ -476,7 +507,7 @@
           onmousedown: (e) => e.button === 1 && e.preventDefault(), // no scroll puck under a middle click
           onauxclick: (e) => e.button === 1 && (e.preventDefault(), e.stopPropagation(), openBg(item.url)),
           onkeydown: (e) => (e.key === 'Enter' ? go(e) : e.key === 'Delete' && g.remove(item)),
-          oncontextmenu: (e) => (e.preventDefault(), e.stopPropagation(), tileMenu(item, g)),
+          oncontextmenu: (e) => (e.preventDefault(), e.stopPropagation(), tileMenu(item, g, e.currentTarget)),
         },
         favBox('gs-ico', item.url, item.name, [item.icon, tabIcon(item.url), iconOf(favs, item.url)], true),
         h('span', { class: 'gs-lbl' }, item.name || hostOf(item.url)),
@@ -891,9 +922,11 @@
         const tiles = f.items.map((it) => tile(it, g));
         g.fresh = '';
         el.replaceChildren(
-          h('div', { class: 'gs-fence-head', onpointerdown: grab }, editing ? h('i', { class: 'gs-grip', 'aria-hidden': 'true' }) : null, name, add, x),
-          h('div', { class: 'gs-fence-body' }, ...(tiles.length ? tiles : [h('span', { class: 'gs-empty' }, 'Add a site with +')]), g.undoPill()),
-          editing ? h('i', { class: 'gs-fence-size', title: 'Drag to make it wider or narrower · double-click fits it to its tiles', onpointerdown: size, ondblclick: unsize }) : null,
+          ...[
+            h('div', { class: 'gs-fence-head', onpointerdown: grab }, editing ? h('i', { class: 'gs-grip', 'aria-hidden': 'true' }) : null, name, add, x),
+            h('div', { class: 'gs-fence-body' }, ...(tiles.length ? tiles : [h('span', { class: 'gs-empty' }, 'Add a site with +')]), g.undoPill()),
+            editing ? h('i', { class: 'gs-fence-size', title: 'Drag to resize · double-click fits to tiles', onpointerdown: size, ondblclick: unsize }) : null,
+          ].filter(Boolean),
         );
         placeFence(f);
       };
