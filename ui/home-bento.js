@@ -760,6 +760,14 @@
       for (const f of L.fences) placeFence(f);
       if (editing) frames();
     };
+    // Subtle center alignment guides shown only while dragging near horizontal or vertical center.
+    const guideX = h('div', { class: 'gs-guide gs-guide-x', 'aria-hidden': 'true' });
+    const guideY = h('div', { class: 'gs-guide gs-guide-y', 'aria-hidden': 'true' });
+    wrap.append(guideX, guideY);
+    const showGuides = (cx, cy) => {
+      guideX.classList.toggle('on', !!cx);
+      guideY.classList.toggle('on', !!cy);
+    };
     // A drag from a press on its handle: onMove gets how far the pointer went. The real bar follows frame by frame.
     let dragging = false;
     const drag = (e, onMove, onEnd) => {
@@ -777,6 +785,7 @@
       const up = () => {
         for (const n of ['pointermove', 'pointerup', 'pointercancel']) el.removeEventListener(n, n === 'pointermove' ? move : up);
         dragging = false;
+        showGuides(false, false);
         wrap.classList.remove('dragging');
         onEnd();
         settle();
@@ -789,7 +798,15 @@
       const b = baseBox(k);
       const rm = room();
       const from = L.pos[k] || { x: 0, y: 0 };
-      drag(e, (dx, dy) => shift(k, (L.pos[k] = settleAt({ x: from.x + dx, y: from.y + dy }, b, rm))), save);
+      drag(e, (dx, dy) => {
+        const p = settleAt({ x: from.x + dx, y: from.y + dy }, b, rm);
+        const cx = Math.abs(b.x + p.x + b.w / 2 - rm.w / 2) <= 14;
+        const cy = Math.abs(b.y + p.y + b.h / 2 - rm.h / 2) <= 14;
+        if (cx) p.x = Math.round(rm.w / 2 - b.w / 2 - b.x);
+        if (cy) p.y = Math.round(rm.h / 2 - b.h / 2 - b.y);
+        showGuides(cx, cy);
+        shift(k, (L.pos[k] = p));
+      }, save);
     };
 
     // Fences: named boxes of shortcuts he puts anywhere on home. Tiles work as in the dock (middle click opens behind).
@@ -810,8 +827,15 @@
         const fy = parseFloat(el.style.top) || 0;
         const rm = room();
         const move = (dx, dy) => {
-          f.x = onGrid(fx + dx, el.offsetWidth, rm.w);
-          f.y = onGrid(fy + dy, el.offsetHeight, rm.h);
+          let nx = onGrid(fx + dx, el.offsetWidth, rm.w);
+          let ny = onGrid(fy + dy, el.offsetHeight, rm.h);
+          const cx = Math.abs(nx + el.offsetWidth / 2 - rm.w / 2) <= 14;
+          const cy = Math.abs(ny + el.offsetHeight / 2 - rm.h / 2) <= 14;
+          if (cx) nx = Math.round(rm.w / 2 - el.offsetWidth / 2);
+          if (cy) ny = Math.round(rm.h / 2 - el.offsetHeight / 2);
+          showGuides(cx, cy);
+          f.x = nx;
+          f.y = ny;
           el.style.left = f.x + 'px';
           el.style.top = f.y + 'px';
           if (adder && adder.g === g) place();

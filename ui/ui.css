@@ -1381,6 +1381,10 @@ input.gs-fence-name:focus { outline: none; border-color: color-mix(in oklch, var
 .gs-fence-x:hover, .gs-fence-x.sure { color: var(--c); background: color-mix(in oklch, var(--c) 12%, transparent); }
 .gs-fence-x.sure { font-size: 11px; font-weight: 650; }
 .gs-fence-body { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; }
+.gs-guide { position: absolute; pointer-events: none; z-index: 6; opacity: 0; transition: opacity .12s ease; }
+.gs-guide.on { opacity: 1; }
+.gs-guide-x { top: 0; bottom: 0; left: 50%; width: 1px; background: color-mix(in oklch, var(--c) 48%, transparent); }
+.gs-guide-y { left: 0; right: 0; top: 50%; height: 1px; background: color-mix(in oklch, var(--c) 48%, transparent); }
 .gs-fence-body .gs-undo { margin: 4px 0 0; }
 /* The corner that drags a fence wider or narrower (edit mode only): two short strokes, on the 24px grid. */
 .gs-fence-size { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; border-bottom-right-radius: 16px; cursor: nwse-resize; touch-action: none; opacity: .55; transition: opacity .12s; background: linear-gradient(135deg, transparent 0 56%, var(--c) 56% 62%, transparent 62% 72%, var(--c) 72% 78%, transparent 78%) no-repeat 0 0 / 15px 15px; }
