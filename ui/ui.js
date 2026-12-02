@@ -3141,8 +3141,10 @@ function buildMail(root) {
     const fresh = L.filter((m) => !m.seen).length;
     const tabs = gm && inbox && all.some((m) => m.cat) ? [['', 'All'], ...Object.entries(CAT)].filter(([k]) => !k || k === cat || all.some((m) => (m.cat || 'primary') === k)) : [];
     lhead.replaceChildren(
-      h('div', { class: 'lh' }, h('b', null, found ? 'Search' : place ? place.name : 'Inbox'), h('span', null, fresh ? fresh + ' unread' : L.length ? L.length + (L.length === 1 ? ' message' : ' messages') : '')),
-      tabs.length > 2 && h('div', { class: 'ltabs' }, ...tabs.map(([k, name]) => h('button', { class: k === cat ? 'sel' : '', onclick: toInbox(k) }, name, k && unread(k) > 0 && h('em', null, String(unread(k)))))),
+      ...[
+        h('div', { class: 'lh' }, h('b', null, found ? 'Search' : place ? place.name : 'Inbox'), h('span', null, fresh ? fresh + ' unread' : L.length ? L.length + (L.length === 1 ? ' message' : ' messages') : '')),
+        tabs.length > 2 && h('div', { class: 'ltabs' }, ...tabs.map(([k, name]) => h('button', { class: k === cat ? 'sel' : '', onclick: toInbox(k) }, name, k && unread(k) > 0 && h('em', null, String(unread(k)))))),
+      ].filter(Boolean),
     );
   };
   const starIcon = () => {
