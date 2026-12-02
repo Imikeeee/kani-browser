@@ -176,7 +176,7 @@ app.whenReady().then(async () => {
     info('known gap: an empty frame reached as window[n] the instant it is made', a1.viaIndex === a1.url ? 'noised' : a1.viaIndex === p1.url ? 'real fingerprint' : 'other');
     const K = (top, own) => harden.key(sesA, top, own || top, shield.site, off);
     check('no noise on this PC or Kani\'s own pages', [K('http://localhost:4173/'), K('http://127.0.0.1:8080/x'), K('http://[::1]:3000/'), K('http://app.localhost/'), K('http://192.168.1.20/'), K('kani://look'), K('file:///C:/x.html'), K('chrome-extension://abc/popup.html'), K('about:blank')].every((k) => k === 0));
-    check('no noise on sign-ins, or in bot-check and payment frames', K('https://x.com/i/flow/login') === 0 && K('https://news.example/', 'https://challenges.cloudflare.com/turnstile') === 0 && K('https://news.example/', 'https://js.stripe.com/v3') === 0 && K('https://news.example/') !== 0);
+    check('no noise on sign-ins, or in bot-check and payment frames', K('https://x.com/i/flow/login') === 0 && K('https://news.example/', 'https://challenges.cloudflare.com/turnstile') === 0 && K('https://news.example/', 'https://js.stripe.com/v3') === 0 && K('https://www.linkedin.com/feed/', 'https://li.protechts.net/index.html') === 0 && K('https://news.example/') !== 0);
     check('one key per site per session', K('https://www.example.com/a') === K('https://example.com/b') && K('https://example.com/') !== K('https://example.org/') && K('https://example.com/') !== harden.key(sesB, 'https://example.com/', '', shield.site, off));
 
     // ---- 1b. ad boxes, and cookies for other companies (the rule; main.js takes the headers off)

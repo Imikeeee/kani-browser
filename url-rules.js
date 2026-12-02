@@ -34,7 +34,7 @@ const signIn = (u) => {
   }
 };
 
-const ANTIBOT = /(^|\.)(arkoselabs\.com|arkoselabs\.cn|funcaptcha\.com|castle\.io|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com|perimeterx\.net|px-cdn\.net|px-cloud\.net|datadome\.co|captcha-delivery\.com|kasada\.io|fingerprint\.com|fpjs\.io|appleid\.cdn-apple\.com|gstatic\.com|apis\.google\.com)$/i;
+const ANTIBOT = /(^|\.)(arkoselabs\.com|arkoselabs\.cn|funcaptcha\.com|castle\.io|hcaptcha\.com|recaptcha\.net|challenges\.cloudflare\.com|perimeterx\.net|px-cdn\.net|px-cloud\.net|px-client\.net|pxchk\.net|protechts\.net|datadome\.co|captcha-delivery\.com|kasada\.io|fingerprint\.com|fpjs\.io|appleid\.cdn-apple\.com|gstatic\.com|apis\.google\.com)$/i;
 const antiBot = (u) => {
   try {
     const x = new URL(u);
