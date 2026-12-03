@@ -6463,7 +6463,6 @@ sheet.addEventListener('dblclick', (e) => {
 
 // What Kani does (the i button, > What Kani can do): every feature in one plain line with its key, grouped as Tabs,
 // Pages, Claude, Mail and Look, and a field that finds one by any word. A row that can be tried opens it.
-let aboutFind = () => {};
 function buildAbout() {
   const go = (fn) => () => closeUi().then(fn);
   const GROUPS = [
@@ -6543,7 +6542,6 @@ function buildAbout() {
     if (e.key === 'Enter') ($('.hrow.go', body) || {}).click?.();
     if (e.key === 'ArrowDown') e.preventDefault(), ($('.hrow.go', body) || {}).focus?.();
   });
-  aboutFind = (q) => ((box.value = q), draw());
   draw();
   sheet.replaceChildren(
     h('header', null, h('h1', null, 'What Kani does'), h('p', null, 'Every feature and its key. Click one to try it.')),

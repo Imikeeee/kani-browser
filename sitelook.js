@@ -70,9 +70,18 @@ function tint(pal) {
     }
     return seen.get(str);
   };
+  // A page has a few dozen colours and every part is asked for three of them: each string is read once. What comes
+  // back is shared, so it is only ever read, never changed.
+  const parsed = new Map();
   const parse = (s) => {
-    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s || '');
-    return m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : other(s || '');
+    s = s || '';
+    let c = parsed.get(s);
+    if (c !== undefined) return c;
+    const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(s);
+    c = m ? [+m[1], +m[2], +m[3], m[4] == null ? 1 : +m[4]] : other(s);
+    if (parsed.size > 2000) parsed.clear(); // a page that animates through colours
+    parsed.set(s, c);
+    return c;
   };
   const light = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
   const sat = (c) => (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2])) / 255;
@@ -82,7 +91,10 @@ function tint(pal) {
   // the accent is pulled toward the ink until it does (a lime accent on a lime look turned X's names invisible).
   const lin = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
-  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+  const ratio = (x, y) => {
+    const lx = lum(x), ly = lum(y);
+    return (Math.max(lx, ly) + 0.05) / (Math.min(lx, ly) + 0.05);
+  };
   const readable = (c, ground, need) => {
     for (let t = 0; t <= 1; t += 0.1) {
       const m = mix(c, K.pal.b, t);
@@ -102,12 +114,30 @@ function tint(pal) {
   // the pointer (Cloudflare's Ctrl+K list, its light footer bars), a ground still fading in when it was read. Clear
   // painted its white ink on that white. d: it needs dark words, l: light ones.
   // C: the element's computed style, when the caller already holds it (one getComputedStyle per element per batch).
+  // An element's ground as the browser gives it. Inside one() (C given) it is asked for once per element, though
+  // relook() and lit() both want it: one() forgets the last answer before each element.
+  let bgEl = null;
+  let bgStr = '';
+  const bgOf = (el, C) => {
+    if (!C) return getComputedStyle(el).backgroundColor;
+    if (bgEl !== el) (bgStr = C().backgroundColor), (bgEl = el);
+    return bgStr;
+  };
+  // The answer hangs only on the ground's colour and the look's ink: kept per colour until the look changes.
+  let litInk = null;
+  const litOf = new Map();
   const lit = (el, C) => {
     const P = K.pal;
     if (!P || el === document.documentElement || el === document.body) return null;
-    const bg = parse((C ? C() : getComputedStyle(el)).backgroundColor);
-    if (!bg || bg[3] < 0.6 || ratio(P.b, bg) >= 2.5) return null;
-    return light(bg) > 0.5 ? 'd' : 'l';
+    const str = bgOf(el, C);
+    if (litInk !== P.b) (litInk = P.b), litOf.clear();
+    let v = litOf.get(str);
+    if (v !== undefined) return v;
+    const bg = parse(str);
+    v = !bg || bg[3] < 0.6 || ratio(P.b, bg) >= 2.5 ? null : light(bg) > 0.5 ? 'd' : 'l';
+    if (litOf.size > 2000) litOf.clear();
+    litOf.set(str, v);
+    return v;
   };
 
   // The page's own ground, as the site paints it (Kani's sheet is switched off for the moment it takes to read).
@@ -174,6 +204,10 @@ function tint(pal) {
     // some site elements have a 'style' of their own that is not a style (YouTube's yt-attributed-string)
     if (!el.style || typeof el.style.setProperty !== 'function') return null;
     const cs = C ? C() : getComputedStyle(el);
+    // each of these is asked for once: every ask makes the browser write the value out as text again
+    const pos = cs.position;
+    const bgi = cs.backgroundImage;
+    const mask = cs.webkitMaskImage;
     const root = el === document.documentElement;
     // the nearest part above it that has been sorted (an SVG or the like in between is not)
     let upEl = upOf(el);
@@ -186,32 +220,32 @@ function tint(pal) {
       bw: parseFloat(cs.borderTopWidth) || 0,
       link: el.tagName === 'A',
       // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
-      mask: !!cs.webkitMaskImage && cs.webkitMaskImage !== 'none',
+      mask: !!mask && mask !== 'none',
       // Bars that stay put while the page scrolls under them (and what sits inside them). A side column that sticks
       // (X's right column, short on a tall window) or the whole app in one fixed box is not a bar. A site's own frosting
       // counts too. Nor is a box that sticks inside a column that itself sticks (X's search box): nothing scrolls under
       // it, and its square ground showed as corners around the round search field.
-      pinned: up.pinned || cs.backdropFilter !== 'none' || (cs.position === 'sticky' && el.offsetHeight <= 140 && !up.stuck && parseFloat(cs.top) <= 16) || (cs.position === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
-      stuck: up.stuck || cs.position === 'sticky' || cs.position === 'fixed',
+      pinned: up.pinned || cs.backdropFilter !== 'none' || (pos === 'sticky' && el.offsetHeight <= 140 && !up.stuck && parseFloat(cs.top) <= 16) || (pos === 'fixed' && el.offsetWidth * el.offsetHeight < innerWidth * innerHeight * 0.5),
+      stuck: up.stuck || pos === 'sticky' || pos === 'fixed',
       // A box laid over other parts (absolute, not the whole page): a phone's screen over a picture on a
       // landing page. Its ground is what keeps the picture behind from showing through, so it never opens up, even
       // when it is the page's own colour (reception.sh's phone showed the $100 bill through its screen, 11-25).
       // Not inside a part that sticks or is fixed: that is a side column or a bar (YouTube's side menu went solid).
-      front: cs.position === 'absolute' && !up.stuck && el.offsetWidth >= 120 && el.offsetHeight >= 120 && el.offsetWidth < innerWidth * 0.8,
+      front: pos === 'absolute' && !up.stuck && el.offsetWidth >= 120 && el.offsetHeight >= 120 && el.offsetWidth < innerWidth * 0.8,
       // menus and dialogs that open over the page, by their role; drawers and modals without one are found below
       over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || '') || el.getAttribute('aria-modal') === 'true' || el.tagName === 'DIALOG',
       // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
-      grad: /gradient\(/.test(cs.backgroundImage),
+      grad: /gradient\(/.test(bgi),
       // A banner drawn as a picture behind words (Fidelity's signed-in page, white fading to green, 11-26): the picture
       // keeps its colours, so the words on it keep the site's too; tinted to the look's light ink they vanished into
       // the white. A picture behind the whole page (taller than the window) is a backdrop, not a banner.
-      pic: up.pic || (!root && el !== document.body && /url\(/.test(cs.backgroundImage) && el.offsetHeight < innerHeight * 0.9 && el.offsetWidth * el.offsetHeight > 60000),
+      pic: up.pic || (!root && el !== document.body && /url\(/.test(bgi) && el.offsetHeight < innerHeight * 0.9 && el.offsetWidth * el.offsetHeight > 60000),
       // the same fades drawn by ::before or ::after: a class turns them off
       // (not looked for on words and drawings: half the time of a first pass went on asking them)
       fade: !(el instanceof SVGElement) && !(INLINE.has(el.tagName) && cs.display === 'inline') && ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)),
     };
     // A fixed pop-out with no role (above()), and a box inside a lifted whole-page layer.
-    o.fx = cs.position === 'fixed';
+    o.fx = pos === 'fixed';
     const k = o.fx && !root ? above(el, cs) : null;
     o.layer = !!up.layer || k === 'layer';
     if (!o.over && (k === 'over' || (up.layer && boxed(el, o.bg)))) o.over = true;
@@ -249,7 +283,7 @@ function tint(pal) {
   // pointer left). Nor while its colour is still moving: a hover fading out, the pointer already gone.
   const relook = (el, o, C) => {
     if (o.svg || o.mask || (o.bg && o.bg[3] > 0.05) || el === document.documentElement) return false;
-    const now = parse((C ? C() : getComputedStyle(el)).backgroundColor);
+    const now = parse(bgOf(el, C));
     if (!now || now[3] <= 0.05 || (el.matches(':hover') && el.closest(HOVER)) || (el.getAnimations && el.getAnimations().length)) return false;
     o.bg = now;
     o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
@@ -317,6 +351,7 @@ function tint(pal) {
     try {
       let cs = null;
       const C = () => cs || (cs = getComputedStyle(el));
+      bgEl = null;
       const had = K.rec.get(el);
       // fresh: sorted in this batch, so the ground read here is still the site's own and its kind's colour takes its
       // place once the marks are written. Judged as lit on the site's ground, a page shell that opens up kept the

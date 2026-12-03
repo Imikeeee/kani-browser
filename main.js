@@ -4475,29 +4475,6 @@ function setupIpc() {
     layoutViews();
     push();
   });
-  // A tab dropped on a tile. Both on screen already: they swap places. Otherwise the dropped tab takes the
-  // tile, and the page that was there goes back to being an ordinary tab.
-  on('tab:replace', ({ id, old } = {}) => {
-    const a = tabs.get(old);
-    const b = tabs.get(id);
-    if (!a || !b || a === b) return;
-    if (a.pin || b.pin) return push(); // Essentials are not tiled
-    const ia = order.indexOf(old);
-    const ib = order.indexOf(id);
-    if (b.group && b.group === a.group) {
-      order[ia] = id;
-      order[ib] = old;
-    } else {
-      b.group = a.group;
-      a.group = 0;
-      order.splice(ib, 1);
-      order.splice(order.indexOf(old), 0, id);
-      tidyGroups();
-      if (activeId === old) return activate_(id);
-    }
-    layoutViews();
-    push();
-  });
   on('tab:reopen', () => closed.length && reopenLast());
   on('nav:go', (m) => go(m || {}));
   on('nav:back', () => back(activeWc()));
@@ -4672,7 +4649,6 @@ function setupIpc() {
   on('win:min', () => win.minimize());
   on('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
   on('win:close', () => win.close());
-  on('win:new', () => newWindow());
   on('tab:new', () => newTab());
   on('tab:back', () => lastTab());
   on('phone:menu', (id) => tabs.has(id) && menu.popup(win, phoneItems(id)));
@@ -5122,15 +5098,6 @@ function setupIpc() {
     settings.light = (settings.light || []).filter((x) => x !== host);
     if (level === 0) settings.paused.push(host);
     if (level === 1) settings.light.push(host);
-    push();
-    for (const t of tabs.values()) if (hostOf(t.url) === host && !t.lazy) t.view.webContents.reload();
-  });
-  on('shield:site', (host) => {
-    host = String(host || '');
-    if (!host) return;
-    const list = settings.paused.filter((x) => x !== host);
-    if (list.length === settings.paused.length) list.push(host);
-    settings.paused = list;
     push();
     for (const t of tabs.values()) if (hostOf(t.url) === host && !t.lazy) t.view.webContents.reload();
   });

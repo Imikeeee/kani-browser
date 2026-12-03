@@ -51,21 +51,70 @@ if (!badSync.length) ok('tab-preload.js: all top-level sendSync calls guarded by
 else bad('tab-preload.js: unguarded sendSync in subframes', badSync.join(' | '));
 
 // 4. settings:set keys exist in main.js DEFAULTS (or explicit transient flags)
+// The object literal is read by walking its brackets (strings, templates and comments skipped), so a call that
+// sits inside a longer expression (onclick: () => api.send('settings:set', {...}) }, ...) ends at its own brace.
+const skipString = (src, i) => {
+  const q = src[i];
+  for (i++; i < src.length && src[i] !== q; i++) {
+    if (src[i] === '\\') i++;
+    else if (q === '`' && src[i] === '$' && src[i + 1] === '{') i = closeOf(src, i + 1);
+  }
+  return i;
+};
+// index of the bracket that closes the one at src[i]
+function closeOf(src, i) {
+  let depth = 0;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === "'" || c === '"' || c === '`') i = skipString(src, i);
+    else if (c === '/' && src[i + 1] === '/') {
+      i = src.indexOf('\n', i);
+      if (i < 0) break;
+    } else if (c === '/' && src[i + 1] === '*') {
+      i = src.indexOf('*/', i);
+      if (i < 0) break;
+      i++;
+    } else if (c === '{' || c === '(' || c === '[') depth++;
+    else if ((c === '}' || c === ')' || c === ']') && !--depth) return i;
+  }
+  return src.length;
+}
+// the keys of an object literal's own level: 'a: 1, b, ...c, [d]: 2' -> a, b
+const topKeys = (body) => {
+  let flat = '';
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === "'" || c === '"' || c === '`') {
+      i = skipString(body, i);
+      flat += '0';
+    } else if (c === '/' && body[i + 1] === '/') {
+      i = body.indexOf('\n', i);
+      if (i < 0) break;
+    } else if (c === '{' || c === '(' || c === '[') {
+      i = closeOf(body, i);
+      flat += '0';
+    } else flat += c;
+  }
+  return flat.split(',').map((part) => (/^\s*([A-Za-z_$][\w$]*)\s*(?::|$)/.exec(part) || [])[1]).filter(Boolean);
+};
 const mainSrc = read('main.js');
-const defMatch = /const DEFAULTS\s*=\s*\{([\s\S]*?)\};/.exec(mainSrc);
-if (defMatch) {
-  const defKeys = new Set([...defMatch[1].matchAll(/(?:^|,|\{)\s*([a-zA-Z0-9_]+)\s*:/gm)].map((m) => m[1]));
+const defAt = /const DEFAULTS\s*=\s*\{/.exec(mainSrc);
+if (!defAt) bad('main.js DEFAULTS', 'const DEFAULTS = { not found');
+else {
+  const defOpen = defAt.index + defAt[0].length - 1;
+  const defKeys = new Set(topKeys(mainSrc.slice(defOpen + 1, closeOf(mainSrc, defOpen))));
   const transient = new Set(['keyCapture']);
   const missingDefs = new Set();
-  for (const m of uiSources.matchAll(/api\.send\(\s*'settings:set'\s*,\s*\{([^;]+)\}/g)) {
-    // Strip nested braces so only top-level keys of settings:set are checked
-    let body = m[1], prev = '';
-    while (body !== prev) { prev = body; body = body.replace(/\{[^{}]*\}/g, ''); }
-    for (const km of body.matchAll(/(?:^|,)\s*([a-zA-Z0-9_]+)\s*:/g)) {
-      if (!defKeys.has(km[1]) && !transient.has(km[1])) missingDefs.add(km[1]);
+  let calls = 0;
+  for (const m of uiSources.matchAll(/api\.send\(\s*'settings:set'\s*,\s*\{/g)) {
+    const open = m.index + m[0].length - 1;
+    calls++;
+    for (const k of topKeys(uiSources.slice(open + 1, closeOf(uiSources, open)))) {
+      if (!defKeys.has(k) && !transient.has(k)) missingDefs.add(k);
     }
   }
-  if (!missingDefs.size) ok('main.js DEFAULTS covers every settings:set key in ui/*.js');
+  if (defKeys.size < 10 || !calls) bad('settings:set check', `read ${defKeys.size} DEFAULTS keys and ${calls} calls: the parser is not seeing the code`);
+  else if (!missingDefs.size) ok(`main.js DEFAULTS covers every settings:set key in ui/*.js (${calls} calls, ${defKeys.size} keys)`);
   else bad('main.js DEFAULTS missing keys', [...missingDefs].join(', '));
 }
 
@@ -76,5 +125,108 @@ if (read('ui/ui.js').includes('Element.prototype.replaceChildren')) {
   bad('ui/ui.js: missing replaceChildren null/false guard', 'add guard at top of ui/ui.js');
 }
 
+// 6. Every channel preload.js lets the UI use has a handler in main.js setupIpc, and the other way round
+// (a channel with no handler is a button that does nothing; a handler with no channel is dead code).
+{
+  const setOf = (name) => {
+    const m = new RegExp('const ' + name + ' = new Set\\(\\[([\\s\\S]*?)\\]\\)').exec(preload);
+    return new Set(m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : []);
+  };
+  const at = mainSrc.indexOf('function setupIpc() {');
+  const ipcBody = at < 0 ? '' : mainSrc.slice(at, mainSrc.indexOf('\n}', at)); // to the function's own closing brace (column 0)
+  const reg = (fn) => new Set([...ipcBody.matchAll(new RegExp('(?:^|[^.\\w])' + fn + "\\(\\s*'([^']+)'", 'g'))].map((x) => x[1]));
+  for (const [name, allowed, handled] of [['SEND', setOf('SEND'), reg('on')], ['INVOKE', setOf('INVOKE'), reg('handle')]]) {
+    if (allowed.size < 5 || handled.size < 5) {
+      bad('ipc ' + name, `read ${allowed.size} channels and ${handled.size} handlers: the parser is not seeing the code`);
+      continue;
+    }
+    const noHandler = [...allowed].filter((c) => !handled.has(c));
+    const noChannel = [...handled].filter((c) => !allowed.has(c));
+    if (!noHandler.length) ok(`preload ${name}: all ${allowed.size} channels have a handler in main.js`);
+    else bad(`preload ${name} channels with no handler in main.js`, noHandler.join(', '));
+    if (!noChannel.length) ok(`main.js setupIpc: no ${name} handler the UI cannot reach`);
+    else bad(`main.js handlers missing from preload ${name} (dead)`, noChannel.join(', '));
+  }
+  // and every channel is one some UI file really uses (retile(kind) sends 'tab:' + kind)
+  const allUi = fs.readdirSync(path.join(ROOT, 'ui')).filter((f) => f.endsWith('.js')).map((f) => read('ui/' + f)).join('\n');
+  const built = new Set([...allUi.matchAll(/retile\(\s*'([a-z-]+)'/g)].map((x) => 'tab:' + x[1]));
+  const unused = [...setOf('SEND'), ...setOf('INVOKE'), ...setOf('ON')].filter((c) => !allUi.includes(`'${c}'`) && !built.has(c));
+  if (!unused.length) ok('preload: every allowed channel is used by some ui/*.js');
+  else bad('preload channels no UI file uses (dead)', unused.join(', '));
+}
+
+// 7. Roll: 100 seeds x 2, 3 and 4 tones, every palette's ink (and accent) reads on its ground at 4.5:1 or more.
+{
+  const Roll = require(path.join(ROOT, 'ui/roll.js'));
+  const realRandom = Math.random;
+  const seeded = (a) => () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const low = [];
+  let worst = Infinity;
+  let n = 0;
+  try {
+    for (const tones of [2, 3, 4]) {
+      for (let seed = 1; seed <= 100; seed++) {
+        Math.random = seeded(seed * 7919 + tones);
+        const p = Roll.roll(tones);
+        n++;
+        const has = ['a', 'b', 'c', 'd'].filter((k) => p[k]).length;
+        if (has !== tones || ![p.a, p.b, p.c, p.d].every((x) => !x || /^#[0-9a-f]{6}$/.test(x))) low.push(`seed ${seed}/${tones}: wrong shape ${JSON.stringify(p)}`);
+        for (const [what, x, y] of [['ink on ground', p.b, p.a], ['accent on ground', p.c, p.a], ['ink on surface', p.b, p.d]]) {
+          if (!x || !y) continue;
+          const r = Roll.ratio(x, y);
+          worst = Math.min(worst, r);
+          if (!(r >= 4.5)) low.push(`seed ${seed}/${tones} ${what} ${x} on ${y} = ${r.toFixed(2)}`);
+        }
+      }
+    }
+  } finally {
+    Math.random = realRandom;
+  }
+  if (!low.length) ok(`roll.js: ${n} palettes (100 seeds x 2/3/4 tones) all >= 4.5:1, worst ${worst.toFixed(2)}:1`);
+  else bad('roll.js contrast under 4.5:1', low.slice(0, 5).join(' | ') + (low.length > 5 ? ` (+${low.length - 5} more)` : ''));
+}
+
+// 8. harden.js upgrade(): this PC and this network stay on http, a public http page always goes to https.
+{
+  const harden = require(path.join(ROOT, 'harden.js'));
+  let id = 0;
+  const up = (url) => {
+    id++;
+    return harden.upgrade(url, { id, method: 'GET', webContents: { id, navigationHistory: { getActiveIndex: () => 0 } } });
+  };
+  const int = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const tails = ['/', '/a/b?x=1#y', '/index.html', ''];
+  const stay = ['localhost', '127.0.0.1', '[::1]', 'LOCALHOST', 'app.localhost', 'nas', 'printer.local', 'router.lan', '169.254.1.1', '[fd00::1]', '[fe80::1]'];
+  for (let i = 0; i < 100; i++) {
+    stay.push(`10.${int(0, 255)}.${int(0, 255)}.${int(0, 255)}`, `192.168.${int(0, 255)}.${int(0, 255)}`, `172.${int(16, 31)}.${int(0, 255)}.${int(0, 255)}`, `127.${int(0, 255)}.${int(0, 255)}.${int(1, 254)}`);
+  }
+  const wrong = [];
+  for (const h of stay) for (const t of tails) if (up('http://' + h + t) !== null) wrong.push('upgraded ' + h + t);
+  for (const h of ['localhost', '127.0.0.1', '192.168.1.10']) if (up('http://' + h + ':3000/') !== null) wrong.push('upgraded ' + h + ':3000');
+  const words = ['example', 'news', 'shop', 'wiki', 'my-site', 'a1', 'local-news', 'lan-party', 'x10'];
+  const tlds = ['com', 'org', 'net', 'co.uk', 'de', 'io', 'dev'];
+  let moved = 0;
+  for (let i = 0; i < 200; i++) {
+    const host = (i % 3 ? '' : 'www.') + words[int(0, words.length - 1)] + i + '.' + tlds[int(0, tlds.length - 1)];
+    const t = tails[i % tails.length];
+    const got = up('http://' + host + t);
+    if (got !== new URL('https://' + host + t).toString()) wrong.push(`${host}${t} -> ${got}`);
+    else moved++;
+  }
+  // what is already https, a form being sent, another port: left as asked
+  if (up('https://example.com/') !== null) wrong.push('touched an https address');
+  if (harden.upgrade('http://example.com/', { id: ++id, method: 'POST', webContents: { id } }) !== null) wrong.push('upgraded a POST');
+  if (up('http://example.com:8080/') !== null) wrong.push('upgraded a port other than 80');
+  if (!wrong.length) ok(`harden.js upgrade(): ${stay.length * tails.length + 3} local/LAN addresses left on http, ${moved} public ones moved to https`);
+  else bad('harden.js upgrade()', wrong.slice(0, 6).join(' | ') + (wrong.length > 6 ? ` (+${wrong.length - 6} more)` : ''));
+}
+
 console.log(`\nInvariant suite: ${pass} passed, ${fail} failed.`);
 process.exit(fail ? 1 : 0);
+
+
