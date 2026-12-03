@@ -104,7 +104,12 @@ function make(parent) {
 function close(picked) {
   const was = cur;
   cur = null;
+  const parent = mw && !mw.isDestroyed() ? mw.getParentWindow() : null;
   if (mw && !mw.isDestroyed() && mw.isVisible()) mw.hide();
+  if (!test && picked && parent && !parent.isDestroyed()) {
+    parent.focus();
+    parent.webContents.focus();
+  }
   if (was && was.onClose) was.onClose(!!picked);
 }
 

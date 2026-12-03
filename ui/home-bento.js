@@ -502,8 +502,14 @@
       document.body.appendChild(pop);
       popAt(pop, rect);
       setTimeout(() => document.addEventListener('mousedown', onOut, true), 0);
-      inp.focus();
-      inp.select();
+      const takeFocus = () => {
+        if (done || !inp.isConnected) return;
+        inp.focus();
+        inp.select();
+      };
+      takeFocus();
+      requestAnimationFrame(takeFocus);
+      setTimeout(takeFocus, 40);
     };
     // The tile's place is read at the right-click: it may be drawn again while the menu is open.
     const tileMenu = (item, g, el) => {
