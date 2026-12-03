@@ -331,13 +331,6 @@ async function growLink(a, back) {
   setTimeout(() => [dim, card, lit].forEach((x) => x.remove()), back ? 800 : 200);
 }
 
-// The pinned colour controls in Look get a ground only once the list scrolls under them (see .pin.stuck).
-document.addEventListener('scroll', (e) => {
-  // the list that scrolls is the Look body itself (.scroll.look), so the pin is looked for in it, not under a .look inside it
-  const pin = e.target.querySelector && e.target.matches && e.target.querySelector(e.target.matches('.look') ? '.pin' : '.look .pin');
-  if (pin) pin.classList.toggle('stuck', e.target.scrollTop > 4);
-}, true);
-
 // A look as a strip (Sean 11-26, "stripes is so clean"): its ground under the name, flowing through its other
 // colours to the ink at the far end. Two tones hold the ground a little longer, then turn to the ink.
 function stripOf(p) {
@@ -5492,7 +5485,12 @@ let claudeFill = () => {};
 let claudePick = () => {};
 let claudePop = () => {};
 
-let lookTab = 'colours'; // narrow, Look shows one of its two halves
+let lookTab = 'look'; // Look (how Kani looks) or Settings (how it behaves): one at a time, never side by side
+let setCat = 'general'; // the group of Settings in view
+let lookMore = false; // the lines under Adjust are open (kept while Kani runs, and in localStorage)
+try {
+  lookMore = localStorage.getItem('kani_look_adjust') === '1';
+} catch {}
 function buildLook() {
   keyGrabEnd();
   const set = (patch) => api.send('settings:set', patch);
@@ -5524,11 +5522,11 @@ function buildLook() {
   const tonesEl = toneEditor(set);
   const accentSeg = seg('siteAccent', [[false, 'From the look'], [true, 'From the site']]);
   const pad = colourPad(set, tonesEl, accentSeg);
-  onLook = () => (paintHue(), paintStrength(), paintGrad(), drawMine(), document.activeElement !== strength && (strength.value = String(S.settings.strength ?? 100)), requestAnimationFrame(() => (tonesEl.redraw(), pad.isConnected && (pad.redraw(), paintGrad()))));
-  const presets = h('div', null);
+  onLook = () => (paintHue(), paintStrength(), paintGrad(), drawMine(), (strength.seeLine.hidden = S.settings.material !== 'clear'), document.activeElement !== strength && (strength.value = String(S.settings.strength ?? 100)), requestAnimationFrame(() => (tonesEl.redraw(), pad.isConnected && (pad.redraw(), paintGrad()))));
+  const presets = h('div', { class: 'lk-looks' });
   // Rolled and kept looks sit above the presets. Keep saves the roll in use for good; Remove on a kept one
   // puts it back among the rolled. Redrawn only when one of them or the pick changes.
-  const mine = h('div', null);
+  const mine = h('div', { class: 'lk-mine' });
   presets.append(mine);
   let mineSig = null;
   const drawMine = () => {
@@ -5550,8 +5548,8 @@ function buildLook() {
       h('button', { class: 'pair' + (cur && cur.id === p.id ? ' sel' : ''), title: p.name + ', ' + p.how, style: `background:${stripOf(p)};color:${nameInk(p)}`, onclick: () => (Sound.play('look', p.name.length), set({ custom: p, hue: 0, swap: false })) },
         h('span', null, p.name))))] : []);
     mine.replaceChildren(
-      ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep'), h('button', { class: 'opt quiet', title: 'Forget the rolled looks (kept ones stay; the look in use stays on)', onclick: () => set({ rolls: [] }) }, 'Clear')),
-      ...group('Kept', kept, isKept && h('button', { class: 'opt', title: 'Puts it back among the rolled', onclick: () => set({ kept: kept.filter((p) => p.id !== cur.id), rolls: [cur, ...(S.settings.rolls || []).filter((p) => p.id !== cur.id)].slice(0, 8) }) }, 'Remove')),
+      ...group('Rolled', rolls, cur && !isKept && h('button', { class: 'opt quiet', title: 'Saves this roll for good', onclick: () => set({ kept: [cur, ...kept] }) }, 'Keep'), h('button', { class: 'opt quiet', title: 'Forget the rolled looks (kept ones stay; the look in use stays on)', onclick: () => set({ rolls: [] }) }, 'Clear')),
+      ...group('Kept', kept, isKept && h('button', { class: 'opt quiet', title: 'Puts it back among the rolled', onclick: () => set({ kept: kept.filter((p) => p.id !== cur.id), rolls: [cur, ...(S.settings.rolls || []).filter((p) => p.id !== cur.id)].slice(0, 8) }) }, 'Remove')),
     );
     presets.querySelectorAll('.pair[data-i]').forEach((b) => b.classList.toggle('sel', !cur && +b.dataset.i === pair));
   };
@@ -5601,7 +5599,8 @@ function buildLook() {
   const see = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.see ?? 70) });
   see.style.background = 'linear-gradient(to right, var(--a), color-mix(in oklch, var(--b) 22%, transparent))';
   see.addEventListener('input', () => set({ see: +see.value }));
-  strength.seeLine = S.settings.material === 'clear' ? h('div', { class: 'line' }, h('label', null, 'Clarity'), see) : null;
+  strength.seeLine = h('div', { class: 'line', title: 'Clear only: from solid colour to nothing but your blurred desktop' }, h('label', null, 'Clarity'), see);
+  strength.seeLine.hidden = S.settings.material !== 'clear';
   // Gradient: none, to the ground drifting through the look's other colours (applyLook, paintWash). The strip shows the drift.
   const grad = h('input', { type: 'range', class: 'plain', min: '0', max: '100', step: '1', value: String(s.gradient || 0) });
   function paintGrad() {
@@ -5645,22 +5644,35 @@ function buildLook() {
     return b;
   };
   const pass = S.pass.state === 'ready' ? `Loaded, version ${S.pass.version}. Sign in once and it stays signed in.` : S.pass.state === 'error' ? 'Could not load: ' + S.pass.error : 'Not found. It is copied from Vivaldi when Vivaldi has it installed.';
-  // Wide, Colours and Settings sit side by side; narrow (docked, or a small floating panel), two tabs pick one.
-  const lookTabs = h('div', { class: 'lktabs' });
-  const lookBody = h('div', { class: 'scroll look', 'data-tab': lookTab }, ...lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl));
-  (paneRoot || sheet).replaceChildren(
-    h('header', null, h('h1', null, 'Look'), lookTabs),
-    lookBody,
-  );
-  lookTabs.append(
-    ...[['colours', 'Colours'], ['settings', 'Settings']].map(([k, label]) =>
-      h('button', { class: k === lookTab ? 'on' : '', onclick: (e) => {
-        lookTab = lookBody.dataset.tab = k;
-        for (const b of lookTabs.children) b.classList.toggle('on', b === e.currentTarget);
-        lookBody.scrollTop = 0;
-      } }, label),
-    ),
-  );
+  // The title is the two things this panel is: Look (how Kani looks) and Settings (how it behaves). One shows at a
+  // time. Settings is cut into groups, named in a row that stays put above what scrolls, so no one reads a wall.
+  const [lookHalf, groups] = lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl);
+  const setHalf = h('div', { class: 'lk-set' }, groups.map(([k, , rows]) => h('section', { 'data-cat': k }, rows)));
+  const lookBody = h('div', { class: 'scroll look', 'data-tab': lookTab }, lookHalf, setHalf);
+  const lookTabs = h('h1', { class: 'lktabs' });
+  const cats = h('nav', { class: 'cats', 'aria-label': 'Settings groups' });
+  const show = () => {
+    lookBody.dataset.tab = lookTab;
+    cats.hidden = lookTab !== 'settings';
+    for (const b of lookTabs.children) b.classList.toggle('on', b.dataset.k === lookTab);
+    for (const b of cats.children) b.classList.toggle('on', b.dataset.k === setCat);
+    for (const sec of setHalf.children) sec.hidden = sec.dataset.cat !== setCat;
+  };
+  const go = (fn) => () => (keyGrabEnd(), fn(), show(), (lookBody.scrollTop = 0));
+  lookTabs.append(...[['look', 'Look'], ['settings', 'Settings']].map(([k, label]) => h('button', { 'data-k': k, onclick: go(() => (lookTab = k)) }, label)));
+  cats.append(...groups.map(([k, label]) => h('button', { 'data-k': k, onclick: go(() => (setCat = k)) }, label)));
+  // Left and Right walk the groups, as a row of tabs does
+  cats.addEventListener('keydown', (e) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const all = [...cats.children];
+    all[(all.findIndex((b) => b.dataset.k === setCat) + by + all.length) % all.length].click();
+    cats.querySelector('.on').focus();
+  });
+  show();
+  (paneRoot || sheet).replaceChildren(h('header', null, lookTabs), cats, lookBody);
 }
 // Yours: the five colours of the look in use as swatches; click one to set it by light, colour and hue (or a
 // hex). The first change turns what you see into a hand-made look among the rolled, so Keep saves it.
@@ -5730,7 +5742,7 @@ function toneEditor(set) {
   const draw = () => {
     const t = tones();
     if (open && !has().some(([k]) => k === open)) open = '';
-    sw.replaceChildren(...has().map(([k, name]) => h('button', { class: 'tone' + (open === k ? ' on' : ''), title: name + ' ' + t[k], onclick: () => ((open = open === k ? '' : k), draw(), open && load(tones()[k])) }, h('u', { style: k === 'a' ? 'background:transparent' : `background:${t[k]}` }), h('span', null, name))));
+    sw.replaceChildren(...has().map(([k, name]) => h('button', { class: 'tone' + (open === k ? ' on' : ''), title: name + ' ' + t[k] + ': click for its light, colour, hue and hex', 'aria-expanded': String(open === k), onclick: () => ((open = open === k ? '' : k), draw(), open && (load(tones()[k]), el.onPick(k))) }, h('u', { style: `background:${t[k]}` }), h('span', null, name))));
     ed.hidden = !open;
   };
   for (const s of [L, C, H]) s.addEventListener('input', () => {
@@ -5752,7 +5764,9 @@ function toneEditor(set) {
   );
   ed.addEventListener('keydown', (e) => e.key === 'Escape' && (e.stopPropagation(), (open = ''), draw()));
   draw();
-  const el = h('div', null, h('div', { class: 'line' }, h('label', null, 'Yours'), sw), ed);
+  // The look's colours by name, one row: the legend of the pad's dots, and the way in to each colour's exact values.
+  const el = h('div', { class: 'yours' }, sw, ed);
+  el.onPick = () => {}; // the pad sets this: the colour opened here is the dot it draws its field for
   // The swatches follow the look when it changes elsewhere (a preset, Roll, Swap); sliders being dragged stay put.
   el.redraw = () => {
     if (document.activeElement && ed.contains(document.activeElement)) return draw();
@@ -5770,6 +5784,7 @@ function toneEditor(set) {
 // lightness of the dot last held, so what lies under the pointer is the colour that dot would become there (a
 // near-black or near-white ground is drawn a little towards the middle, or its hues could not be told apart).
 // Ground always; Accent on three tones and more; Surface on four and more, tied to the ground by a hairline.
+// The dots are named in the row under the pad (toneEditor), which is the only list of the look's colours.
 // Every frame of a drag changes Kani, its menus and tinted pages (applyLook); it is saved when the dot is let go.
 function colourPad(set, tonesEl, accentSeg) {
   const DOTS = [['a', 'Ground'], ['c', 'Accent'], ['d', 'Surface']];
@@ -5790,9 +5805,7 @@ function colourPad(set, tonesEl, accentSeg) {
     });
   }
   const box = h('div', { class: 'cpad', title: 'Drag a dot: across turns its hue, up gives it more colour. Click the pad to send the dot you last held there. Double-click a dot for its light and hex.' }, field, wires);
-  const list = h('div', { class: 'cpad-list' });
   const dots = {};
-  const rows = {};
   let sel = 'a'; // the dot last held: the field is drawn for it, and a click on the pad moves it
   let hold = null; // a drag: { k, t (colours at its start), L, start, sur, own, x, y, dx, dy, moved }
   let next = null;
@@ -5809,7 +5822,6 @@ function colourPad(set, tonesEl, accentSeg) {
   const size = () => [(box.clientWidth || 300) - EDGE * 2, (box.clientHeight || 160) - EDGE * 2];
   for (const [k, name] of DOTS) {
     dots[k] = h('button', { class: 'cdot ' + k, 'data-k': k, 'aria-label': name, hidden: '' });
-    rows[k] = h('button', { class: 'cpad-row', hidden: '', title: name + ': click to draw the pad for it, double-click for its light and hex', onclick: () => ((sel = k), redraw()), ondblclick: () => tonesEl.pick(k) }, h('u'), h('span', null, name), h('i'));
     dots[k].addEventListener('dblclick', () => tonesEl.pick(k));
     // Arrows move the dot you are on: two degrees of hue or two hundredths of colour a press, five times that with Shift.
     dots[k].addEventListener('keydown', (e) => {
@@ -5823,7 +5835,6 @@ function colourPad(set, tonesEl, accentSeg) {
       end();
     });
     box.append(dots[k]);
-    list.append(rows[k]);
   }
   // The field: every hue across, from grey up to the most colour, at one lightness.
   const paintField = (L) => {
@@ -5892,17 +5903,13 @@ function colourPad(set, tonesEl, accentSeg) {
     if (!t[sel]) sel = 'a';
     const want = {};
     for (const [k, name] of DOTS) {
-      dots[k].hidden = rows[k].hidden = !t[k];
+      dots[k].hidden = !t[k];
       if (!t[k]) {
         delete at[k];
         continue;
       }
       dots[k].style.setProperty('--k', t[k]);
       dots[k].classList.toggle('on', k === sel);
-      rows[k].classList.toggle('on', k === sel);
-      const c = Roll.lch(t[k]);
-      rows[k].firstChild.style.background = t[k];
-      rows[k].lastChild.textContent = (Math.round(c.H) % 360) + '° ' + Math.round(clamp(c.C / Math.max(0.004, Roll.room(c.L, c.H))) * 100) + '%';
       dots[k].title = name + ' ' + t[k];
       want[k] = hold && hold.k === k ? { x: hold.x, y: hold.y } : posOf(k, t[k]);
     }
@@ -6016,11 +6023,13 @@ function colourPad(set, tonesEl, accentSeg) {
   box.addEventListener('pointercancel', up);
   new ResizeObserver(() => !hold && redraw()).observe(box);
   redraw();
-  const el = h('div', { class: 'padrow' }, box, h('div', { class: 'cpad-side' }, h('button', { class: 'opt roll', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll'), list));
+  // A colour opened in the row under the pad is the dot the field is drawn for (the ink has no dot: it follows the ground).
+  tonesEl.onPick = (k) => dots[k] && k !== sel && ((sel = k), redraw());
+  const el = h('div', { class: 'padrow' }, box);
   el.redraw = redraw;
   return el;
 }
-// (the two halves of Look, built below and placed above)
+// (the two halves of the panel are built in lookHalves, below)
 // Look, Settings, Keys. A row whose keys can be changed is a button: click it, press the new keys. Esc keeps the old.
 const KEY_NAMES = { ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
 // The keys held, written as main.js comboOf writes them ('' for Ctrl, Alt or Shift alone, or a key with no name).
@@ -6098,7 +6107,7 @@ function keysBox(keys, set) {
     return [h('span', null, label), r.btn];
   });
   paint();
-  return [h('h2', { class: 'keyhead' }, 'Keys', reset), h('div', { class: 'keys' }, cells)];
+  return [h('p', { class: 'keyhead' }, 'Click a brighter shortcut to give it new keys. Esc keeps the old ones.', reset), h('div', { class: 'keys' }, cells)];
 }
 
 // Look, Settings, Shields: your own filter lists (settings.filterLists, shield.js), and "Update lists now".
@@ -6161,104 +6170,105 @@ function listsBox(set) {
   ];
 }
 
+// The two halves of the panel. Look: the surface, the colour pad with Roll under it, the look's colours by name, and
+// behind Adjust the sliders that tune a look without changing it; the looks to pick from beside (wide) or under it.
+// Settings: [key, name, rows] for each group. A row is a name, one plain line, and its control; hairlines between.
 function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl) {
-  return [
-      h(
-        'div',
-        { class: 'lk-col' },
-        // The two sliders stay in view while the looks scroll under them, so you can pick one and tune it at once.
-        h('div', { class: 'pin' },
-        h('h2', null, 'Colours'),
-        h('div', { class: 'line' }, h('label', null, 'Surface'), seg('material', [['matte', 'Matte'], ['clear', 'Clear']])),
-        strength.pad,
-        h('div', { class: 'line' }, h('label', null, 'Shift hue'), hue, h('button', { class: 'opt', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'), h('button', { class: 'opt', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset')),
-        h('div', { class: 'line' }, h('label', null, 'Strength'), strength),
-        strength.seeLine,
-        strength.gradLine,
-        // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
-        h('div', { class: 'line', title: 'How many colours each Roll makes: 2 is ground and ink, 3 adds an accent, 4 adds a surface' }, h('label', null, 'Roll'), (() => {
-          const box = h('div', { class: 'seg' });
-          for (const [v, label] of [[0, 'Any'], [2, '2 tones'], [3, '3'], [4, '4']]) box.append(h('button', { class: 'opt' + ((S.settings.rollTones || 0) === v ? ' sel' : ''), 'data-rt': String(v), onclick: (e) => {
-            [...box.children].forEach((b) => b.classList.toggle('sel', b === e.currentTarget));
-            S.settings.rollTones = v;
-            set({ rollTones: v });
-            rollLook();
-          } }, label));
-          return box;
-        })()),
-        tonesEl,
-        h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), strength.accentSeg),
-        ),
-        presets,
+  const row = (name, note, ...ctl) => h('div', { class: 'srow' }, h('div', { class: 'stxt' }, h('b', null, name), note && h('span', null, note)), h('div', { class: 'sctl' }, ctl));
+  const btn = (label, onclick, title) => h('button', { class: 'opt', title, onclick }, label);
+  // Matte and Clear are the two he lives in; the other materials wait behind More (or show when one of them is on).
+  const mats = seg('material', [['matte', 'Matte'], ['clear', 'Clear'], ['glass', 'Glass'], ['planet', 'Planet'], ['wild', 'Wild']]);
+  const few = ['matte', 'clear'].includes(S.settings.material || 'matte');
+  mats.classList.toggle('few', few);
+  const moreMats = few && h('button', { class: 'opt quiet', title: 'Glass, Planet and Wild', onclick: (e) => (mats.classList.remove('few'), e.currentTarget.remove()) }, 'More');
+  // How many tones Roll makes. Picking a number rolls one at once, so you see what it means.
+  const tones = h('div', { class: 'seg', title: 'How many colours a Roll makes: 2 is ground and ink, 3 adds an accent, 4 adds a surface' });
+  for (const [v, label] of [[0, 'Any'], [2, '2'], [3, '3'], [4, '4']]) tones.append(h('button', { class: 'opt' + ((S.settings.rollTones || 0) === v ? ' sel' : ''), 'data-rt': String(v), 'aria-label': v ? v + ' tones' : 'Any number of tones', onclick: (e) => {
+    [...tones.children].forEach((b) => b.classList.toggle('sel', b === e.currentTarget));
+    S.settings.rollTones = v;
+    set({ rollTones: v });
+    rollLook();
+  } }, label));
+  const adjust = h('div', { class: 'adj' },
+    h('div', { class: 'line', title: 'Turns every colour of the look round the wheel together' }, h('label', null, 'Hue'), hue),
+    h('div', { class: 'line', title: 'How much colour the ground has, from grey to all of it' }, h('label', null, 'Strength'), strength),
+    strength.seeLine,
+    strength.gradLine,
+    h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), strength.accentSeg),
+    h('div', { class: 'line', title: 'As made shows sites in their own colours. Tint gives every site the look. A site set on its own, from the look button by the address, keeps its setting.' }, h('label', null, 'Websites'), seg('siteLook', [[null, 'Follow surface'], ['off', 'As made'], ['tint', 'Tint']])),
+  );
+  adjust.hidden = !lookMore;
+  const adjustBtn = h('button', { class: 'disc' + (lookMore ? ' on' : ''), 'aria-expanded': String(lookMore), title: 'Hue, strength, clarity, gradient, where the accent comes from, and websites', onclick: () => {
+    lookMore = !lookMore;
+    try {
+      localStorage.setItem('kani_look_adjust', lookMore ? '1' : '0');
+    } catch {}
+    adjust.hidden = !lookMore;
+    adjustBtn.classList.toggle('on', lookMore);
+    adjustBtn.setAttribute('aria-expanded', String(lookMore));
+  } }, 'Adjust', ico('fwd'));
+  const lookHalf = h('div', { class: 'lk-look' },
+    h('div', { class: 'lk-ctl' },
+      h('div', { class: 'line' }, h('label', null, 'Surface'), mats, moreMats),
+      strength.pad,
+      h('div', { class: 'rollrow' },
+        h('button', { class: 'opt roll', title: 'A new look each press: a ground, an ink that reads on it, and an accent placed by a colour harmony', onclick: rollLook }, 'Roll'),
+        tones,
+        h('span', { class: 'gap' }),
+        h('button', { class: 'opt quiet', title: 'The ground and the ink change places', onclick: () => set({ swap: !S.settings.swap }) }, 'Swap'),
+        h('button', { class: 'opt quiet', title: 'Hue, Swap and Strength back to how the look came', onclick: () => ((hue.value = 0), (strength.value = 100), set({ hue: 0, swap: false, strength: 100 })) }, 'Reset'),
       ),
-      h(
-        'div',
-        { class: 'lk-set' },
-      h('h2', null, 'Material'),
-      h('p', null, 'Matte is solid. Glass lets the page show through what floats over it, bent at the rim. Clear makes the whole window a pane over your desktop, websites included. Planet puts a turning world behind everything, websites included. Wild puts a living night garden behind home that now and then flows into a deep sea.'),
-      seg('material', [['matte', 'Matte'], ['glass', 'Glass'], ['clear', 'Clear'], ['planet', 'Planet'], ['wild', 'Wild']]),
-      h('h2', null, 'Websites'),
-      h('p', null, 'As made shows sites in their own colours. Tint gives every site your two tones (and with Planet, the world behind it). A site set on its own, from the look button by the address, keeps its setting.'),
-      seg('siteLook', [[null, 'Follow material'], ['off', 'As made'], ['tint', 'Tint']]),
-      h('h2', null, 'Tabs sleep after'),
-      h('p', null, 'A tab you have not opened for this long lets its page go, so it uses no memory, and loads again when you open it. Tabs playing sound never sleep.'),
-      seg('sleepMin', [[0, 'Never'], [10, '10 min'], [30, '30 min'], [120, '2 hours']]),
-      h('h2', null, 'Video when you switch tabs'),
-      h('p', null, 'A video playing in the tab you leave keeps playing in a small window over everything, and goes back into its page when you return. Alt+P, or right-click a video, does it by hand.'),
-      seg('autoPip', [[true, 'Follows you'], [false, 'Stays in its tab']]),
-      h('h2', null, 'Sounds'),
-      h('p', null, 'Made by Kani itself: tabs, tiles, panels, bookmarks, sent mail, and a note for every look.'),
-      seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']]),
-      h('h2', null, 'Search with'),
-      seg('search', Object.entries(ENGINES)),
-      h('h2', null, 'Proton Pass'),
-      h('p', null, pass),
-      S.pass.state === 'ready' && h('button', { class: 'opt', onclick: () => closeUi().then(() => api.send('pass:open')) }, 'Open Proton Pass'),
-      h('h2', null, 'Bookmarks'),
-      h('button', { class: 'opt', onclick: () => api.send('marks:import') }, 'Import again from Vivaldi'),
-      h('h2', null, 'Site permissions'),
-      h('p', null, Object.keys(S.settings.perms || {}).length ? 'Answers kept for: ' + Object.keys(S.settings.perms).join(', ') + '.' : 'Sites ask before using your camera, microphone, location or notifications. No answers kept yet.'),
-      Object.keys(S.settings.perms || {}).length > 0 && h('button', { class: 'opt', onclick: (e) => (set({ perms: {} }), (e.currentTarget.textContent = 'Forgotten. Sites will ask again')) }, 'Forget all answers'),
-      h('h2', null, 'Clear'),
-      h('p', null, 'For one site only, use the shield button on that site and pick Forget.'),
-      h('div', { class: 'clear' },
+      tonesEl,
+      adjustBtn,
+      adjust,
+    ),
+    presets,
+  );
+  const perms = Object.keys(S.settings.perms || {});
+  const groups = [
+    ['general', 'General', [
+      row('Search with', 'Where words typed in the bar go.', seg('search', Object.entries(ENGINES))),
+      row('On startup', 'Reopen the tabs from last time, or start on a fresh home.',
+        seg('restoreSession', [[true, 'Last session'], [false, 'Fresh home']]),
+        btn('Restore now', (e) => (api.send('session:restore'), (e.currentTarget.textContent = 'Restored')), 'Brings back the tabs from last time, now')),
+      row('Sounds', 'Made by Kani itself: tabs, tiles, panels, sent mail, and a note for every look.', seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']])),
+      row('Video when you switch tabs', 'A playing video follows you in a small window and goes back into its page when you return. Alt+P does it by hand.', seg('autoPip', [[true, 'Follows you'], [false, 'Stays in its tab']])),
+      row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
+      row('Bookmarks', 'Bring them in again from Vivaldi.', btn('Import', () => api.send('marks:import'))),
+    ]],
+    ['shields', 'Shields', [
+      row('Shields', 'Blocks trackers and ads, strips tracking from addresses, moves pages to https, and trims what sites can learn about this PC.', seg('shields', [[true, 'On'], [false, 'Off']])),
+      h('div', { class: 'sblock' }, ...listsBox(set)),
+      row('Site permissions', perms.length ? 'Answers kept for: ' + perms.join(', ') + '.' : 'Sites ask before using your camera, microphone, location or notifications. No answers kept yet.',
+        perms.length > 0 && btn('Forget all', (e) => (set({ perms: {} }), (e.currentTarget.textContent = 'Forgotten'), (e.currentTarget.disabled = true)), 'Sites will ask again')),
+      row('Clear', 'Two clicks: the first says what you lose. For one site only, use the shield button on that site and pick Forget.',
         clearBtn('History', 'Forgets every page you visited.', 'history'),
         clearBtn('Cookies and site data', 'Signs you out of every site and Proton Pass.', 'sites'),
-        clearBtn('Cached files', 'Sites load a little slower once.', 'cache'),
-      ),
-      h('h2', null, 'Tab bar'),
-      h('p', null, 'Place your tabs along the top, bottom, or vertically on the left or right edge.'),
-      seg('tabPos', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']]),
-      h('p', null, 'Compact puts the tab bar out of sight so the page fills the window. It comes back while the pointer is at its edge, and with the address bar or Find (Ctrl+Shift+S).'),
-      seg('compactMode', [[false, 'Always in sight'], [true, 'Compact']]),
-      h('h2', null, 'Shields'),
-      h('p', null, 'Tracker blocking (29/29), URL tracker stripping, HTTPS upgrades, cross-origin Referrer trim, Sec-GPC: 1, WebRTC IP lock, hardware sensor lockdown, and per-session anti-fingerprinting (Canvas, Audio, Battery).'),
-      seg('shields', [[true, 'On'], [false, 'Off']]),
-      ...listsBox(set),
-      h('h2', null, 'On startup'),
-      h('p', null, 'Choose whether Kani reopens your previous tabs when it starts, or opens a fresh Home tab.'),
-      seg('restoreSession', [[true, 'Restore last session'], [false, 'Fresh home']]),
-      h('div', { class: 'clear', style: 'margin-top:8px' },
-        h('button', { class: 'opt', onclick: (e) => { api.send('session:restore'); e.currentTarget.textContent = 'Session restored'; } }, 'Restore last session now'),
-      ),
-      h('h2', null, 'Updates & Feedback'),
-      h('div', { class: 'clear' },
-        h('button', { class: 'opt', onclick: async (e) => {
-          const b = e.currentTarget;
-          b.textContent = 'Checking…';
-          try {
-            const res = await fetch('https://api.github.com/repos/prettierweb/kani-browser/releases/latest');
-            if (!res.ok) { b.textContent = 'Up to date (0.2.0)'; return; }
-            const j = await res.json();
-            const tag = String(j.tag_name || '').replace(/^v/i, '');
-            b.textContent = tag && tag !== '0.2.0' ? `Update available: v${tag}` : 'Up to date (0.2.0)';
-          } catch { b.textContent = 'Check failed'; }
-        } }, 'Check for updates'),
-        h('button', { class: 'opt', onclick: () => reportBug() }, 'Report a bug'),
-      ),
-      ...keysBox(keys, set),
-      ),
+        clearBtn('Cached files', 'Sites load a little slower once.', 'cache')),
+    ]],
+    ['tabs', 'Tabs', [
+      row('Tab bar', 'Along the top or bottom, or as a list down the left or right edge.', seg('tabPos', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']])),
+      row('Compact', 'The tab bar steps out of sight so the page fills the window, and comes back while the pointer is at its edge. Ctrl+Shift+S.', seg('compactMode', [[false, 'Always in sight'], [true, 'Compact']])),
+      row('Tabs sleep after', 'A tab left this long lets its page go to free memory, and loads again when you open it. Tabs playing sound never sleep.', seg('sleepMin', [[0, 'Never'], [10, '10 min'], [30, '30 min'], [120, '2 hours']])),
+    ]],
+    ['keys', 'Keys', [...keysBox(keys, set)]],
+    ['about', 'About', [
+      row('Kani ' + KANI_VERSION, 'Updates come from GitHub.', btn('Check for updates', async (e) => {
+        const b = e.currentTarget;
+        b.textContent = 'Checking…';
+        try {
+          const res = await fetch('https://api.github.com/repos/prettierweb/kani-browser/releases/latest');
+          if (!res.ok) { b.textContent = 'Up to date'; return; }
+          const j = await res.json();
+          const tag = String(j.tag_name || '').replace(/^v/i, '');
+          b.textContent = tag && tag !== KANI_VERSION ? `Update available: v${tag}` : 'Up to date';
+        } catch { b.textContent = 'Check failed'; }
+      })),
+      row('What Kani does', 'Every feature in one line, with its key.', btn('Open', () => openSheet('about'))),
+      row('Report a bug', 'Opens a GitHub issue with your Windows, Kani version and the page filled in.', btn('Report', () => reportBug())),
+    ]],
   ];
+  return [lookHalf, groups];
 }
 
 // A sheet can be dragged by its top and resized from any edge, so what is behind it stays in view.

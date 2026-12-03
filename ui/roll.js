@@ -49,6 +49,27 @@ const Roll = (() => {
     return c;
   };
 
+  // The most colour the screen can show at a lightness and hue: the top edge of Look's colour pad.
+  const room = (L, H) => fit({ L, C: 0.4, H }).C;
+  // Light bends hue. A colour lifted towards white does not keep its hue: it leans to the nearer of the two light
+  // hues (yellow at 95, cyan at 205), so a lit red goes coral and peach, a lit blue goes electric, a lit green goes
+  // mint or amber. Pushed down it leans the other way (reds to wine, blues to violet). Hues half way between (green
+  // at 150, magenta at 330) stay put, and the lean is a smooth arch between, so no two neighbours part ways.
+  // by: how hard, -1 (deep shade) to 1 (full light); 16 degrees at the most.
+  const LIT = [[330, 95], [150, 95], [150, 205], [330, 205]]; // [the hue that stays, the light hue it leans to]
+  const bend = (H, by) => {
+    const t = turn(H);
+    for (const [still, to] of LIT) {
+      const span = ((to - still + 540) % 360) - 180; // the signed way round from still to the light hue
+      const far = ((t - still + 540) % 360) - 180;
+      if (far * span < 0 || Math.abs(far) > Math.abs(span)) continue;
+      return turn(t + Math.sign(span) * 16 * Math.max(-1, Math.min(1, by)) * Math.sin((Math.PI * far) / span));
+    }
+    return t;
+  };
+  // How hard a colour of this lightness is bent: nothing at a mid tone, all of it near white.
+  const lit = (L) => Math.max(-0.6, Math.min(1, (L - 0.58) / 0.36));
+
   // Names, by hue (twelve steps round the wheel from pink-red) and by how deep, mid, bright or pale the colour is.
   const NAMES = {
     deep: ['Wine', 'Oxblood', 'Tobacco', 'Bronze', 'Olive', 'Pine', 'Spruce', 'Petrol', 'Navy', 'Midnight', 'Aubergine', 'Plum'],
@@ -92,6 +113,8 @@ const Roll = (() => {
     // If the ink does not reach 7.5:1, the ground moves away from it.
     for (let i = 0; i < 40 && ratio(hex(b), hex(g)) < 7.5; i++) g = { ...g, L: g.L + (dark ? -0.01 : 0.01) };
     b = clear(b, g, 7.5, dark);
+    // the trace of colour in the ink leans with its light (a warm white to cream, a cool one to ice), then is measured again
+    b = clear({ ...b, H: bend(b.H, lit(b.L)) }, g, 7.5, dark);
 
     // The accent: on a near-neutral ground any vivid hue goes; on a coloured one, a harmony from its hue.
     const neutral = g.C < 0.035;
@@ -101,6 +124,10 @@ const Roll = (() => {
     // Tasteful, punchy chroma (vibrant without looking garish) at a lightness that reads cleanly on the ground.
     let c = fit(dark ? { L: rnd(0.72, 0.84), C: rnd(0.16, 0.23), H: cH } : { L: rnd(0.46, 0.56), C: rnd(0.15, 0.21), H: cH });
     c = clear(c, g, 4.8, dark);
+    // The accent's hue leans with the light it ended at, and takes a little more of the colour that hue has room
+    // for; then it is measured again, because a new hue at the same lightness is not quite as bright.
+    const cB = bend(c.H, lit(c.L));
+    c = clear(fit({ ...c, H: cB, C: Math.max(c.C, Math.min(room(c.L, cB), c.C * 1.08)) }), g, 4.8, dark);
 
     const p = { a: hex(g), b: hex(b), c: hex(c), dark };
     // Sometimes a surface tone (d) a clear step from the ground, and a quiet ink (e): the ink turned towards the
@@ -108,7 +135,11 @@ const Roll = (() => {
     const r = Math.random();
     const n = want >= 2 && want <= 4 ? want : r > 0.55 ? 4 : r > 0.25 ? 3 : 2;
     if (n >= 4) {
-      const d = fit({ L: g.L + (dark ? 0.075 : -0.06), C: Math.min(0.09, g.C + 0.008), H: g.H });
+      // The surface is the ground a step lifted (on paper, a step shaded), and its hue leans with that step: a
+      // lifted wine goes rosewood, a lifted navy goes petrol. A step of lightness alone looked chalky.
+      let d = fit({ L: g.L + (dark ? 0.075 : -0.06), C: Math.min(0.09, g.C * 1.12 + 0.008), H: bend(g.H, dark ? 0.6 : -0.6) });
+      // it comes back towards the ground if the ink would not read on it
+      for (let i = 0; i < 12 && ratio(hex(b), hex(d)) < 4.6; i++) d = fit({ ...d, L: d.L + (dark ? -0.012 : 0.012) });
       p.d = hex(d);
     }
     let ga = nameOf(g);
@@ -143,8 +174,6 @@ const Roll = (() => {
   // A colour from outside (a site's own) as the accent on a ground: its hue and chroma stay, and only its
   // lightness moves, away from the ground, until what is written on it can be read.
   const onto = (h, ground) => hex(clear(lch(h), ground, 4.6, lum(ground) < 0.2));
-  // The most colour the screen can show at a lightness and hue: the top edge of Look's colour pad.
-  const room = (L, H) => fit({ L, C: 0.4, H }).C;
-  return { roll, ratio, onto, lch, hex, room, clear, unmud };
+  return { roll, ratio, onto, lch, hex, room, clear, unmud, bend };
 })();
 if (typeof module !== 'undefined') module.exports = Roll;

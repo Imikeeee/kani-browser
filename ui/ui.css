@@ -336,7 +336,6 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 #scrim.top { z-index: 6; transition: background .25s; }
 #scrim.top.clear { background: transparent; }
 #scrim.through { pointer-events: none; }
-@container (max-width: 760px) { .look { grid-template-columns: minmax(0, 1fr); } }
 #sheet { container-type: inline-size; min-width: 380px; min-height: 260px; max-width: 100%; max-height: 100%; }
 #sheet > header { cursor: grab; user-select: none; }
 #sheet > header:active { cursor: grabbing; }
@@ -381,17 +380,6 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 
 .look h2 { font-size: 15px; font-weight: 600; color: var(--b2); margin: 26px 0 12px; }
 .look h2:first-child { margin-top: 4px; }
-.look { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 0 56px; align-content: start; }
-/* Narrow (docked, or a small floating panel), Look is one column, and two tabs pick Colours or Settings. */
-.lktabs { display: none; gap: 16px; align-self: center; }
-.lktabs button { border: 0; background: none; padding: 4px 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--b2); border-bottom: 2px solid transparent; cursor: pointer; }
-.lktabs button:hover { color: var(--b); }
-.lktabs button.on { color: var(--b); border-bottom-color: var(--c); }
-@container (max-width: 760px) {
-  .lktabs { display: flex; }
-  .look { grid-template-columns: minmax(0, 1fr); }
-  .look[data-tab=colours] > .lk-set, .look[data-tab=settings] > .lk-col { display: none; }
-}
 .look h3 { font-size: 13px; font-weight: 600; color: var(--b2); margin: 18px 0 8px; }
 .pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .pair { text-align: left; border-radius: 8px; padding: 10px 10px 8px; min-height: 68px; display: grid; align-content: space-between; gap: 10px; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .15s; }
@@ -748,7 +736,6 @@ button:disabled { opacity: .5; }
 .shield .hosts .row i { font-style: normal; color: var(--b2); font-variant-numeric: tabular-nums; }
 .shield .foot { margin-top: 18px; font-size: 12px; color: var(--b2); line-height: 1.45; }
 .shield .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.look .pin { position: sticky; top: 0; z-index: 2; background: var(--a); padding-bottom: 8px; border-bottom: 1px solid var(--a3); margin-bottom: 12px; }
 
 /* ---------- history ---------- */
 .hist { padding: 0 28px 24px; }
@@ -1620,10 +1607,6 @@ body.glass #sheet::after, body.glass #emoji::after, body.glass #bar::after {
 }
 body.glass #bar::after { background: radial-gradient(340px circle at var(--gx, 30%) var(--gy, 0%), color-mix(in oklch, #fff 80%, transparent), transparent 70%), linear-gradient(to bottom, rgb(255 255 255 / .4), rgb(255 255 255 / .08) 40%, rgb(255 255 255 / .18)); }
 body.glass #emoji h3 { background: color-mix(in oklch, var(--a) 55%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
-/* The pinned colour controls are part of the panel, not a box floating in it: no ground of their own until the
-   list scrolls under them, then a frosted ground fades in behind them with a hairline below. */
-body.glass .look .pin { background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s; }
-body.glass .look .pin.stuck { background: color-mix(in oklch, var(--a) 72%, transparent); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border-bottom-color: color-mix(in oklch, var(--b) 14%, transparent); }
 
 /* The talk: who is speaking is named above each message; what you wrote sits in a tinted block, Claude's is plain type. */
 .claude .talk { gap: 20px; }
@@ -1795,13 +1778,6 @@ body.clear .claude .msg, body.clear .claude .tk, body.clear .claude .opt {
 /* the tab you are on is a faint veil of ink, so its words are the ink: in the ground's colour they sank into the glass */
 body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent); color: var(--b); }
 body.clear .tab:not(.on) { background: transparent; }
-/* The pinned colour controls: clear until the looks scroll under them, then a ground dense enough that nothing reads
-   through (no blur here, see above). */
-body.clear .look .pin { background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s; }
-/* the colours stuck at the top of Look are a band of the panel's own glass, edge to edge (they were a solid block of
-   the ground, white on the glass for a light look, its words touching its edges) */
-body.clear .look .pin.stuck { background: color-mix(in oklch, var(--a) 70%, transparent); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); border-bottom-color: color-mix(in oklch, var(--b) 14%, transparent); }
-.dock .look .pin { margin-inline: -18px; padding-inline: 18px; }
 
 /* the gap between tiles: drag to resize, double-click to even out */
 .tgut { position: absolute; z-index: 3; cursor: ew-resize; }
@@ -1867,29 +1843,9 @@ body.gutdrag.gut-col, body.gutdrag.gut-col * { cursor: ns-resize !important; }
 .cdot:focus-visible { box-shadow: 0 0 0 1.5px var(--a), 0 0 0 4px var(--b); }
 .cpad.live, .cpad.live .cdot { cursor: grabbing; }
 .cpad.live .cdot.on { transform: scale(1.2); }
-.cpad-side { flex: none; width: 146px; display: flex; flex-direction: column; gap: 8px; }
 .opt.roll { justify-content: center; height: 36px; background: var(--c); color: var(--a); font-weight: 600; transition: background .15s, transform .15s; }
 .opt.roll:hover { background: color-mix(in oklch, var(--c) 86%, var(--b)); }
 .opt.roll:active { transform: scale(.97); }
-.cpad-list { display: flex; flex-direction: column; gap: 2px; margin-top: auto; }
-.cpad-row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 7px; font-size: 12px; color: var(--b2); text-align: left; transition: background .15s, color .15s; }
-.cpad-row:hover { background: color-mix(in oklch, var(--b) 7%, transparent); color: var(--b); }
-.cpad-row.on { background: color-mix(in oklch, var(--b) 10%, transparent); color: var(--b); }
-.cpad-row u { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in oklch, var(--b) 45%, transparent); }
-.cpad-row span { flex: 1; min-width: 0; }
-.cpad-row i { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; opacity: .8; white-space: nowrap; }
-/* narrow (docked): Roll and the names go under the pad, in a row */
-@container (max-width: 470px) {
-  .padrow { flex-direction: column; gap: 8px; }
-  .cpad { flex: none; }
-  .cpad-side { width: auto; flex-direction: row; align-items: center; }
-  .cpad-list { flex-direction: row; flex: 1; min-width: 0; margin: 0; }
-  .cpad-row { flex: 1; min-width: 0; padding: 0 6px; gap: 6px; }
-  .cpad-row i { display: none; }
-  .opt.roll { height: 30px; padding: 0 16px; }
-}
-/* the pinned colours are tall now: in a short window they scroll with the looks, or no look could be reached */
-@media (max-height: 1000px) { .look .pin { position: static; } }
 
 /* Ctrl+Shift+M: the page's picture keeps to the left part; the phone stands on Kani's own ground, not on a
    stretched copy of the page. */
@@ -2252,3 +2208,93 @@ html.compact[data-tab-pos="bottom"] #strip { transform: translateY(102%); box-sh
 html.compact[data-tab-pos="left"] #strip { transform: translateX(-102%); box-shadow: 1px 0 0 color-mix(in oklch, var(--b) 15%, transparent), 20px 0 44px -20px rgb(0 0 0 / .6); }
 html.compact[data-tab-pos="right"] #strip { transform: translateX(102%); box-shadow: -1px 0 0 color-mix(in oklch, var(--b) 15%, transparent), -20px 0 44px -20px rgb(0 0 0 / .6); }
 html.compact.strip-up #strip { transform: none; opacity: 1; pointer-events: auto; -webkit-app-region: drag; }
+
+/* ---------- Look and Settings (12-03) ----------
+   Nothing in this panel sits in a box of its own. Type, room and one hairline (--hair) do the sorting; the only
+   filled things are the colour pad, the looks themselves, Roll, and the choice that is on. */
+.look { --hair: color-mix(in oklch, var(--b) 12%, transparent); display: block; }
+.look[data-tab=look] > .lk-set, .look[data-tab=settings] > .lk-look { display: none; }
+/* the title is the two halves: the one in view in the ink, the other waiting */
+.lktabs { display: flex; gap: 18px; }
+.lktabs button { font: inherit; padding: 0; color: var(--b2); opacity: .5; transition: opacity .15s, color .15s; }
+.lktabs button:hover { opacity: .85; }
+.lktabs button.on { color: var(--b); opacity: 1; }
+/* Settings, the groups: a row that stays above what scrolls. The names line up with the title; the one in view is filled. */
+.cats { flex: none; display: flex; flex-wrap: wrap; gap: 2px; padding: 0 16px 14px; }
+.dock .cats { padding: 0 6px 10px; }
+.cats button { height: 30px; padding: 0 12px; border-radius: 99px; font-size: 13px; color: var(--b2); transition: background .15s, color .15s; }
+.cats button:hover { color: var(--b); background: color-mix(in oklch, var(--b) 7%, transparent); }
+.cats button.on { color: var(--b); font-weight: 600; background: color-mix(in oklch, var(--b) 12%, transparent); }
+
+/* a choice: plain words, the one that is on filled faintly with the ink (the accent is kept for Roll) */
+.look .seg { padding: 0; gap: 2px; border-radius: 0; background: none; box-shadow: none; }
+.look .seg .opt { height: 28px; padding: 0 10px; border-radius: 7px; }
+.look .seg .opt.sel { background: color-mix(in oklch, var(--b) 13%, transparent); color: var(--b); font-weight: 600; }
+.look .seg.few .opt:nth-child(n+3) { display: none; }
+
+/* Look: the controls, and the looks beside them (wide) or under them (narrow: docked, or a small floating panel) */
+.lk-look { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 0 48px; align-items: start; }
+.lk-ctl { position: sticky; top: 0; }
+.lk-ctl > .line:first-child { margin-top: 0; }
+.lk-ctl .line > .opt.quiet { height: 28px; padding: 0 8px; font-size: 12.5px; }
+@container (max-width: 760px) {
+  .lk-look { grid-template-columns: minmax(0, 1fr); }
+  .lk-ctl { position: static; padding-bottom: 16px; border-bottom: 1px solid var(--hair); }
+  .lk-looks { padding-top: 18px; }
+}
+/* a short window: the controls scroll with the looks, or their last lines could not be reached */
+@media (max-height: 800px) { .lk-ctl { position: static; } }
+.look .padrow { margin-top: 14px; }
+.look .cpad { height: 184px; }
+/* under the pad: Roll, how many tones it makes, and the two quiet ones at the far end */
+.rollrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.rollrow .gap { flex: 1; }
+.rollrow .opt.roll { height: 32px; padding: 0 20px; }
+.rollrow .opt.quiet { height: 28px; padding: 0 8px; font-size: 12.5px; }
+/* the look's colours by name: the pad's legend, and the way in to one colour's exact values */
+.yours { margin-top: 10px; }
+.yours .tones { flex-wrap: wrap; gap: 2px; margin-inline: -8px; }
+.yours .tone { flex: none; flex-direction: row; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-radius: 7px; transition: background .15s; }
+.yours .tone u { flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in oklch, var(--b) 42%, transparent); outline: 0; transform: none; }
+.yours .tone span { font-size: 12.5px; }
+.yours .tone:hover { background: color-mix(in oklch, var(--b) 7%, transparent); }
+.yours .tone.on { background: color-mix(in oklch, var(--b) 13%, transparent); }
+.yours .tone-ed { margin: 4px 0 0; padding: 0 0 10px; border-radius: 0; background: none; border-bottom: 1px solid var(--hair); }
+/* Adjust: what tunes a look without changing it, out of the way until asked for. Thin lines, small handles. */
+.disc { display: flex; align-items: center; gap: 6px; height: 28px; margin-top: 8px; padding: 0; font-size: 12.5px; color: var(--b2); transition: color .15s; }
+.disc:hover, .disc.on { color: var(--b); }
+.disc svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .18s; }
+.disc.on svg { transform: rotate(90deg); }
+.adj .line { margin-top: 2px; min-height: 30px; }
+.adj input[type=range] { height: 4px; margin: 0; box-shadow: none; }
+.adj .line:first-child input[type=range] { height: 6px; }
+.adj input[type=range]::-webkit-slider-thumb { width: 12px; height: 12px; border-width: 1.5px; box-shadow: 0 0 0 1px var(--a), 0 1px 3px rgb(0 0 0 / .3); }
+
+/* the looks: a name for each set, a hairline between sets, the strips themselves and nothing round them */
+.lk-looks h3 { margin: 22px 0 0; padding-top: 16px; border-top: 1px solid var(--hair); color: var(--b); }
+.lk-looks h3.mine { margin: 0 0 8px; padding-top: 0; border-top: 0; min-height: 28px; gap: 4px; }
+.lk-looks .pairs + h3.mine { margin-top: 16px; }
+.lk-looks h3.mine .opt:first-of-type { margin-left: auto; }
+.lk-looks h3.mine .opt { height: 24px; padding: 0 8px; font-size: 12px; font-weight: 400; }
+.lk-mine:empty + h3 { margin-top: 0; padding-top: 0; border-top: 0; }
+.lk-looks h4.mood { margin: 12px 0 6px; }
+
+/* Settings: one group at a time, each setting a row (its name, one plain line, its control), hairlines between */
+.lk-set { max-width: 700px; }
+.srow, .sblock { padding: 16px 0; border-top: 1px solid var(--hair); }
+.lk-set section > :first-child { border-top: 0; padding-top: 2px; }
+.srow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; }
+.stxt { flex: 1 1 250px; min-width: 0; display: grid; gap: 3px; }
+.stxt b { font-size: 14px; font-weight: 600; }
+.stxt span { font-size: 12.5px; line-height: 1.45; color: var(--b2); overflow-wrap: anywhere; }
+.sctl { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sctl:empty { display: none; }
+.sblock h3.fhead { margin: 0 0 10px; font-size: 14px; color: var(--b); }
+.look p.keyhead { margin: 2px 0 8px; min-height: 24px; font-size: 12.5px; }
+.look .keys { gap: 0; }
+.look .keys > :nth-child(even) { padding-left: 24px; }
+.look .keys > * { padding-block: 8px; border-top: 1px solid var(--hair); }
+.look .keys > :nth-child(-n+2) { border-top: 0; }
+.look .keys .kbd { margin: 0; padding-right: 0; border-radius: 0; justify-self: stretch; color: var(--b); }
+.look .keys .kbd:hover, .look .keys .kbd:focus-visible { background: none; color: var(--c); }
+.look .keys .kbd.grab { background: none; }

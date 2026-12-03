@@ -55,7 +55,7 @@
   const FENCE_MINH = 108; // and its least height: its name and one row of small tiles
   const SIZES = { s: 32, m: 40, l: 50 };
   // The pictures home can sit on (ui/wallpapers/<key>.jpg); '' is none, the plain Look.
-  const WALLS = { launch: 'Launch', orbital: 'Orbital', monolith: 'Monolith', harbor: 'Harbor Mist', caldera: 'Caldera' };
+  const WALLS = { launch: 'Launch', yosemite: 'Yosemite', dolomites: 'Dolomites', faroe: 'Faroe Cliffs', orbital: 'Orbital', monolith: 'Monolith', harbor: 'Harbor Mist', caldera: 'Caldera' };
   // A pinned site as it is stored: its name, its address, and the icon it had where it was picked (if it had one).
   const pinOf = (x) => (x.icon ? { name: x.name, url: x.url, icon: String(x.icon) } : { name: x.name, url: x.url });
   const layoutOf = (v) => {
