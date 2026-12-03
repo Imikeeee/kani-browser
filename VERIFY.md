@@ -17,7 +17,23 @@ Quick:   node -e "new Function(require('fs').readFileSync('ui/wild.js','utf8'))"
 - Claude and shadow roots: --do=shadow --hidden=1 (tools/shadow-test.html) prints what read, the screen and controls
   find inside open roots, and that a click and typing in them reached the page.
 
+## Tabs load, start-up time
+- A new tab really loads (12-03): `npx electron . --shot=<png> --hidden=1 --do=tabload [--via=bar|link|bg|lazy|sleep]
+  [--to=<url>] [--material=clear]` prints TABLOAD lines 0.3, 1.5, 4 and 8 s after the tab is asked for; `"ok":true` by
+  the last one means its page arrived, is shown at full size, has words and has drawn, and no cover or home is left
+  over it. `--via=lazy` needs `--lazy=1` and no `--open` (tabs from last time that load when first looked at).
+- Start-up: a `--do=bench` run prints BENCH marks in ms since the process began (main-start, app-ready, data-loaded,
+  window-made, ui-ready, ready-to-show, ui-paint). An empty Electron window on this PC is ready-to-show at ~290 ms
+  (the graphics process takes ~230 ms to start, nothing in Kani can shorten that); Kani was 405, is ~350 (12-03).
+
 ## Breakages (trigger -> check, date)
+- many tabs made at once (start-up) -> one state to the UI, not one per tab (main.js holdPush): until the last one
+  said which tab you are on the UI took each for "no tab", built home and the bar and put them away again, 56 ms
+  later to the first picture and a flash of home (12-03)
+- a site with a service worker (X, YouTube) -> its page's requests reach shield.js with no tab at all (no webContents,
+  no webContentsId, only a referrer), the page's own address included; anything that asks "which page is this for"
+  must fall back on the referrer (shield.js topOf), or the site's own calls are judged as a stranger's and stopped.
+  tools/shields-test.js has both rules (12-03)
 - a second webRequest.onBeforeRequest on one session -> it replaces the first without a word (shield.js's replaced
   main.js's, so URL tracker stripping never ran until Dec 1); what must see a page address first goes through shield.first (Dec 1)
 - fingerprint noise -> an empty iframe gets no preload from Electron (its clean functions gave the real fingerprint), and

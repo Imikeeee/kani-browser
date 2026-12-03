@@ -34,8 +34,13 @@ const site = (u) => {
 // page's, so a site's own first calls looked like another company's and were stopped (X's viewer_context.json:
 // the page then sat half loaded until a refresh). The address of the page being fetched is kept from its own
 // request, which always comes first.
+// A request with no page at all (12-03): on a site with a service worker (X, YouTube), what the page asks for goes
+// out through the worker, and Electron names no tab for it, the page's own address included (so that address is
+// never seen here either: the tab kept the last site's, or none in a new tab). Such a request says where it comes
+// from itself (its referrer: the page, or the worker's script), and that stands in for the page.
 const tops = new Map(); // webContents id -> address of the page it is loading or showing
 const topOf = (d) => {
+  if (d.webContentsId == null) return (!d.webContents && /^https?:/.test(d.referrer || '') && d.referrer) || '';
   if (d.resourceType === 'mainFrame') tops.set(d.webContentsId, d.url);
   return tops.get(d.webContentsId) || (d.webContents && d.webContents.getURL()) || '';
 };
@@ -244,7 +249,9 @@ async function build(file) {
   engine.onBeforeRequest = (d, cb) => {
     let through = true; // a tab that closed meanwhile can not be asked: its request goes on unchecked
     try {
-      through = !!(allow(d.url) || ownSite(d) || (d.webContents && (skip(d.webContents) || paused(d.webContents, topOf(d)))));
+      // first, so a page that is let through for its address (a sign-in) is still noted as its tab's page
+      const top = topOf(d);
+      through = !!(allow(d.url) || ownSite(d) || (d.webContents ? skip(d.webContents) || paused(d.webContents, top) : !!top && paused(null, top)));
     } catch {}
     return through ? cb({}) : before(d, cb);
   };
@@ -354,8 +361,15 @@ async function rebuild(urls, fresh) {
   return { ok: !r.errors.length, count: builtIn() + r.loaded, filters: r.filters, error: r.errors.join('; ') };
 }
 
-// A new page starts counting from nothing.
-const reset = (id) => pages.delete(id);
+// A new page starts counting from nothing. url: the page that has just arrived in that tab. It is the tab's page
+// from now on, also when its own request was never seen here (a service worker answered it, or it came out of
+// Back's kept pages): the tab would go on being judged as the site it was on before.
+const reset = (id, url) => {
+  pages.delete(id);
+  if (url) tops.set(id, url);
+};
+// A closed tab's page is forgotten.
+const gone = (id) => (pages.delete(id), tops.delete(id));
 const count = (id) => (pages.has(id) ? pages.get(id).n : 0);
 function stats(id) {
   const p = pages.get(id);
@@ -369,4 +383,4 @@ const also = (ses) => {
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBefore);
   ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeaders);
 };
-module.exports = { init, also, refresh, httpsOnly, reset, count, stats, first, again, settle, site, topOf, HOLD_MS, HIDE };
+module.exports = { init, also, refresh, httpsOnly, reset, gone, count, stats, first, again, settle, site, topOf, ownSite, HOLD_MS, HIDE };

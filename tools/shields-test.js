@@ -210,6 +210,21 @@ app.whenReady().then(async () => {
     check('rule: localhost, LAN, .local, other ports and form posts stay', stays.every((u) => R(u) === null) && R('http://example.com/', 'POST') === null, stays.filter((u) => R(u) !== null).join(' '));
     check('rule: off when Shields is off', harden.rewrite({ url: 'http://example.com/', method: 'GET', id: 1, webContents: { id: 9999 } }, false, null) === null);
 
+    // ---- 2b. whose request it is (shield.js topOf, ownSite)
+    // On a site with a service worker (X, YouTube) a page's requests leave through the worker and Electron names no
+    // tab for them; they say only where they come from. Before 12-03 none of them counted as the site's own.
+    const call = (url, referrer, more = {}) => shield.ownSite({ resourceType: 'xhr', url, referrer, ...more });
+    check("own site: a call through the site's service worker (no tab named) is its own, another company's is not",
+      call('https://x.com/i/api/1.1/graphql/viewer_context.json', 'https://x.com/home') && call('https://api.x.com/live', 'https://x.com/sw.js') &&
+      !call('https://ads.example/pixel', 'https://x.com/home') && !call('https://x.com/a', '') && !call('https://x.com/a', 'chrome-extension://abc/'));
+    // a tab that was on one site and is now on another, whose own request was never seen (the worker answered it)
+    shield.topOf({ resourceType: 'mainFrame', webContentsId: 77001, url: 'https://www.youtube.com/' });
+    const stale = call('https://api.x.com/1', '', { webContentsId: 77001 });
+    shield.reset(77001, 'https://x.com/home');
+    const fresh = call('https://api.x.com/1', '', { webContentsId: 77001 }) && !call('https://www.youtube.com/x', '', { webContentsId: 77001 });
+    shield.gone(77001);
+    check('own site: a tab is judged by the page that arrived in it, and forgotten when it closes', !stale && fresh && shield.topOf({ resourceType: 'xhr', webContentsId: 77001, url: 'https://x.com/a' }) === '');
+
     // Electron keeps one onBeforeRequest per session: the last
     const sesX = session.fromPartition('one-listener');
     const fired = [];

@@ -67,7 +67,9 @@ const SHOT = arg('shot');
 const BENCH = !!SHOT && arg('do') === 'bench';
 const benchNet = { seen: 0, blocked: 0 };
 const benchSeen = (d, err) => /^https?:/.test(d.url) && (benchNet.seen++, err === 'net::ERR_BLOCKED_BY_CLIENT' && benchNet.blocked++);
-if (BENCH) console.log('BENCH main-start ' + Math.round(process.uptime() * 1000));
+// Start-up marks for tools/bench.js: ms since the process began, at each step on the way to the first picture.
+const mark = BENCH ? (name) => console.log('BENCH ' + name + ' ' + Math.round(process.uptime() * 1000)) : () => {};
+mark('main-start');
 // --screen=x,y with --shot: the shot window sits on the real screen at that spot, on top (still never focused), and the picture is taken off
 // the screen itself, for what only Windows draws (Clear's blur of the desktop behind).
 const ONSCREEN = SHOT && arg('screen') ? String(arg('screen')) : '';
@@ -1920,7 +1922,12 @@ function snapshot() {
 }
 
 // Every window hears about every change (settings, bookmarks and the look are shared), each with its own tabs.
+// holdPush: while a window's tabs from last time are being made (ui:ready), nothing is sent: every tab made sent the
+// whole state, and until the last of them said which tab you are on, the UI took it for "no tab" and built home
+// and the bar, only to put them away again (a flash of home at every start, and ~80 ms before the first picture).
+let holdPush = 0;
 function push() {
+  if (holdPush) return;
   each(() => win.webContents.send('state', snapshot()));
   saveState();
 }
@@ -2029,7 +2036,8 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   view.setVisible(false);
 
   const wc = view.webContents;
-  wc.once('destroyed', () => tabs.get(id) === t && (enter(t.w), closeTab(id)));
+  const wcId = wc.id;
+  wc.once('destroyed', () => (shield.gone(wcId), tabs.get(id) === t && (enter(t.w), closeTab(id))));
   fitUA(wc);
   if (wc.session === session.defaultSession) pass.addTab(wc, win); // the extension lives in the shared session only
   // whatever the page does is about the window it is in (a tab can move to another one)
@@ -2050,7 +2058,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     if (wc.getZoomLevel() !== z) wc.setZoomLevel(z);
     if (t.phone) emulate(wc);
     if (t.twin) twinFollow(t);
-    shield.reset(wc.id);
+    shield.reset(wc.id, wc.getURL());
     t.errs = [];
     t.errN = 0;
     trStop(t);
@@ -3990,7 +3998,7 @@ function createWindow(init = {}) {
     layoutViews();
   });
   W.once('ready-to-show', () => {
-    if (BENCH) console.log('BENCH ready-to-show ' + Math.round(process.uptime() * 1000));
+    mark('ready-to-show');
     setImmediate(painted);
     if (SHOT) {
       // --hidden=1: never shown at all (Sean may be gaming); logs only, pages and the UI still load
@@ -4343,10 +4351,12 @@ function setupIpc() {
     });
 
   on('ui:ready', () => {
-    if (BENCH) console.log('BENCH ui-ready ' + Math.round(process.uptime() * 1000));
+    mark('ui-ready');
     // A window opens with the tabs it had last time (only once: a reloaded UI keeps what it has).
     const init = here.init || {};
     here.init = null;
+    holdPush++;
+    try {
     if (!order.length && init.restore) {
       const list = SHOT && init.first
         ? arg('open') ? [{ url: arg('open') }] : ['https://en.wikipedia.org/wiki/Web_browser', 'https://news.ycombinator.com', 'https://proton.me/pass', 'https://motion.dev'].map((url) => ({ url }))
@@ -4358,7 +4368,7 @@ function setupIpc() {
         const pin = !!s.pin && !!s.url;
         const group = s.group && !pin ? (groups[s.group] = groups[s.group] || nextGroup++) : 0;
 
-        const made = createTab(s.url, { activate: false, lazy: !SHOT && i !== (init.active || 0), title: s.title || '', group, pin, ws: typeof s.ws === 'string' && known.has(s.ws) ? s.ws : 'main' });
+        const made = createTab(s.url, { activate: false, lazy: (!SHOT || !!arg('lazy')) && i !== (init.active || 0), title: s.title || '', group, pin, ws: typeof s.ws === 'string' && known.has(s.ws) ? s.ws : 'main' });
         if (s.color) tabs.get(made).color = String(s.color);
       });
       tidyGroups();
@@ -4383,6 +4393,9 @@ function setupIpc() {
       // Opened by double-clicking a file: that file is the tab you land on.
       const first = SHOT || !init.first ? null : handed(process.argv);
       if (first) createTab(first);
+    }
+    } finally {
+      holdPush--;
     }
     push();
   });
@@ -5562,6 +5575,13 @@ function shotRun() {
         const mb = (kb) => Math.round(kb / 1024);
         const byType = {};
         for (const p of m) byType[p.type] = (byType[p.type] || 0) + mb(p.memory.workingSetSize);
+        // the UI's own clock, moved onto the process's: when its page was asked for, parsed, and first drawn
+        const ui = await win.webContents.executeJavaScript("(() => { const n = performance.getEntriesByType('navigation')[0] || {}; const p = Object.fromEntries(performance.getEntriesByType('paint').map((e) => [e.name, e.startTime])); return { origin: performance.timeOrigin, parsed: n.domInteractive, scripts: n.domContentLoadedEventEnd, loaded: n.loadEventEnd, paint: p['first-paint'], content: p['first-contentful-paint'] }; })()").catch(() => null);
+        if (ui) {
+          const off = ui.origin - (Date.now() - process.uptime() * 1000);
+          for (const k of ['parsed', 'scripts', 'loaded', 'paint', 'content']) console.log('BENCH ui-' + k + ' ' + Math.round(off + (ui[k] || 0)));
+          console.log('BENCH ui-asked ' + Math.round(off));
+        }
         const sh = t ? shield.stats(t.view.webContents.id) : null;
         console.log('BENCH result ' + JSON.stringify({
           processes: m.length,
@@ -5575,6 +5595,69 @@ function shotRun() {
         }));
         app.exit(0);
       }, +arg('at') || 8000);
+    }
+    // --do=tabload: Ctrl+T, then an address typed into the bar (--to, example.com if not given), as the UI sends them.
+    // Prints NEWTAB lines: what the tab and its page are 0.3, 1.5, 4 and 8 s after Enter. "ok" must be true by the last.
+    // --via=link opens it the way a page's target=_blank link does, --via=bg the way a middle click does.
+    else if (act === 'tabload') {
+      const to = arg('to') || 'https://example.com/';
+      const via = arg('via') || 'bar';
+      const t0 = +arg('at') || 5000;
+      let id = 0;
+      const look = async (ms) => {
+        const t = tabs.get(id);
+        if (!t) return console.log('TABLOAD', ms, 'no tab', JSON.stringify({ ok: false, activeId, order, urls: order.map((x) => tabs.get(x).url) }));
+        const wc = t.view.webContents;
+        const page = await Promise.race([wc.executeJavaScript("({ ready: document.readyState, words: (document.body ? document.body.innerText : '').length, opacity: getComputedStyle(document.documentElement).opacity, kin: document.documentElement.hasAttribute('data-kin') })", true).catch((e) => 'error ' + e), new Promise((r) => setTimeout(() => r('no answer'), 1000))]);
+        const uiNow = await win.webContents.executeJavaScript('({ ui, covers: [...covers], home: !homeEl.hidden, bar: !barEl.hidden })').catch((e) => 'error ' + e);
+        const b = t.view.getBounds();
+        // what the page has really drawn: how many of 400 points across its picture differ from its first one
+        const img = await Promise.race([wc.capturePage().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+        let drawn = -1;
+        if (img && !img.isEmpty()) {
+          const { width, height } = img.getSize();
+          const px = img.toBitmap();
+          drawn = 0;
+          for (let i = 0; i < 400; i++) {
+            const o = (Math.floor(((i % 20) + 0.5) * height / 20) * width + Math.floor((Math.floor(i / 20) + 0.5) * width / 20)) * 4;
+            if (px[o] !== px[0] || px[o + 1] !== px[1] || px[o + 2] !== px[2] || px[o + 3] !== px[3]) drawn++;
+          }
+        }
+        const ok = (via === 'lazy' || via === 'sleep' ? wc.getURL() === t.url && isWeb(t.url) : wc.getURL().startsWith(to.slice(0, 12))) && !wc.isLoading() && t.view.getVisible() && b.width > 100 && b.height > 100 && page && page.ready === 'complete' && page.words > 0 && +page.opacity === 1 && !cover && uiNow && !uiNow.home && !uiNow.covers.length;
+        console.log('TABLOAD', ms, JSON.stringify({ ok, drawn, active: activeId === id, url: t.url, at: wc.getURL(), loading: wc.isLoading(), visible: t.view.getVisible(), bounds: b, cover, lazy: t.lazy, painted: t.painted, page, ui: uiNow }));
+      };
+      setTimeout(async () => {
+        if (via === 'bar') {
+          newTab();
+          await new Promise((r) => setTimeout(r, +arg('think') || 1200));
+          id = activeId;
+          console.log('TABLOAD blank', JSON.stringify({ id, order, url: tabs.get(id) && tabs.get(id).url }));
+          await win.webContents.executeJavaScript(`goTo(${JSON.stringify(to)})`);
+        } else if (via === 'lazy' || via === 'sleep') {
+          // a tab from last time that has not loaded yet (run with --lazy=1 and no --open), or one put to sleep
+          id = order[1];
+          if (via === 'sleep') {
+            activate_(id);
+            await new Promise((r) => setTimeout(r, 3000));
+            activate_(order[0]);
+            sleepNow([id]);
+            await new Promise((r) => setTimeout(r, +arg('think') || 1200));
+          }
+          console.log('TABLOAD before', JSON.stringify({ lazy: tabs.get(id).lazy, asleep: !!tabs.get(id).asleep, at: tabs.get(id).view.webContents.getURL() }));
+          await win.webContents.executeJavaScript(`api.send('tab:activate', ${id})`);
+        } else if (via === 'bg') {
+          go({ text: to, newTab: true, bg: true });
+          id = order[order.indexOf(activeId) + 1];
+          await new Promise((r) => setTimeout(r, +arg('think') || 1200));
+          activate_(id);
+        } else {
+          const n = order.length;
+          await tabs.get(activeId).view.webContents.executeJavaScript(`(() => { const a = document.createElement('a'); a.href = ${JSON.stringify(to)}; a.target = '_blank'; a.textContent = 'x'; document.body.append(a); a.click(); })()`, true);
+          await new Promise((r) => setTimeout(r, 300));
+          id = order.length > n ? activeId : 0;
+        }
+        for (const ms of [300, 1500, 4000, 8000]) setTimeout(() => look(ms), ms);
+      }, t0);
     }
     else if (act === 'probe') {
       // --look=tint|reader: that look on the first page's site, to measure what it does
@@ -6218,6 +6301,7 @@ function otherCompany(d, origin) {
 }
 
 app.whenReady().then(async () => {
+  mark('app-ready');
   Menu.setApplicationMenu(null);
   setupSes = (ses) => {
   // Kani Shields: tracking parameters come off a page's address and http becomes https before the request leaves.
@@ -6453,6 +6537,7 @@ app.whenReady().then(async () => {
     }).catch(() => {});
   }, 800);
   loadData();
+  mark('data-loaded');
   try {
     ses.setSpellCheckerEnabled(true);
     ses.setSpellCheckerLanguages(['en-US']);
@@ -6475,6 +6560,7 @@ app.whenReady().then(async () => {
   } else {
     const wantRestore = settings.restoreSession !== false;
     const first = createWindow({ restore: wantRestore, first: true, tabs: wantRestore ? saved.tabs : [], active: wantRestore ? saved.active : 0, trees: wantRestore ? saved.trees : {}, ws: wantRestore ? saved.ws : undefined, bounds: saved.bounds, max: saved.max });
+    mark('window-made');
     edgeWatch();
     // The other windows from last time, each where it was.
     if (wantRestore) for (const m of SHOT ? [] : saved.more || []) if (m && Array.isArray(m.tabs) && m.tabs.length) createWindow({ restore: true, ...m, first: false });
@@ -6669,7 +6755,8 @@ function claudeHalt() {
   each((w) => w.win.webContents.send('cmd', 'say', 'Claude stopped. Your browser is Off for Claude until you turn it On in the Claude panel.'));
 }
 if (!SHOT) {
-  app.whenReady().then(() => {
+  // After the window's first picture: Claude's door (claude.js and its local server) is not part of drawing it.
+  app.whenReady().then(() => firstPaint).then(() => {
     claude.open(file('claude-door.json'), claudeHooks());
     for (const k of ['Pause', 'Scrolllock']) globalShortcut.register(k, claudeHalt);
   });
