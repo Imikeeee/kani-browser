@@ -120,12 +120,18 @@ asks for something new. Order inside a section = build order.
       send-as addresses; under 1040px it folds back into the account and folder buttons. The list wears a head
       (where you are, how much is new, Gmail's tabs). The open message is one card: subject, sender's letter, name
       and address, To, the account, the time, a toolbar of pictures with words (words drop off as it narrows), files
-      as one line each. Nothing open says "Select a message to read". Check: `--do=mailtest` (message 3 is a
+      as one line each. Check: `--do=mailtest` (message 3 is a
       newsletter, 2 plain words), docked: `--uijs="movePanel('mail','right')"`.
 - [x] A message is always readable (11-30): the look's ground and ink go over whatever the sender set (main.js
       `mailStyle`, a cascade layer plus `mailCalm` for !important written on the parts themselves). Original in the
       toolbar shows it the sender's way on white paper, kept per sender (`kani_mail_orig`).
 - [x] Snooze (B, a button, or the list menu): gone until later today, tomorrow 8, the weekend or next week, then back at the top marked Back. A Snoozed row lists what is waiting. Kept on this computer only.
+- [x] One layout (12-03, unseen on real mail and in real Clear): Stream and Command are gone, the three columns are
+      Mail. Labels sit behind one row in the side column that opens (closed until asked for, kept in
+      `kani_mail_labels_open`). The reader is never empty: the first message opens with Mail, a folder, an account or
+      a search, and the next one after Archive, Delete or Snooze (opening marks it read at the provider). Rows: an
+      unread dot at the left edge, Archive, Delete, Star, Read on hover; what was done shows as a line over the foot of
+      the list with Undo at once, before the provider answers. Search sits over the list, above Gmail's tabs.
 - [ ] Outlook and iCloud accounts.
 
 ## Tabs

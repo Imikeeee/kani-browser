@@ -455,60 +455,52 @@ button.feat:hover { background: var(--a2); }
 /* ---------- mail ---------- */
 
 .mail header p { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mailbox { flex: 1; min-height: 0; display: grid; grid-template-columns: 176px minmax(250px, 36%) minmax(0, 1fr); }
-/* The side column: accounts, then where to look (inbox and Gmail's tabs, the other folders, labels). Rows of
-   words; the one you are in is set heavier on a quiet ground. */
-.mailbox .left { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--a3); }
-.flip { display: flex; flex-direction: column; gap: 1px; padding: 0 0 16px; }
-/* An account's own colour: a bar on its button and down the side of its mail. */
-.mbar .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border-radius: 8px; background: var(--a2); }
-.mbar .swatches button { width: 20px; height: 20px; border-radius: 50%; outline: 2px solid transparent; outline-offset: 2px; transition: transform .15s; }
-.mbar .swatches button:hover { transform: scale(1.15); }
-.mbar .swatches button.sel { outline-color: var(--b); }
-.mbar .swatches .none { background: linear-gradient(135deg, transparent 45%, var(--b2) 45% 55%, transparent 55%), var(--a3); }
-.mlist { flex: 1; overflow: hidden auto; padding: 0 8px 20px 8px; }
-/* A row reads top to bottom: who and when, what it is about and which address it came to, then its first
-   words. Mail you have not read is set heavier and brighter; nothing else marks it. */
-/* A message row: the sender's letter on a colour of their own, then sender, subject and preview. Unread rows carry a
-   dot in the accent and full-strength words; read ones step back. Starred ones show the star. */
-.mrow { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; padding: 10px 12px 11px 12px; margin-bottom: 2px; border-radius: 10px; cursor: pointer; color: var(--b2); line-height: 1.4; }
+/* One layout: the list beside a full-height reader, and with room to spare a side column before them (below). */
+.mailbox { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 40%) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-top: 1px solid var(--mline); }
+.mailbox .left { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--mline); }
+.mlist { flex: 1; min-height: 0; overflow: hidden auto; padding: 6px 10px 24px; }
+/* A row reads top to bottom in three lines: who and when, what it is about (and which address it came to), then
+   its first words, one line, quieter. The sender's letter sits on a colour of their own. Unread mail has a dot in
+   the accent at the row's left edge and full-strength words; read mail steps back. Starred mail shows the star. */
+.mrow { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 11px; padding: 10px 12px 11px 22px; margin-bottom: 1px; border-radius: 10px; cursor: pointer; color: var(--b2); line-height: 1.4; }
 .mrow > .top, .mrow > .sub, .mrow > .pre { grid-column: 2; }
+.mrow.new::before { content: ''; position: absolute; left: 8px; top: 17px; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 /* The sender's letter on a colour of their own: in the list, and at the head of the open message. */
 .mail .av { position: relative; flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; line-height: 1; color: oklch(.24 .05 var(--t)); background: oklch(.74 .12 var(--t)); }
-.mrow .av { grid-row: 1 / span 3; align-self: start; margin-top: 2px; }
-/* which account it came to, when All mixes several: a spot of the account's colour on the letter */
-.mrow .av .dot { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--a); }
-.mrow.new .top b::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 9px 1px 3px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in oklch, var(--c) 24%, transparent); vertical-align: middle; }
-.mrow:not(.new) .sub span { color: var(--b2); }
-.mrow.starred .star { color: var(--c); }
-/* What can be done to a message from the list, over its time while the pointer is on the row. */
-.mrow .acts { position: absolute; top: 7px; right: 8px; display: none; gap: 1px; padding: 3px; border-radius: 9px; background: color-mix(in oklch, var(--a) 84%, var(--b)); box-shadow: 0 0 0 1px color-mix(in oklch, var(--b) 14%, transparent), 0 6px 14px -6px rgb(0 0 0 / .5); }
-.mrow:hover .acts { display: flex; }
-.mrow:hover > .top time, .mrow:hover > .sub i { visibility: hidden; }
-.mrow .acts button { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--b2); cursor: pointer; }
-.mrow .acts button:hover { background: color-mix(in oklch, var(--b) 14%, transparent); color: var(--b); }
-.mrow .acts svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.mrow.starred .acts .st svg { fill: var(--c); stroke: var(--c); }
-.mrow:hover { background: color-mix(in oklch, var(--b) 6%, transparent); }
-.mrow .top, .mrow .sub { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
-.mrow .top b { flex: 1; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--b); }
-.mrow time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.mrow .av { grid-row: 1 / span 3; align-self: start; width: 34px; height: 34px; margin-top: 2px; font-size: 14px; }
+.mrow .top, .mrow .sub { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.mrow .top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--b2); }
+.mrow time { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mrow .sub { font-size: 13.5px; }
+.mrow .sub span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--b2); }
+.mrow .sub i { flex: none; max-width: 34%; overflow: hidden; text-overflow: ellipsis; font-style: normal; font-size: 11.5px; }
+.mrow .pre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; opacity: .72; }
 .mrow .clip { flex: none; align-self: center; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
-.mrow .sub span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.mrow .sub i { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-style: normal; font-size: 12px; }
-.mrow .pre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; opacity: .78; }
-.mrow.new { background: color-mix(in oklch, var(--b) 6%, transparent); box-shadow: inset 3px 0 0 var(--c); }
+.mrow .star { flex: none; align-self: center; width: 13px; height: 13px; fill: currentColor; }
+.mrow.starred .star { color: var(--c); }
 .mrow.new .top b { font-weight: 700; color: var(--b); }
-.mrow.new .sub span { font-weight: 700; color: var(--b); }
+.mrow.new .sub span { font-weight: 600; color: var(--b); }
 .mrow.new time { color: var(--c); font-weight: 600; }
-.mrow:not(.new) { opacity: .62; }
+.mrow:not(.new) { opacity: .66; }
 .mrow:not(.new):hover, .mrow:not(.new).sel { opacity: 1; }
-.mrow:not(.new) .top b { font-weight: 400; color: var(--b2); }
-.mrow:not(.new) .sub span { font-weight: 400; color: var(--b2); }
+.mrow:hover { background: color-mix(in oklch, var(--b) 6%, transparent); }
 /* The one being read: the accent as a quiet wash and a fine ring, its words left as they are. */
 .mrow.sel, .mrow.sel:hover { background: color-mix(in oklch, var(--c) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 42%, transparent); }
-.mrow.sel.new { box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px color-mix(in oklch, var(--c) 42%, transparent); }
-.mrow .star { flex: none; align-self: center; width: 13px; height: 13px; fill: currentColor; }
+/* What can be done to a message without opening it (archive, delete, star, read or unread), over its time while the
+   pointer is on the row. Each shows in the list at once; the provider is told behind it. */
+.mrow .acts { position: absolute; top: 6px; right: 8px; display: none; gap: 1px; padding: 2px; border-radius: 8px; background: color-mix(in oklch, var(--a) 84%, var(--b)); box-shadow: 0 0 0 1px color-mix(in oklch, var(--b) 12%, transparent), 0 6px 14px -8px rgb(0 0 0 / .5); }
+.mrow:hover .acts { display: flex; }
+.mrow:hover > .top time, .mrow:hover > .sub i { visibility: hidden; }
+.mrow .acts button { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--b2); cursor: pointer; }
+.mrow .acts button:hover { background: color-mix(in oklch, var(--b) 14%, transparent); color: var(--b); }
+.mrow .acts svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.mrow.starred .acts .st svg { fill: var(--c); stroke: var(--c); }
+/* What was just done, over the foot of the list for a few seconds, with Undo. */
+.mtoast { position: absolute; z-index: 3; left: 50%; bottom: 14px; translate: -50% 0; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); height: 36px; padding: 0 5px 0 14px; border-radius: 18px; font-size: 13px; white-space: nowrap; color: var(--b); background: color-mix(in oklch, var(--a) 84%, var(--b)); box-shadow: 0 0 0 1px color-mix(in oklch, var(--b) 14%, transparent), 0 10px 24px -10px rgb(0 0 0 / .55); transition: opacity .16s, translate .16s; }
+@starting-style { .mtoast { opacity: 0; translate: -50% 8px; } }
+.mtoast span { min-width: 0; padding-right: 9px; overflow: hidden; text-overflow: ellipsis; }
+.mtoast button { flex: none; height: 26px; padding: 0 11px; border-radius: 13px; color: var(--c); font-weight: 600; }
+.mtoast button:hover { background: color-mix(in oklch, var(--c) 16%, transparent); }
 /* To, Cc, Bcc: the people picked sit in the field, the ones offered hang under it. */
 .field.ppl { position: relative; }
 .rcpt { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 41px; padding: 6px 8px; border-radius: 8px; background: var(--a2); cursor: text; }
@@ -538,106 +530,47 @@ button.feat:hover { background: var(--a2); }
 .field input, .field textarea { width: 100%; padding: 10px 12px; border-radius: 8px; background: var(--a2); color: var(--b); font: inherit; line-height: 1.5; user-select: text; resize: vertical; }
 .field input:focus, .field textarea:focus { outline: 2px solid var(--c); }
 button:disabled { opacity: .5; }
-@container (max-width: 700px) { .mailbox { grid-template-columns: minmax(0, 1fr); grid-template-rows: 40% minmax(0, 1fr); } .mailbox .left { border-right: 0; border-bottom: 1px solid var(--a3); } .mpane { padding-top: 16px; } }
+@container (max-width: 700px) { .mailbox { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48% minmax(0, 1fr); } .mailbox .left { border-right: 0; border-bottom: 1px solid var(--mline); } }
 
-/* ---------- mail layouts: Stream, Split, Command ----------
-   One header (the layout pill, what is going on, Refresh, Compose), one bar under it (accounts, where to look,
-   search), then the list and the reader. Fills are the page's own ink at low strength, so Clear stays glass. */
+/* ---------- mail: the header and the head of the list ----------
+   The header is calm: Mail, what is going on, then Refresh and Compose. Everything that narrows the list (which
+   account and folder when the side column has no room, search, Gmail's tabs) sits at the top of the list it
+   narrows. Fills are the page's own ink at low strength, so Clear stays glass. */
 .mhead { align-items: center !important; flex-wrap: wrap; row-gap: 10px; }
 .mhead h1 { flex: none; }
-.mhead .mlay { flex: none; }
 .mhead > p { flex: 1 1 120px; min-width: 0; font-size: 12.5px; }
-@container (max-width: 560px) { .mhead > p { order: 9; flex-basis: 100%; } .mhead .mlay { margin-right: auto; } }
-.mbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 28px 12px; }
-.dock .mbar { padding-inline: 18px; }
-.macct { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.mpill, .mdrop, .mfold { display: inline-flex; align-items: center; gap: 7px; height: 30px; max-width: 220px; padding: 0 12px; border-radius: 15px; color: var(--b2); font-size: 13px; white-space: nowrap; background: color-mix(in oklch, var(--b) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 10%, transparent); transition: background .15s, color .15s; }
-.mpill span, .mdrop span, .mfold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mpill:hover, .mdrop:hover, .mfold:hover { background: color-mix(in oklch, var(--b) 11%, transparent); color: var(--b); }
-.mpill.sel { background: var(--c); color: var(--a); box-shadow: none; font-weight: 600; }
-.mpill em, .mdrop em, .mfold em { font-style: normal; font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: .75; }
-.mpill.add { width: 30px; padding: 0; justify-content: center; font-size: 16px; }
-.mpill .edit, .mdrop .edit { width: 140px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--a); color: var(--b); font: inherit; }
-.mdrop, .mfold { border-radius: 8px; }
-.mdrop span { color: var(--b); font-weight: 600; }
-.caret { font-size: 10px; opacity: .6; }
-.mail .dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--acct, color-mix(in oklch, var(--b) 35%, transparent)); }
-.mpill.sel .dot { box-shadow: 0 0 0 1.5px var(--a); }
-.mfind { flex: 1 1 160px; min-width: 120px; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--b2); cursor: text; background: color-mix(in oklch, var(--b) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 10%, transparent); }
-.mfind:focus-within { color: var(--b); background: color-mix(in oklch, var(--b) 10%, transparent); box-shadow: inset 0 0 0 1.5px var(--c); }
-.mfind svg { flex: none; width: 15px; height: 15px; }
-.mbar .mfind .msearch, .mbar .mfind .msearch:focus { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
-.mbar .swatches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 15px; background: color-mix(in oklch, var(--b) 8%, transparent); }
-.mrail .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 7px 10px; border-radius: 10px; background: color-mix(in oklch, var(--b) 8%, transparent); }
-.mrail .swatches button { width: 18px; height: 18px; border-radius: 50%; outline: 2px solid transparent; outline-offset: 2px; }
-.mrail .swatches button.sel { outline-color: var(--b); }
-.mrail .swatches .none { background: linear-gradient(135deg, transparent 45%, var(--b2) 45% 55%, transparent 55%), var(--a3); }
 .mhead .mcompose { gap: 8px; padding: 0 14px 0 12px; font-weight: 600; }
 .mhead .mrefresh { gap: 7px; }
 .mhead .mcompose svg, .mhead .mrefresh svg { width: 15px; height: 15px; }
 @container (max-width: 560px) { .mhead .mrefresh span { display: none; } }
-
-.mailbox[data-lay] { position: relative; grid-template-rows: minmax(0, 1fr); border-top: 1px solid color-mix(in oklch, var(--b) 9%, transparent); }
-.mailbox[data-lay] .left { border-right: 0; border-bottom: 0; }
-.mailbox[data-lay] .mlist { padding: 8px 12px 24px; }
+.mpick { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 14px 0; }
+.macct { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.mdrop, .mfold { display: inline-flex; align-items: center; gap: 7px; height: 30px; max-width: 220px; padding: 0 12px; border-radius: 8px; color: var(--b2); font-size: 13px; white-space: nowrap; background: color-mix(in oklch, var(--b) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 10%, transparent); transition: background .15s, color .15s; }
+.mdrop span, .mfold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mdrop:hover, .mfold:hover { background: color-mix(in oklch, var(--b) 11%, transparent); color: var(--b); }
+.mdrop em, .mfold em { font-style: normal; font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: .75; }
+.mdrop .edit { width: 140px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--a); color: var(--b); font: inherit; }
+.mdrop span { color: var(--b); font-weight: 600; }
+.caret { font-size: 10px; opacity: .6; }
+.mail .dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--acct, color-mix(in oklch, var(--b) 35%, transparent)); }
+.mfind { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; margin: 10px 14px 0; padding: 0 12px; border-radius: 8px; color: var(--b2); cursor: text; background: color-mix(in oklch, var(--b) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 10%, transparent); transition: background .15s, color .15s; }
+.mfind:focus-within { color: var(--b); background: color-mix(in oklch, var(--b) 10%, transparent); box-shadow: inset 0 0 0 1.5px var(--c); }
+.mfind svg { flex: none; width: 15px; height: 15px; }
+.mfind .msearch, .mfind .msearch:focus { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+/* An account's own colour, picked from a row of them under its button. */
+:is(.mpick, .mrail) .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 7px 10px; border-radius: 10px; background: color-mix(in oklch, var(--b) 8%, transparent); }
+:is(.mpick, .mrail) .swatches button { width: 18px; height: 18px; border-radius: 50%; outline: 2px solid transparent; outline-offset: 2px; }
+:is(.mpick, .mrail) .swatches button.sel { outline-color: var(--b); }
+:is(.mpick, .mrail) .swatches .none { background: linear-gradient(135deg, transparent 45%, var(--b2) 45% 55%, transparent 55%), var(--a3); }
 .mread { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .mread > .mpane { flex: 1; padding-top: 14px; }
-.mbackbar { display: none; padding: 10px 20px 0; }
-.mback { height: 30px; }
-.mhint { display: none; }
-.mrow .top .dot { display: none; }
-
-/* Split: a breathable list beside a full-height reader. */
-.mailbox[data-lay='split'] { grid-template-columns: minmax(260px, 40%) minmax(0, 1fr); }
-.mailbox[data-lay='split'] .left { border-right: 1px solid color-mix(in oklch, var(--b) 9%, transparent); }
-@container (max-width: 700px) { .mailbox[data-lay='split'] { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42% minmax(0, 1fr); } .mailbox[data-lay='split'] .left { border-right: 0; border-bottom: 1px solid color-mix(in oklch, var(--b) 9%, transparent); } }
-
-/* Stream and Command: the list full width; a message opens over it, with Back. */
-.mailbox:is([data-lay='stream'], [data-lay='command']) { grid-template-columns: minmax(0, 1fr); }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mread { display: none; }
-.mailbox:is([data-lay='stream'], [data-lay='command']).showing .mread { display: flex; }
-.mailbox:is([data-lay='stream'], [data-lay='command']).showing .left { display: none; }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mbackbar { display: block; width: 100%; max-width: 900px; margin: 0 auto; padding: 12px 16px 0; }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mrow .av { display: none; }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mrow .top .dot { display: inline-block; align-self: center; }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mrow.new .top b::before { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px color-mix(in oklch, var(--c) 65%, transparent); }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mrow.new .dot { box-shadow: 0 0 0 2px color-mix(in oklch, var(--acct, var(--c)) 35%, transparent); }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mrow:not(.new) { box-shadow: none; }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mrow.new { background: color-mix(in oklch, var(--b) 6.5%, transparent); box-shadow: inset 3px 0 0 var(--c); }
-
-/* Stream: roomy rows, sender and time, the subject bold, then the first words. */
-.mailbox[data-lay='stream'] .mlist { padding-inline: max(12px, calc((100% - 860px) / 2)); }
-.mailbox[data-lay='stream'] .mrow { grid-template-columns: minmax(0, 1fr); padding: 13px 16px 14px; margin-bottom: 4px; border-radius: 12px; row-gap: 2px; }
-.mailbox[data-lay='stream'] .mrow > .top, .mailbox[data-lay='stream'] .mrow > .sub, .mailbox[data-lay='stream'] .mrow > .pre { grid-column: 1; }
-.mailbox[data-lay='stream'] .mrow .top { gap: 9px; }
-.mailbox[data-lay='stream'] .mrow.new .sub span { font-weight: 700; color: var(--b); }
-.mailbox[data-lay='stream'] .mrow:not(.new) .sub span { font-weight: 400; color: var(--b2); }
-.mailbox[data-lay='stream'] .mrow .pre { font-size: 13px; opacity: .7; }
-.mailbox[data-lay='stream'] .mrow:hover { background: color-mix(in oklch, var(--b) 6%, transparent); }
-.mailbox:is([data-lay='stream'], [data-lay='command']) .mpane { width: 100%; max-width: 900px; margin: 0 auto; }
-
-/* Command: one hairline row per message, grouped by day; keys along the bottom. */
-.mailbox[data-lay='command'] .mlist { padding: 0 12px 16px; }
-.mday { position: sticky; top: 0; z-index: 1; margin: 0; padding: 14px 10px 6px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; color: var(--b2); background: linear-gradient(var(--a) 70%, transparent); }
-body.clear .mday { background: color-mix(in oklch, var(--a) 92%, transparent); }
-.mailbox[data-lay='command'] .mrow { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 10px; margin: 0; border-radius: 0; border-bottom: 1px solid color-mix(in oklch, var(--b) 8%, transparent); line-height: 1; white-space: nowrap; }
-.mailbox[data-lay='command'] .mrow:hover { background: color-mix(in oklch, var(--b) 5%, transparent); border-radius: 6px; }
-.mailbox[data-lay='command'] .mrow.sel { border-radius: 6px; }
-.mailbox[data-lay='command'] .mrow .top, .mailbox[data-lay='command'] .mrow .sub { display: contents; }
-.mailbox[data-lay='command'] .mrow .top b { flex: 0 0 150px; overflow: hidden; text-overflow: ellipsis; }
-.mailbox[data-lay='command'] .mrow .sub span { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; color: var(--b); }
-.mailbox[data-lay='command'] .mrow .sub i { display: none; }
-.mailbox[data-lay='command'] .mrow .pre { flex: 1 1 0; min-width: 0; font-size: 12.5px; opacity: .55; }
-.mailbox[data-lay='command'] .mrow time { order: 9; margin-left: auto; flex: none; font-size: 11.5px; }
-.mailbox[data-lay='command'] .mrow .acts { top: 50%; translate: 0 -50%; }
-@container (max-width: 520px) { .mailbox[data-lay='command'] .mrow .top b { flex-basis: 96px; } .mailbox[data-lay='command'] .mrow .pre { display: none; } .mailbox[data-lay='command'] .mrow .sub span { max-width: none; flex: 1 1 0; } }
-.mailbox[data-lay='command'] .mhint { display: flex; flex-wrap: wrap; gap: 6px 16px; flex: none; padding: 9px 22px 12px; border-top: 1px solid color-mix(in oklch, var(--b) 8%, transparent); font-size: 11.5px; color: var(--b2); }
 .mail kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 3px; padding: 0 4px; border-radius: 4px; font: 600 10.5px/1 inherit; color: var(--b); background: color-mix(in oklch, var(--b) 9%, transparent); box-shadow: inset 0 -1px 0 color-mix(in oklch, var(--b) 14%, transparent); }
 
 /* ---------- mail: the side column, the head of the list, and the reader ----------
-   Split with room for it is three columns: where to look (folders, labels, accounts), the list, the message. Narrower,
-   the side column folds into the folder and account buttons of the bar above. The reader's card and the message
-   under it share one ground (--mcard), a step off the page's, so in any look and in Clear the words have a ground. */
+   With room for it Mail is three columns: where to look (folders, labels behind one row that opens, accounts), the
+   list, the message. Narrower, the side column folds into the account and folder buttons at the top of the list.
+   The reader's card and the message under it share one ground (--mcard), a step off the page's, so in any look and
+   in Clear the words have a ground. */
 .mail { --mcard: color-mix(in oklch, var(--a) 94%, var(--b)); --mline: color-mix(in oklch, var(--b) 10%, transparent); }
 
 .mrail { display: none; min-height: 0; overflow: hidden auto; flex-direction: column; gap: 16px; padding: 10px 10px 16px 14px; border-right: 1px solid var(--mline); }
@@ -659,25 +592,31 @@ body.clear .mday { background: color-mix(in oklch, var(--a) 92%, transparent); }
 .rrow.in { height: 28px; padding-left: 30px; font-size: 12px; }
 .rrow.in .dot { display: none; }
 .rrow .edit { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--a); color: var(--b); font: inherit; }
+/* Labels: one row that opens. Closed it is one line (and the label you are in, if any); open, the labels scroll
+   inside their own part, so folders above and accounts below never leave the column. */
+.mrail .rsec { flex: none; }
+.mrail .rsec.labels { flex: 0 1 auto; min-height: 32px; }
+.mrail .rsec.labels.open { min-height: 128px; }
+.rsec.labels .lbl { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow: hidden auto; }
+.rsec.labels h3 { margin: 8px 10px 3px; }
+.rsec.labels.open .ldisc svg { rotate: 90deg; }
+.ldisc i { flex: none; padding-right: 6px; font-style: normal; font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: .6; }
 
-.mlhead { display: none; flex: none; padding: 12px 22px 6px; }
-.mailbox[data-lay='split'] .mlhead { display: block; }
+.mlhead { display: none; flex: none; padding: 14px 22px 0; }
 .mlhead .lh { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
 .mlhead .lh b { font: 700 18px/1.2 Bahnschrift, 'Segoe UI Variable Display', 'Segoe UI', sans-serif; font-stretch: 75%; color: var(--b); overflow: hidden; text-overflow: ellipsis; }
 .mlhead .lh span { color: var(--b2); font-size: 12.5px; }
-.ltabs { display: flex; gap: 2px; margin: 9px -9px 0; overflow-x: auto; scrollbar-width: none; }
+.ltabs { flex: none; display: flex; gap: 2px; margin: 8px 13px 0; overflow-x: auto; scrollbar-width: none; }
 .ltabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 9px; border-radius: 7px; color: var(--b2); font-size: 12.5px; transition: background .12s, color .12s; }
 .ltabs button:hover { background: color-mix(in oklch, var(--b) 7%, transparent); color: var(--b); }
 .ltabs button.sel { background: color-mix(in oklch, var(--b) 11%, transparent); color: var(--b); font-weight: 600; }
 .ltabs em { font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; opacity: .7; }
-.mailbox[data-lay='split'] .mlist { padding-top: 4px; }
-.mailbox[data-lay='split'] .mrow .sub i { max-width: 34%; font-size: 11.5px; }
 
 @container (min-width: 1040px) {
-  .mailbox[data-lay='split'] { grid-template-columns: 204px minmax(300px, 340px) minmax(0, 1fr); }
-  .mailbox[data-lay='split'] .mrail { display: flex; }
-  .mbar[data-lay='split'] :is(.macct, .mfold) { display: none; }
-  .mbar[data-lay='split'] .mfind { max-width: 516px; }
+  .mailbox { grid-template-columns: 204px minmax(300px, 340px) minmax(0, 1fr); }
+  .mrail { display: flex; }
+  .mlhead { display: block; }
+  .mpick { display: none; }
 }
 
 /* The reader. Its own width decides how many of the toolbar's words fit, wherever Mail is put. */
@@ -732,12 +671,11 @@ body.clear .mday { background: color-mix(in oklch, var(--a) 92%, transparent); }
 .mcard.mwrite .field input, .mcard.mwrite .field textarea, .mcard.mwrite .rcpt, .mcard.mwrite .ed { background: color-mix(in oklch, var(--b) 7%, transparent); }
 .mcard.mwrite > .meta:last-child { margin-bottom: 0; }
 
-/* Nothing open: one line saying what to do, in the middle of the reader. */
+/* Nothing to read (an empty folder, a search that found nothing): one line in the middle of the reader. */
 .mpane:has(> .mempty) { display: grid; place-items: center; }
 .mempty { display: grid; justify-items: center; gap: 10px; padding: 24px; text-align: center; color: var(--b2); }
 .mempty > svg { width: 46px; height: 46px; margin-bottom: 6px; stroke-width: .85; color: color-mix(in oklch, var(--b) 46%, transparent); }
 .mempty b { font: 600 18px/1.3 Bahnschrift, 'Segoe UI Variable Display', 'Segoe UI', sans-serif; color: var(--b); }
-.mempty > p:not(.mkeys) { font-size: 13px; }
 .mempty .opt { gap: 8px; margin-top: 6px; padding: 0 14px 0 12px; font-weight: 600; }
 .mempty .opt svg { width: 15px; height: 15px; }
 .mkeys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 12px; font-size: 11.5px; }
@@ -1828,6 +1766,14 @@ body.clear #sheet, body.clear #emoji {
 body.clear #sheet.dock {
   background: color-mix(in oklch, var(--a) 28%, transparent);
   backdrop-filter: blur(28px) saturate(1.2);
+}
+body.clear #sheet.mail.full {
+  background: transparent;
+  box-shadow: none;
+}
+body.clear .mail {
+  --mcard: color-mix(in oklch, var(--a) 52%, transparent);
+  --mline: color-mix(in oklch, var(--b) 14%, transparent);
 }
 body.clear .pop, body.clear .picker {
   background: color-mix(in oklch, var(--a) 93%, var(--b) 2%) !important;

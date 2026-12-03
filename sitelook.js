@@ -186,6 +186,58 @@ function tint(pal) {
   const boxed = (el, bg) => !!bg && bg[3] >= 0.5 && panel(el.offsetWidth, el.offsetHeight);
   const whole = (el) => el.offsetWidth >= innerWidth * 0.92 && el.offsetHeight >= innerHeight * 0.92;
 
+  // What a background-image is made of. A picture (url, image-set) is the site's own and stays. A gradient with no
+  // picture in it is paint: strong if any stop is a colour (a brand button), and avg is the one colour it comes to
+  // when every stop is solid enough to be a ground (a card drawn as white running to grey), else null (a fade that
+  // runs out to nothing, a sheen). null: no gradient in it. Each string is worked out once.
+  const painted = new Map();
+  const STOP = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)/g;
+  const paint = (str) => {
+    let v = painted.get(str);
+    if (v !== undefined) return v;
+    v = null;
+    if (/gradient\(/.test(str)) {
+      let k = 0, r = 0, g = 0, b = 0, a = 0, lo = 1, strong = false;
+      for (const m of str.replace(/url\("[^"]*"\)/g, '').match(STOP) || []) {
+        const c = parse(m);
+        if (!c) continue;
+        k++;
+        lo = Math.min(lo, c[3]);
+        a += c[3];
+        r += c[0] * c[3];
+        g += c[1] * c[3];
+        b += c[2] * c[3];
+        if (c[3] > 0.3 && sat(c) > 0.25) strong = true;
+      }
+      v = { img: /url\(|image-set\(/.test(str), strong, avg: k && lo >= 0.5 ? [Math.round(r / a), Math.round(g / a), Math.round(b / a), +(a / k).toFixed(2)] : null };
+    }
+    if (painted.size > 500) painted.clear();
+    painted.set(str, v);
+    return v;
+  };
+  // A small part in a brand's colours (a button, a badge, a progress line): the gradient is the brand, kept.
+  const little = (w, h) => w > 0 && h > 0 && w <= 480 && h <= 96;
+  // What ::before or ::after (p) paints behind a part, as the classes that answer it, or null. A gradient with no
+  // picture in it is taken off (fades and sheens in the site's colours showed as white bars on a tinted page).
+  // A big neutral ground (a card whose ground is its ::before, a sheet laid over a list) is a ground like any other:
+  // it takes its kind's colour (until 12-03 it kept the site's white under the look's white ink). Small ones are
+  // knobs, ticks and arrows, left alone, as are pictures and small brand gradients.
+  const pseudo = (el, p, over) => {
+    const ps = getComputedStyle(el, p);
+    const bi = ps.backgroundImage;
+    const bc = ps.backgroundColor;
+    if (bi === 'none' && bc === 'rgba(0, 0, 0, 0)') return null;
+    const G = bi === 'none' ? null : paint(bi);
+    if (G && G.img) return null;
+    const w = parseFloat(ps.width), h = parseFloat(ps.height);
+    if (G && G.strong && little(w, h)) return null;
+    let c = parse(bc);
+    if (G && G.avg && !(c && c[3] > 0.05)) c = G.avg;
+    const out = [];
+    if (G) out.push(p === '::before' ? '__kfb' : '__kfa');
+    if (c && c[3] > 0.05 && sat(c) <= 0.25 && w >= 120 && h >= 40) out.push((p === '::before' ? '__kb-' : '__ka-') + (over ? 'o' : 'c') + q(away(c), 10) + '-' + q(c[3], 20));
+    return out.length ? out : null;
+  };
   const SKIP = new Set(['IMG', 'VIDEO', 'CANVAS', 'PICTURE', 'IFRAME', 'svg', 'SVG', 'image', 'path', 'SOURCE', 'SCRIPT', 'STYLE', 'META', 'LINK', 'HEAD', 'BR', 'TITLE', 'NOSCRIPT']);
   const HOVER = 'a,button,[role=button],[role=link],[role=tab],[role=menuitem]';
   const INLINE = new Set(['A', 'SPAN', 'B', 'I', 'EM', 'STRONG', 'SMALL', 'SUP', 'SUB', 'CODE', 'ABBR', 'CITE', 'LABEL', 'TIME', 'S', 'U', 'MARK', 'Q', 'KBD', 'VAR', 'BDI', 'BDO', 'FONT']);
@@ -209,6 +261,9 @@ function tint(pal) {
     const bgi = cs.backgroundImage;
     const mask = cs.webkitMaskImage;
     const root = el === document.documentElement;
+    const G = bgi === 'none' ? null : paint(bgi);
+    // a small brand gradient stays as drawn, and so do the words on it (as on a picture)
+    const brand = !!G && !G.img && G.strong && little(el.offsetWidth, el.offsetHeight);
     // the nearest part above it that has been sorted (an SVG or the like in between is not)
     let upEl = upOf(el);
     let up = null;
@@ -220,7 +275,10 @@ function tint(pal) {
       bw: parseFloat(cs.borderTopWidth) || 0,
       link: el.tagName === 'A',
       // an icon drawn as a shape cut out of a fill (mask-image): its fill is the icon's colour, not a ground
-      mask: !!mask && mask !== 'none',
+      // A picture's shape, or a small empty part cut by a gradient (a spinner's ring). A box with parts in it that is
+      // cut by a gradient is a scroll box fading at its ends: sorted as an icon (until 12-03) its ground was painted
+      // in the look's ink, a light grey slab under light words (Grok on X, 1.4:1).
+      mask: !!mask && mask !== 'none' && (/url\(|image-set\(/.test(mask) ? !el.firstElementChild || el.offsetWidth * el.offsetHeight <= 40000 : !el.firstElementChild && el.offsetWidth <= 64 && el.offsetHeight <= 64),
       // Bars that stay put while the page scrolls under them (and what sits inside them). A side column that sticks
       // (X's right column, short on a tall window) or the whole app in one fixed box is not a bar. A site's own frosting
       // counts too. Nor is a box that sticks inside a column that itself sticks (X's search box): nothing scrolls under
@@ -234,16 +292,17 @@ function tint(pal) {
       front: pos === 'absolute' && !up.stuck && el.offsetWidth >= 120 && el.offsetHeight >= 120 && el.offsetWidth < innerWidth * 0.8,
       // menus and dialogs that open over the page, by their role; drawers and modals without one are found below
       over: up.over || /^(menu|dialog|alertdialog|listbox|tooltip)$/.test(el.getAttribute('role') || '') || el.getAttribute('aria-modal') === 'true' || el.tagName === 'DIALOG',
-      // fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page
-      grad: /gradient\(/.test(bgi),
+      // Fades and sheens made of gradients in the site's colours: they showed as white bars on a tinted page. Not a
+      // gradient laid over a picture (taking it off took the picture too: an avatar under a sheen), nor a brand's.
+      grad: !!G && !G.img && !brand,
       // A banner drawn as a picture behind words (Fidelity's signed-in page, white fading to green, 11-26): the picture
       // keeps its colours, so the words on it keep the site's too; tinted to the look's light ink they vanished into
       // the white. A picture behind the whole page (taller than the window) is a backdrop, not a banner.
-      pic: up.pic || (!root && el !== document.body && /url\(/.test(bgi) && el.offsetHeight < innerHeight * 0.9 && el.offsetWidth * el.offsetHeight > 60000),
-      // the same fades drawn by ::before or ::after: a class turns them off
-      // (not looked for on words and drawings: half the time of a first pass went on asking them)
-      fade: !(el instanceof SVGElement) && !(INLINE.has(el.tagName) && cs.display === 'inline') && ['::before', '::after'].some((p) => /gradient\(/.test(getComputedStyle(el, p).backgroundImage)),
+      pic: up.pic || brand || (!root && el !== document.body && /url\(/.test(bgi) && el.offsetHeight < innerHeight * 0.9 && el.offsetWidth * el.offsetHeight > 60000),
     };
+    // A ground drawn only as a gradient (white running to light grey, no colour under it): the gradient goes, and
+    // the part is sorted by the colour it came to, so a card, a bar or a drawer still gets its kind's ground.
+    if (o.grad && G.avg && !root && !(o.bg && o.bg[3] > 0.05)) o.bg = G.avg;
     // A fixed pop-out with no role (above()), and a box inside a lifted whole-page layer.
     o.fx = pos === 'fixed';
     const k = o.fx && !root ? above(el, cs) : null;
@@ -251,6 +310,12 @@ function tint(pal) {
     if (!o.over && (k === 'over' || (up.layer && boxed(el, o.bg)))) o.over = true;
     // the pop-out's own box (not what is in it, and not a scrim over the whole page): mark() makes its ground solid
     o.top = o.over && !up.over && !whole(el);
+    // what ::before and ::after paint behind it: classes that answer them (pseudo())
+    // (not looked for on words and drawings: half the time of a first pass went on asking them)
+    if (!o.pic && !(el instanceof SVGElement) && !(INLINE.has(el.tagName) && cs.display === 'inline')) {
+      const pb = pseudo(el, '::before', o.over), pa = pseudo(el, '::after', o.over);
+      if (pb || pa) o.ps = (pb || []).concat(pa || []);
+    }
     // Its text. The same colour as the part above it, as the site gave that part or as Kani has tinted it, is that
     // part's kind: whether the site wrote the colour again or it is inherited can not be told apart, and a word the
     // site wrote its colour on kept the site's colour (X's names and tabs stayed white on a light look). Any other
@@ -315,6 +380,10 @@ function tint(pal) {
   // The kinds. Ground: m mask icon, O the box of a menu, dialog, drawer or pop-out and o what is in it, l line, p pinned bar, f a box laid over other parts, c anything else; then how far it stands
   // from the page's ground (0 is the ground itself, 10 its ink) and how solid it is (of 20). Text: t and how strong
   // (0 like the ground, 10 the ink) or L for coloured words and links set apart; then how solid.
+  // Kani's classes on a part (what its ::before and ::after take, pseudo()), taken off again
+  const unclass = (scope) => {
+    for (const el of scope.querySelectorAll('[class*="__k"]')) for (const c of [...el.classList]) if (/^__k(f[ab]$|[ab]-)/.test(c)) el.classList.remove(c);
+  };
   const ATTRS = ['data-kg', 'data-ki', 'data-kb', 'data-kx', 'data-ksv', 'data-kl'];
   const put = (el, a, v) => {
     if (v == null) {
@@ -333,8 +402,12 @@ function tint(pal) {
     put(el, 'data-ki', ki);
     put(el, 'data-kb', o.bd && o.bw > 0 && o.bd[3] > 0.05 ? '' : null);
     put(el, 'data-kx', o.grad ? '' : null);
-    if (o.fade && !el.classList.contains('__kfade')) el.classList.add('__kfade');
-    for (const k of [kg, ki]) if (k && !K.kinds.has(k)) (K.kinds.add(k), (K.dirty = true));
+    let pk = null;
+    if (o.ps) for (const c of o.ps) {
+      if (!el.classList.contains(c)) el.classList.add(c);
+      if (c[4] === '-') (pk || (pk = [])).push(c.slice(5));
+    }
+    for (const k of pk ? [kg, ki, ...pk] : [kg, ki]) if (k && !K.kinds.has(k)) (K.kinds.add(k), (K.dirty = true));
     if (kg && kg[0] === 'p') {
       K.pins.add(el);
       bar(el);
@@ -363,6 +436,8 @@ function tint(pal) {
         if (o) (K.rec.set(el, o), todo.push(el), (fresh = true));
       } else {
         if (relook(el, had, C)) (todo.push(el), (fresh = true));
+        // a site that wrote the part's class again took Kani's classes with it
+        else if (had.ps && !had.pic && !el.classList.contains(had.ps[0])) todo.push(el);
         if (had.fx && !had.over && !had.layer) rise(el, had, C, todo);
       }
       const o = K.rec.get(el);
@@ -523,7 +598,9 @@ function tint(pal) {
       else if (clear) c = open ? 'transparent' : css(P.a, (light(P.a) > 0.5 ? 0.5 : 0.42) * al);
       else c = open ? 'transparent' : css(ground, al);
     }
-    return `[data-kg="${k}"]${X}{background-color:${c}!important}`;
+    // the same ground where ::before or ::after draws it (pseudo())
+    const ps = type === 'c' || type === 'o' ? `,.__kb-${k}${X}::before,.__ka-${k}${X}::after` : '';
+    return `[data-kg="${k}"]${X}${ps}{background-color:${c}!important}`;
   };
   const render = () => {
     const P = K.pal;
@@ -532,7 +609,7 @@ function tint(pal) {
         // the scrollbar (main.js SCROLLBAR) in the look's ink, the accent while it is held
         `--kani-sb:${css(P.b, 0.34)};--kani-sb-on:${css(P.b, 0.62)};--kani-sb-held:${css(P.c, 0.9)}}`,
       `[data-kx]${X}{background-image:none!important}`,
-      `.__kfade${X}::before,.__kfade${X}::after{background-image:none!important}`,
+      `.__kfb${X}::before,.__kfa${X}::after{background-image:none!important}`,
       // YouTube's ambient mode paints a blurred copy of the video behind the player, up under the header: on a tinted
       // page it showed as a near-black block.
       '#cinematics,#cinematics-container,ytd-watch-flexy #cinematics{display:none!important}',
@@ -618,6 +695,7 @@ function tint(pal) {
     K.style.sheet.disabled = true;
     if (K.shade) K.shade.disabled = true;
     for (const scope of [document, ...K.roots]) for (const el of scope.querySelectorAll('[data-kg],[data-ki],[data-kb],[data-kx],[data-ksv],[data-kl]')) for (const a of ATTRS) el.removeAttribute(a);
+    for (const scope of [document, ...K.roots]) unclass(scope);
     K.rec = new WeakMap();
     K.pins.clear();
     K.kinds.clear();
@@ -795,7 +873,7 @@ function undo() {
   const K = window.__kaniTint;
   // the page and every shadow root the tint went into (X's chat)
   const scopes = [document, ...((K && K.roots) || [])];
-  for (const s of scopes) for (const el of s.querySelectorAll('.__kfade')) el.classList.remove('__kfade');
+  for (const s of scopes) for (const el of s.querySelectorAll('[class*="__k"]')) for (const c of [...el.classList]) if (/^__k(f[ab]$|[ab]-)/.test(c)) el.classList.remove(c);
   for (const id of ['__kani_reader', '__kani_reader_css', '__kani_tint']) {
     const el = document.getElementById(id);
     if (el) el.remove();
