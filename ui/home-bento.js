@@ -24,9 +24,6 @@
   document.addEventListener('keydown', (e) => e.key === 'Escape' && addEsc(e), true);
   // What the picker listed last time, so it opens full and refreshes after; and the list it was left on.
   const addSeen = { marks: null, history: null };
-  let addTab = 'marks';
-  const ADD_TABS = [['marks', 'Bookmarks'], ['history', 'History'], ['tabs', 'Open tabs'], ['custom', 'Custom']];
-  const ADD_EMPTY = { marks: 'No bookmarks yet. Ctrl+D on a page saves one.', history: 'Nothing visited yet.', tabs: 'No pages open in other tabs.' };
   // Shown until T3's own model list arrives (chat:opts); ids are swapped for T3's when it does.
   // Each one is an account and a model: { acct, acctName, claude, id, name }. Same model on two accounts = two rows.
   const MODELS = [
@@ -55,9 +52,10 @@
   const CAL_CACHE = 'kani_home_cal_v1';
   const GRID = 24;
   const FENCE_MIN = 168; // a fence's least width: 7 grid steps
+  const FENCE_MINH = 108; // and its least height: its name and one row of small tiles
   const SIZES = { s: 32, m: 40, l: 50 };
   // The pictures home can sit on (ui/wallpapers/<key>.jpg); '' is none, the plain Look.
-  const WALLS = { launch: 'Launch', alpine: 'Alpine', observatory: 'Observatory', coast: 'Coast', prism: 'Prism' };
+  const WALLS = { launch: 'Launch', orbital: 'Orbital', monolith: 'Monolith', harbor: 'Harbor Mist', caldera: 'Caldera' };
   // A pinned site as it is stored: its name, its address, and the icon it had where it was picked (if it had one).
   const pinOf = (x) => (x.icon ? { name: x.name, url: x.url, icon: String(x.icon) } : { name: x.name, url: x.url });
   const layoutOf = (v) => {
@@ -536,8 +534,8 @@
       );
     };
 
-    // The + picker: a panel by the dock (above it) or by a fence (under it), on whichever side has the room. One field filters the list (or takes an address: Enter pins it), and the
-    // pills pick the list: Bookmarks, History, Open tabs, or Custom (an address and a name of your own).
+    // The + picker: a panel by the dock (above it) or by a fence (under it), on whichever side has the room. One field searches the open tabs, the
+    // bookmarks and history at once (each row says which it is from); an address typed there is a row of its own (Add "…") and Enter pins it.
     // One row per page, and no two rows that read the same (same title on the same site): the first, the newest, stays.
     const uniq = (list) => {
       const seen = new Set();
@@ -619,14 +617,9 @@
       const mine = adder && adder.g === g;
       closeAdder();
       if (mine) return;
-      const input = h('input', { class: 'gs-pick-q', spellcheck: 'false' });
-      const name = h('input', { class: 'gs-pick-q', placeholder: 'Name (optional)', spellcheck: 'false' });
-      const hint = h('span', { class: 'gs-meta' });
-      const goBtn = h('button', { class: 'gs-pick-go', onclick: () => addCustom() }, at ? 'Add to ' + g.word() : 'Add to dock');
-      const custom = h('div', { class: 'gs-pick-custom', hidden: '' }, name, h('div', { class: 'gs-pick-foot' }, hint, goBtn));
-      const pills = h('div', { class: 'gs-pick-tabs' });
+      const input = h('input', { class: 'gs-pick-q', placeholder: 'Search, or type an address', spellcheck: 'false' });
       const listEl = h('div', { class: 'gs-pick-list' });
-      const el = h('div', { class: 'gs-pick', role: 'dialog', 'aria-label': 'Add a site to ' + g.word() }, input, pills, listEl, custom);
+      const el = h('div', { class: 'gs-pick', role: 'dialog', 'aria-label': 'Add a site to ' + g.word() }, input, listEl);
       const home = at || dockEl;
       const me = (adder = { el, g, at, paint: () => paint(), focus: () => home.querySelector('.gs-add') && home.querySelector('.gs-add').focus() });
       let rows = []; // what the list shows now
@@ -643,69 +636,64 @@
         else g.pin(tidyTitle(r.title), r.url, r.icon || tabIcon(r.url));
         input.focus();
       };
-      const addCustom = () => {
-        const u = fixUrl(input.value);
-        if (!u) return input.focus();
-        g.pin(name.value.trim(), u);
-        closeAdder(true);
-      };
       const rowEl = (r, i, on) =>
         h(
           'button',
-          { class: 'gs-pick-row' + (i === sel ? ' sel' : '') + (on ? ' in' : ''), title: r.url + (r.custom ? '' : on ? '\nIn ' + g.word() + '. Click takes it off (Undo puts it back).' : '\nClick adds it to ' + g.word()), onclick: () => ((sel = i), act(r)) },
+          { class: 'gs-pick-row' + (i === sel ? ' sel' : '') + (on ? ' in' : ''), title: r.url + (r.custom ? '\nEnter adds it to ' + g.word() : on ? '\nIn ' + g.word() + '. Click takes it off (Undo puts it back).' : '\nClick adds it to ' + g.word()), onclick: () => ((sel = i), act(r)) },
           r.custom ? h('span', { class: 'gs-pick-fav' }, h('b', null, '+')) : favBox('gs-pick-fav', r.url, rowTitle(r), r.icon),
           h('span', { class: 'gs-pick-t' }, rowTitle(r)),
-          h('span', { class: 'gs-pick-h' }, r.custom ? 'Custom address' : hostOf(r.url) || 'File'),
+          h('span', { class: 'gs-pick-h' }, r.custom ? 'New site' : hostOf(r.url) || 'File'),
+          r.custom ? null : h('span', { class: 'gs-pick-src' }, r.src),
           h('span', { class: 'gs-pick-mark' }, r.custom ? 'Enter' : on ? '✓' : '+'),
         );
       const paint = () => {
         const q = input.value.trim();
         const pinned = g.get();
         const isIn = (u) => pinned.some((x) => same(x.url, u));
-        const isCustom = addTab === 'custom';
-        pills.replaceChildren(...ADD_TABS.map(([k, label]) => h('button', { class: k === addTab ? 'on' : '', onclick: () => ((addTab = k), (sel = 0), refresh(), input.focus()) }, label)));
-        input.placeholder = isCustom ? 'Address, like example.com' : 'Filter, or type an address';
-        el.classList.toggle('custom', isCustom);
-        listEl.hidden = isCustom;
-        custom.hidden = !isCustom;
-        if (isCustom) {
-          const u = fixUrl(q);
-          hint.textContent = !q ? 'Any address: a site, one page, localhost:3000.' : !u ? 'That is not an address yet.' : isIn(u) ? 'Already in ' + g.word() + '.' : bare(u);
-          goBtn.disabled = !u || isIn(u);
-          return;
-        }
         const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-        const src = addTab === 'tabs' ? pageRows(o.tabs ? o.tabs() : [], 'favicon') : addTab === 'history' && found && found.q === q ? found.rows : addSeen[addTab];
+        const hit = (r) => words.every((w) => (r.title + ' ' + r.url).toLowerCase().includes(w));
+        // nothing typed: a few of each, so the open tabs do not push the rest out of sight
+        const from = (list, src, few) => (list || []).filter(hit).slice(0, q ? 80 : few).map((r) => ({ ...r, src }));
+        const hist = q && found && found.q === q ? found.rows : addSeen.history;
+        // one page, one row: the open tab wins over the bookmark, the bookmark over history
+        rows = uniq([...from(pageRows(o.tabs ? o.tabs() : [], 'favicon'), 'Tab', 8), ...from(addSeen.marks, 'Bookmark', 40), ...from(hist, 'History', 40)]).slice(0, 80);
+        const addRow = (u) => ({ custom: true, title: 'Add "' + bare(u) + '"', url: u });
+        const at = (u) => rows.findIndex((r) => rowKey(r.url) === rowKey(u));
         const typed = urlLike(q);
-        rows = typed && !isIn(typed) ? [{ custom: true, title: 'Add ' + bare(typed), url: typed }] : [];
-        if (src) rows.push(...src.filter((r) => words.every((w) => (r.title + ' ' + r.url).toLowerCase().includes(w))).slice(0, 80));
+        // one bare word (github) is offered as word.com, under whatever it found
+        const guess = !typed && /^[a-z0-9-]{2,}$/i.test(q) ? fixUrl(q + '.com') : '';
+        if (typed) {
+          const i = at(typed);
+          if (i > 0) rows.unshift(...rows.splice(i, 1));
+          else if (i < 0 && !isIn(typed)) rows.unshift(addRow(typed));
+        } else if (guess && at(guess) < 0 && !isIn(guess)) rows.push(addRow(guess));
         sel = Math.max(0, Math.min(sel, rows.length - 1));
-        if (!rows.length) return listEl.replaceChildren(h('div', { class: 'gs-empty' }, !src ? 'Loading…' : q ? 'Nothing here matches. A full address and Enter adds it.' : ADD_EMPTY[addTab]));
+        if (!rows.length) {
+          const msg = !q ? (addSeen.marks && addSeen.history ? 'Nothing to pick from yet. Type an address, like example.com.' : 'Loading…') : typed ? 'Already in ' + g.word() + '.' : 'Nothing matches. Type an address, like example.com, and press Enter.';
+          return listEl.replaceChildren(h('div', { class: 'gs-empty' }, msg));
+        }
         listEl.replaceChildren(...rows.map((r, i) => rowEl(r, i, isIn(r.url))));
       };
       const find = () => {
         clearTimeout(findT);
         const q = input.value.trim();
-        if (addTab !== 'history' || !q || urlLike(q)) return;
+        if (!q || urlLike(q)) return;
         findT = setTimeout(() => {
           const mine = ++seq;
           load.history(q).then((r) => mine === seq && adder === me && ((found = { q, rows: r }), paint())).catch(() => {});
         }, 140);
       };
-      // The list it showed last time is drawn at once; the fresh one replaces it when main answers.
+      // The lists it showed last time are drawn at once; the fresh ones replace them when main answers.
       const refresh = () => {
         paint();
-        const k = addTab;
-        if (load[k])
+        for (const k of ['marks', 'history'])
           load[k]()
-            .then((r) => ((addSeen[k] = r), adder === me && addTab === k && paint()))
+            .then((r) => ((addSeen[k] = r), adder === me && paint()))
             .catch(() => addSeen[k] || ((addSeen[k] = []), adder === me && paint()));
-        find();
       };
       input.addEventListener('input', () => ((sel = 0), paint(), find()));
       el.addEventListener('keydown', (e) => {
         e.stopPropagation(); // Kani's own keys (Enter, arrows, Delete) are for the page under it
-        if (addTab === 'custom') return e.key === 'Enter' && (e.target === input || e.target === name) && addCustom();
         if (e.target !== input) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
@@ -940,8 +928,19 @@
         };
         drag(e, move, () => save('moved ' + f.name));
       };
-      // The corner handle: width and height follow the pointer a grid step at a time.
-      const size = (e) => {
+      // What its tiles measure: one tile's width, the gap between two, and the fence's own padding and border.
+      const tileFit = () => {
+        const tiles = [...el.querySelectorAll('.gs-fence-body > .gs-app')];
+        if (!tiles.length) return null;
+        const cs = getComputedStyle(el);
+        const gap = parseFloat(getComputedStyle(tiles[0].parentNode).columnGap) || 0;
+        const side = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, k) => sum + (parseFloat(cs[k]) || 0), 0);
+        return { n: tiles.length, cols: tiles.filter((t) => t.offsetTop === tiles[0].offsetTop).length, width: (cols) => Math.ceil(cols * tiles[0].offsetWidth + (cols - 1) * gap + side) };
+      };
+      // The handles on its edges and corners (d: n, s, e, w or two of them). The side in the hand follows the pointer
+      // a grid step at a time and the side across from it stays where it is. The right and bottom sides also catch on
+      // the sizes that fit the tiles exactly (no spare strip, no scroll bar) when the pointer is within half a step.
+      const size = (d) => (e) => {
         e.stopPropagation();
         const w0 = el.offsetWidth;
         const h0 = el.offsetHeight;
@@ -949,29 +948,48 @@
         const top = parseFloat(el.style.top) || 0;
         const rm = room();
         const maxW = Math.max(FENCE_MIN, Math.floor((rm.w - left - 12) / GRID) * GRID);
-        const maxH = Math.max(120, Math.floor((rm.h - top - 12) / GRID) * GRID);
+        const maxH = Math.max(FENCE_MINH, Math.floor((rm.h - top - 12) / GRID) * GRID);
+        const fitW = tileFit();
+        const near = (v, to) => Math.abs(v - to) <= GRID / 2;
+        // a left or right side alone, on a fence just as tall as its tiles: it stays that tall as they wrap (no scroll bar)
+        if (f.h && !/[ns]/.test(d)) {
+          el.style.height = '';
+          if (el.offsetHeight === h0) delete f.h;
+          else el.style.height = f.h + 'px';
+        }
         const move = (dx, dy) => {
-          f.w = Math.max(FENCE_MIN, Math.min(snap(w0 + dx), maxW));
-          f.h = Math.max(120, Math.min(snap(h0 + dy), maxH));
-          el.style.width = f.w + 'px';
-          el.style.height = f.h + 'px';
-          el.style.maxWidth = 'calc(100% - 24px)';
+          if (d.includes('e')) {
+            let w = snap(w0 + dx);
+            if (fitW) for (let c = 1; c <= fitW.n; c++) if (near(w0 + dx, fitW.width(c))) w = fitW.width(c);
+            f.w = Math.max(FENCE_MIN, Math.min(w, maxW));
+          } else if (d.includes('w')) {
+            f.x = Math.max(0, Math.min(snap(left + dx), Math.floor((left + w0 - FENCE_MIN) / GRID) * GRID));
+            f.w = left + w0 - f.x;
+            el.style.left = f.x + 'px';
+          }
+          if (f.w) (el.style.width = f.w + 'px'), (el.style.maxWidth = 'calc(100% - 24px)');
+          if (d.includes('s')) {
+            // as tall as its tiles need at this width
+            el.style.height = '';
+            const need = el.offsetHeight;
+            f.h = Math.max(FENCE_MINH, Math.min(near(h0 + dy, need) ? need : snap(h0 + dy), maxH));
+          } else if (d.includes('n')) {
+            f.y = Math.max(0, Math.min(snap(top + dy), Math.floor((top + h0 - FENCE_MINH) / GRID) * GRID));
+            f.h = top + h0 - f.y;
+            el.style.top = f.y + 'px';
+          }
+          if (f.h) el.style.height = f.h + 'px';
           if (adder && adder.g === g) place();
         };
-        drag(e, move, () => (save('resized ' + f.name), placeFence(f)));
+        el.classList.add('sizing');
+        drag(e, move, () => (el.classList.remove('sizing'), save('resized ' + f.name), placeFence(f)));
       };
       // Double-click on the corner: the fence closes snugly round its tiles, in the columns they are in now.
       const fitTiles = () => {
-        const tiles = [...el.querySelectorAll('.gs-fence-body > .gs-app')];
+        const t = tileFit();
         delete f.h;
         delete f.w;
-        if (tiles.length) {
-          const cols = tiles.filter((t) => t.offsetTop === tiles[0].offsetTop).length;
-          const cs = getComputedStyle(el);
-          const gap = parseFloat(getComputedStyle(tiles[0].parentNode).columnGap) || 0;
-          const side = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, k) => sum + (parseFloat(cs[k]) || 0), 0);
-          f.w = Math.max(FENCE_MIN, Math.ceil(cols * tiles[0].offsetWidth + (cols - 1) * gap + side));
-        }
+        if (t) f.w = Math.max(FENCE_MIN, t.width(t.cols));
         save('fitted ' + f.name + ' to its tiles');
         placeFence(f);
       };
@@ -1003,7 +1021,8 @@
           ...[
             h('div', { class: 'gs-fence-head', onpointerdown: grab }, editing ? h('i', { class: 'gs-grip', 'aria-hidden': 'true' }) : null, name, add, x),
             h('div', { class: 'gs-fence-body' }, ...(tiles.length ? tiles : [h('span', { class: 'gs-empty' }, 'Add a site with +')]), g.undoPill()),
-            editing ? h('i', { class: 'gs-fence-size', title: 'Drag to resize · double-click fits it to its tiles', onpointerdown: size, ondblclick: fitTiles }) : null,
+            ...(editing ? ['n', 's', 'e', 'w', 'nw', 'ne', 'sw'].map((d) => h('i', { class: 'gs-fence-edge ' + d, 'aria-hidden': 'true', onpointerdown: size(d) })) : []),
+            editing ? h('i', { class: 'gs-fence-size', title: 'Drag to resize · double-click fits it to its tiles', onpointerdown: size('se'), ondblclick: fitTiles }) : null,
           ].filter(Boolean),
         );
         placeFence(f);
@@ -1173,6 +1192,53 @@
       if (dx) pop.style.translate = 'calc(-50% + ' + Math.round(dx) + 'px) 0';
       pop.style.maxHeight = Math.max(140, Math.round(Math.min(wr.bottom, window.innerHeight) - 12 - r.top)) + 'px';
     };
+    // One-click Tidy: fits every fence snugly to its tiles, centres Clock + Search and the dock,
+    // and lines all fences up in a clean centred row under the search bar. Undo (Ctrl+Z) brings the old layout back.
+    const tidy = () => {
+      const rm = room();
+      L.pos = {};
+      for (const f of L.fences) {
+        delete f.w;
+        delete f.h;
+      }
+      relay();
+      const gap = 24;
+      const maxRow = Math.max(360, rm.w - 96);
+      const rows = [];
+      let row = [];
+      let rowW = 0;
+      for (const f of L.fences) {
+        const el = fenceEls.get(f.id) && fenceEls.get(f.id).el;
+        const w = el ? Math.max(FENCE_MIN, Math.ceil(el.offsetWidth)) : FENCE_MIN;
+        const h = el ? Math.ceil(el.offsetHeight) : 132;
+        if (row.length && rowW + gap + w > maxRow) {
+          rows.push({ items: row, w: rowW });
+          row = [];
+          rowW = 0;
+        }
+        row.push({ f, w, h });
+        rowW += (row.length > 1 ? gap : 0) + w;
+      }
+      if (row.length) rows.push({ items: row, w: rowW });
+      const slotR = slot.getBoundingClientRect();
+      const wrapR = wrap.getBoundingClientRect();
+      let y = Math.round(slotR.bottom - wrapR.top + 36);
+      if (!Number.isFinite(y) || y < 120) y = Math.round(rm.h * 0.54);
+      for (const r of rows) {
+        let x = Math.max(24, Math.round((rm.w - r.w) / 2));
+        let maxH = 0;
+        for (const it of r.items) {
+          it.f.x = x;
+          it.f.y = y;
+          x += it.w + gap;
+          if (it.h > maxH) maxH = it.h;
+        }
+        y += maxH + gap;
+      }
+      save('tidied layout');
+      relay();
+      drawBar();
+    };
     drawBar = () => {
       const top = hist[hist.length - 1];
       barEl.replaceChildren(
@@ -1189,6 +1255,7 @@
         h(
           'span',
           { class: 'gs-eb-group' },
+          h('button', { title: 'Auto-fit every fence to its tiles and line them up cleanly under the search bar. Undo brings it back.', onclick: tidy }, 'Tidy'),
           h('button', { class: 'gs-eb-undo', disabled: top ? null : '', title: top ? 'Undo: ' + top.what + ' (Ctrl+Z)' : 'Nothing to undo yet', onclick: undo }, 'Undo'),
           h('button', { title: 'Everything back to the centred layout, medium tiles. Fences keep their shortcuts. Undo brings it back.', onclick: reset }, 'Reset'),
         ),

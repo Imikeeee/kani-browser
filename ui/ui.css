@@ -1046,6 +1046,9 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 /* the real bar sits exactly over the slot in the middle of home (home-bento.js measures it) */
 body.gstudio #bar.new { top: var(--gs-top, 38%); left: var(--gs-left, 0); right: auto; margin: 0; width: var(--gs-w, min(760px, calc(100% - 96px))); }
 body.gstudio #home { overflow: hidden; }
+/* editing home: the real bar lies over the search slot and above all of home, so it lets the pointer through to the
+   Clock + Search frame under it (a press anywhere in the frame drags the block) */
+body.gstudio:has(#home:not([hidden]) .gs.edit) #bar.new { pointer-events: none; }
 body.gstudio #pad { display: none; }
 /* the page under a new tab stays out of sight (as in Wild): in Clear, home sits on the frosted desktop, not on a page's words */
 body.gstudio #stage:has(> #home:not([hidden])) #panes { visibility: hidden; }
@@ -1171,8 +1174,8 @@ body.gstudio:where(:has(#bar.new:not([hidden]):hover, #bar.new:not([hidden]) #q:
 .gs-undo b { font-weight: 650; color: var(--c); }
 .gs-undo:hover, .gs-undo:focus-visible { color: var(--b); border-color: color-mix(in oklch, var(--c) 45%, transparent); outline: none; }
 
-/* the + picker: a panel by the dock (above it) or by a fence (under it). A field on top (filter, or an address), pills
-   for the list (Bookmarks, History, Open tabs, Custom), one click on a row pins it. home-bento.js sets left, top and
+/* the + picker: a panel by the dock (above it) or by a fence (under it). One field on top searches the open tabs,
+   bookmarks and history together (or takes an address), one click on a row pins it. home-bento.js sets left, top and
    --gs-pick-h: it goes to the other side (.up: above) when its own is too short, and stays 12px inside home. */
 .gs-pick {
   position: absolute; left: 0; top: 0; z-index: 7; width: min(430px, calc(100% - 24px)); height: var(--gs-pick-h, 400px);
@@ -1188,18 +1191,13 @@ body.gstudio:has(#home:not([hidden]) .gs-pick.over) #bar.new { visibility: hidde
 body.gstudio:has(#home:not([hidden]) .gs-pick.over):has(#bar.new:not([hidden])) .gs-slot { visibility: visible; }
 @keyframes gs-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes gs-drop { from { opacity: 0; transform: translateY(-8px); } }
-.gs-pick.custom { height: auto; }
 body.glass .gs-pick { /* slop-ok: the frosted panel of the Glass Studio home Sean picked; matches .gs-dock under it */ background: color-mix(in oklch, var(--a) 62%, transparent); -webkit-backdrop-filter: blur(26px) saturate(1.25); backdrop-filter: blur(26px) saturate(1.25); }
 /* Clear: no blur of our own (it paints black over a see-through window), so the veil is nearly solid to keep the list readable */
 body.clear .gs-pick { background: color-mix(in oklch, var(--a) 93%, transparent); border-color: color-mix(in oklch, var(--b) 18%, transparent); }
 .gs-pick-q { flex: none; height: 36px; margin: 10px 10px 0; padding: 0 12px; border-radius: 10px; font-size: 13.5px; color: var(--b); background: color-mix(in oklch, var(--b) 7%, transparent); border: 1px solid color-mix(in oklch, var(--b) 12%, transparent); user-select: text; }
 .gs-pick-q::placeholder { color: var(--b2); }
 .gs-pick-q:focus { outline: none; border-color: color-mix(in oklch, var(--c) 70%, transparent); }
-.gs-pick-tabs { flex: none; display: flex; gap: 2px; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; }
-.gs-pick-tabs button { flex: none; padding: 4px 11px; border-radius: 99px; font-size: 12px; font-weight: 600; color: var(--b2); white-space: nowrap; }
-.gs-pick-tabs button:hover, .gs-pick-tabs button:focus-visible { color: var(--b); background: color-mix(in oklch, var(--b) 7%, transparent); outline: none; }
-.gs-pick-tabs button.on { color: var(--c); background: color-mix(in oklch, var(--c) 14%, transparent); }
-.gs-pick-list { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 1px; }
+.gs-pick-list { flex: 1; min-height: 0; overflow: hidden auto; padding: 8px 6px 6px; display: flex; flex-direction: column; gap: 1px; }
 .gs-pick-list::-webkit-scrollbar-thumb { background: color-mix(in oklch, var(--b) 18%, transparent); background-clip: padding-box; border-color: transparent; }
 .gs-pick-list .gs-empty { padding: 10px 8px; }
 .gs-pick-row { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 8px 10px; border-radius: 9px; text-align: left; transition: background .1s; }
@@ -1212,14 +1210,12 @@ body.clear .gs-pick { background: color-mix(in oklch, var(--a) 93%, transparent)
 .gs-pick-t { flex: 1 1 0; font-size: 13px; font-weight: 550; color: var(--b); }
 .gs-pick-h { flex: none; max-width: 40%; font-size: 11.5px; color: var(--b2); }
 /* the mark at the row's end: + while the pointer (or the arrow keys) is on it, a tick once it is in the dock */
+/* where a row is from (Tab, Bookmark, History): small and quiet, it never competes with the name */
+.gs-pick-src { flex: none; font-size: 10px; font-weight: 600; letter-spacing: .03em; color: var(--b2); opacity: .7; }
 .gs-pick-mark { flex: none; min-width: 18px; text-align: center; font-size: 13px; color: var(--b2); opacity: 0; }
 .gs-pick-row:hover .gs-pick-mark, .gs-pick-row.sel .gs-pick-mark, .gs-pick-row:focus-visible .gs-pick-mark { opacity: 1; }
 .gs-pick-row.in .gs-pick-mark { opacity: 1; color: var(--c); font-weight: 700; }
 .gs-pick-row.in .gs-pick-t { color: var(--b2); }
-.gs-pick-custom { display: flex; flex-direction: column; gap: 10px; padding: 0 10px 12px; }
-.gs-pick-custom .gs-pick-q { margin: 0; }
-.gs-pick-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
-.gs-pick-foot .gs-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gs-pick-go { flex: none; padding: 6px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--a); background: var(--c); }
 .gs-pick-go:hover { background: color-mix(in oklch, var(--c) 86%, var(--b)); }
 .gs-pick-go:disabled { color: var(--b2); background: color-mix(in oklch, var(--b) 9%, transparent); }
@@ -1287,7 +1283,8 @@ body.clear .gs-grab > span { background: color-mix(in oklch, var(--a) 93%, trans
 .gs.dragging, .gs.dragging .gs-grab, .gs.dragging .gs-fence-head { cursor: grabbing; }
 .gs.edit .gs-center, .gs.edit .gs-dockrow { transition: translate .14s cubic-bezier(.2, .8, .2, 1); }
 .gs.edit .gs-grab { transition: translate .14s cubic-bezier(.2, .8, .2, 1), border-color .15s, background .15s, box-shadow .15s; }
-.gs.edit > .gs-fence { transition: left .14s cubic-bezier(.2, .8, .2, 1), top .14s cubic-bezier(.2, .8, .2, 1), border-color .15s, box-shadow .15s; }
+.gs.edit > .gs-fence.sizing { transition: border-color .15s, box-shadow .15s; } /* a side in the hand: nothing glides, the far side stays put */
+.gs.edit > .gs-fence:not(.sizing) { transition: left .14s cubic-bezier(.2, .8, .2, 1), top .14s cubic-bezier(.2, .8, .2, 1), border-color .15s, box-shadow .15s; }
 /* the bar: its name, then three calm groups (add · how home looks · undo and reset) with a hairline between, then Done */
 .gs-editbar { position: absolute; top: 14px; left: 50%; translate: -50% 0; z-index: 6; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 0; padding: 5px 5px 5px 16px; border-radius: 99px; font-size: 12px; white-space: nowrap; color: var(--b2); background: var(--a2); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); box-shadow: 0 12px 26px -14px rgb(0 0 0 / .5), inset 0 1px 0 color-mix(in oklch, var(--b) 9%, transparent); animation: gs-rise .18s cubic-bezier(.2, .8, .2, 1); }
 body.clear .gs-editbar, body.clear .gs-calpop { background: color-mix(in oklch, var(--a) 93%, transparent); border-color: color-mix(in oklch, var(--b) 18%, transparent); }
@@ -1365,6 +1362,17 @@ input.gs-fence-name:focus { outline: none; background: color-mix(in oklch, var(-
    moment after it slips off (the .12s wait before the fade), so a hand heading for the corner does not lose it. It
    can be pressed all the while. Double-click fits the fence to its tiles. */
 .gs-fence-size { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; border-bottom-right-radius: 16px; cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity .18s ease .12s; background: linear-gradient(135deg, transparent 0 56%, var(--b2) 56% 62%, transparent 62% 72%, var(--b2) 72% 78%, transparent 78%) no-repeat 2px 2px / 15px 15px; }
+/* The other sides and corners size it too (edit mode only): unseen strips, the cursor says which way. */
+.gs-fence-edge { position: absolute; touch-action: none; }
+.gs-fence-edge.n, .gs-fence-edge.s { left: 12px; right: 12px; height: 7px; cursor: ns-resize; }
+.gs-fence-edge.e, .gs-fence-edge.w { top: 12px; bottom: 12px; width: 7px; cursor: ew-resize; }
+.gs-fence-edge.n, .gs-fence-edge.nw, .gs-fence-edge.ne { top: 0; }
+.gs-fence-edge.s, .gs-fence-edge.sw { bottom: 0; }
+.gs-fence-edge.w, .gs-fence-edge.nw, .gs-fence-edge.sw { left: 0; }
+.gs-fence-edge.e, .gs-fence-edge.ne { right: 0; }
+.gs-fence-edge.nw, .gs-fence-edge.ne, .gs-fence-edge.sw { width: 12px; height: 12px; }
+.gs-fence-edge.nw { cursor: nwse-resize; }
+.gs-fence-edge.ne, .gs-fence-edge.sw { cursor: nesw-resize; }
 .gs-fence:hover .gs-fence-size { opacity: .6; transition-delay: 0s; }
 .gs-fence .gs-fence-size:hover, .gs-fence.lifted .gs-fence-size { opacity: 1; transition-delay: 0s; }
 
