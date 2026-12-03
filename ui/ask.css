@@ -31,3 +31,27 @@ button:hover { filter: brightness(1.1); }
 .titled .btns { margin-top: 18px; }
 button { white-space: nowrap; }
 .titled .msg { max-height: none; overflow: visible; }
+/* what a site asks leave for: its mark on a tile of the accent */
+.glyph { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; color: var(--c); background: color-mix(in oklch, var(--c) 16%, transparent); }
+.glyph[hidden] { display: none; }
+.glyph svg { width: 20px; height: 20px; display: block; }
+.who { overflow-wrap: anywhere; }
+button:focus-visible { outline: 2px solid color-mix(in oklch, var(--b) 70%, transparent); outline-offset: 2px; }
+/* a site's card at the top left of its page: tighter, the site's name the headline */
+.card form { padding: 16px 16px 14px; }
+.card.titled .who { font-size: 14px; }
+.card .btns { margin-top: 14px; }
+.card button { min-width: 84px; }
+/* Clear: the window itself is Windows' blurred glass with round corners and a shadow of its own, so the box is only a
+   wash of the ground over it (--wash, dense enough for the ink: wash.js), a hair of ink round the rim and of light
+   along the top. Marks and fields are veils of ink: accent on glass could not be promised to read (menu.css). */
+html.glass form {
+  border-radius: 8px; border-color: color-mix(in oklch, var(--b) 16%, transparent);
+  background: linear-gradient(to bottom, color-mix(in oklch, var(--b) 5%, transparent), transparent 56px), color-mix(in oklch, var(--a) var(--wash, 86%), transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--b) 16%, transparent);
+}
+html.glass .glyph { color: var(--b); background: color-mix(in oklch, var(--b) 11%, transparent); }
+html.glass .fields input { background: color-mix(in oklch, var(--b) 9%, transparent); }
+html.glass button.no { background: color-mix(in oklch, var(--b) 12%, transparent); }
+html.glass .titled .msg, html.glass .who { opacity: .82; }
+html.glass .titled .who { opacity: 1; }

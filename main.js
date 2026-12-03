@@ -1073,21 +1073,41 @@ async function mailOp(op) {
 
 // Kani's own small box over the window: a line of text for prompt(), a name and password for a site's sign-in.
 // Resolves with the answer (a string, or a list for several fields), or null if it was cancelled.
+// card: { wc }: a site asking leave for something (location, camera). Not a box in the middle that stops the window
+// but a card at the top left of that page, as browsers have it: it follows the window, and a click anywhere else,
+// Esc, the page going elsewhere or its tab closing all answer no (null), so the page is never left waiting.
+// In Clear the box is a pane of Windows' own glass with the look as a wash, made the way the menus are (menu.js make).
 let lastAsk = null;
 function askBox(o) {
   return new Promise((resolve) => {
     const parent = win;
-    if (!parent || parent.isDestroyed()) return resolve(null);
+    const card = o.card || null;
+    if (!parent || parent.isDestroyed() || (card && card.wc.isDestroyed())) return resolve(null);
     const { a, b, c } = shownTones();
-    const pb = parent.getBounds();
-    const W = 440;
+    const glassy = !!parent.__clear;
+    const W = card ? 372 : 440;
+    const spot = () => {
+      const pb = parent.getBounds();
+      if (!card) return { x: Math.round(pb.x + (pb.width - W) / 2), y: pb.y + 96 };
+      const cb = parent.getContentBounds();
+      const t = [...tabs.values()].find((x) => x.view.webContents === card.wc);
+      const vb = t ? t.view.getBounds() : null;
+      return vb && vb.width >= W + 24 && vb.height > 0 ? { x: cb.x + vb.x + 12, y: cb.y + vb.y + 12 } : { x: cb.x + 12, y: cb.y + 96 };
+    };
     const w = new BrowserWindow({
-      parent, modal: !SHOT, show: false, frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false, skipTaskbar: true,
-      width: W, height: 220, ...(SHOT ? { x: -7000, y: -7000 } : { x: Math.round(pb.x + (pb.width - W) / 2), y: pb.y + 96 }),
+      parent, modal: !SHOT && !card, show: false, frame: false, resizable: false, minimizable: false, maximizable: false, skipTaskbar: true,
+      ...(glassy ? { transparent: false, backgroundColor: '#00000000', backgroundMaterial: 'acrylic', hasShadow: true } : { transparent: true }),
+      width: W, height: 220, ...(SHOT && !ONSCREEN ? { x: -7000, y: -7000 } : spot()),
       webPreferences: { preload: path.join(__dirname, 'ask-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     lastAsk = w;
     let done = false;
+    const gone = () => fin(null);
+    const follow = () => {
+      if (w.isDestroyed() || (SHOT && !ONSCREEN)) return;
+      const p = spot();
+      w.setPosition(p.x, p.y);
+    };
     const onSize = (e, _w, h) => {
       if (e.sender !== w.webContents || w.isDestroyed()) return;
       w.setContentSize(W, Math.max(80, Math.min(640, Math.ceil(+h || 0))));
@@ -1100,15 +1120,26 @@ function askBox(o) {
       done = true;
       ipcMain.removeListener('ask:size', onSize);
       ipcMain.removeListener('ask:done', onDone);
+      if (card) {
+        if (!parent.isDestroyed()) parent.removeListener('move', follow), parent.removeListener('resize', follow);
+        if (!card.wc.isDestroyed()) card.wc.removeListener('destroyed', gone), card.wc.removeListener('did-navigate', gone);
+      }
       if (!w.isDestroyed()) w.destroy();
       resolve(v === undefined ? null : v);
     };
+    if (card) {
+      w.on('blur', gone);
+      parent.on('move', follow);
+      parent.on('resize', follow);
+      card.wc.once('destroyed', gone);
+      card.wc.once('did-navigate', gone);
+    }
     ipcMain.on('ask:size', onSize);
     ipcMain.on('ask:done', onDone);
     w.on('closed', () => fin(null));
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    w.loadFile(path.join(__dirname, 'ui', 'ask.html'), { hash: encodeURIComponent(JSON.stringify({ ...o, look: { a, b, c: c || b } })) });
+    w.loadFile(path.join(__dirname, 'ui', 'ask.html'), { hash: encodeURIComponent(JSON.stringify({ ...o, card: !!card, glass: glassy, look: { a, b, c: c || b } })) });
   });
 }
 // prompt() from a page: the page waits (as in any browser) until the box is answered.
@@ -5779,6 +5810,20 @@ function shotRun() {
         console.log('applink: box shown, cancelled');
       }, 8000);
     }
+    // --do=perm: the page asks where you are; Kani's card must come up over it. Pictured, then Block (--via=allow: Allow;
+    // left open with --screen so the picture of the screen has it)
+    else if (act === 'perm') {
+      setTimeout(() => activeWc().executeJavaScript("navigator.geolocation.getCurrentPosition(() => (window.__geo = 'yes'), () => (window.__geo = 'no')); 1", true), 5000);
+      setTimeout(async () => {
+        if (!lastAsk || lastAsk.isDestroyed()) return console.log('perm: no card');
+        fs.writeFileSync(SHOT.replace(/\.png$/, '-ask.png'), (await lastAsk.webContents.capturePage()).toPNG());
+        console.log('perm: card', JSON.stringify(lastAsk.getBounds()), 'window', JSON.stringify(win.getContentBounds()), 'focus', await lastAsk.webContents.executeJavaScript('document.activeElement.className'));
+        if (ONSCREEN) return;
+        await lastAsk.webContents.executeJavaScript(`document.querySelector('${arg('via') === 'allow' ? '.yes' : '.no'}').click()`);
+        await new Promise((r) => setTimeout(r, 600));
+        console.log('perm: answered', await activeWc().executeJavaScript('window.__geo || "waiting"'), 'kept', JSON.stringify(settings.perms));
+      }, 8000);
+    }
     // --do=opener: the first page opens example.com in a new tab by script; prints whether that tab can still reach the page that opened it.
     else if (act === 'opener') {
       setTimeout(() => activeWc().executeJavaScript("window.__w = window.open('https://example.com/', '_blank'); 'opened'", true), 5000);
@@ -6341,6 +6386,7 @@ app.whenReady().then(async () => {
       ? ((details && details.mediaTypes) || []).map((m) => (m === 'video' ? 'camera' : 'microphone'))
       : ASKS[permission] ? [permission] : [];
   const pending = new Map(); // one box per site and ask, however many times the page asks
+  let line = Promise.resolve(); // one card at a time: a second one would take the focus, and that answers the first with no
   // A page handing a link to an app on this PC (claude:// to finish the Claude app's sign-in, zoommtg://, slack://):
   // asked once per site and app, as Chrome does. Schemes Windows has been attacked through stay closed.
   function openApp_(wc, details, cb) {
@@ -6406,29 +6452,25 @@ app.whenReady().then(async () => {
     const key = host + '|' + kinds.join('+');
     if (!pending.has(key)) {
       sfx('ask');
+      // Kani's own card at the top left of the page (askBox), not Windows' white box. Allow and Block are kept for the
+      // site when the tick is on; letting the card go (Esc, a click elsewhere, the tab closed) is a no for this once.
+      const shown = line.then(() => {
+        if (asker && !wc.isDestroyed()) enter(asker.w);
+        return askBox({ card: { wc }, title: true, glyph: kinds[0], who: host, msg: `wants to ${kinds.map((k) => ASKS[k]).join(' and ').replace(' and use your ', ' and ')}.`, check: 'Remember for this site', checked: true, yes: 'Allow', no: 'Block', focus: 'no' });
+      });
+      line = shown.catch(() => {});
       pending.set(
         key,
-        dialog
-          .showMessageBox(win, {
-            type: 'question',
-            message: `${host} wants to ${kinds.map((k) => ASKS[k]).join(' and ').replace(' and use your ', ' and ')}.`,
-            buttons: ['Allow', 'Block'],
-            defaultId: 1,
-            cancelId: 1,
-            noLink: true,
-            checkboxLabel: 'Remember for this site',
-            checkboxChecked: true,
-          })
-          .then(({ response, checkboxChecked }) => {
-            pending.delete(key);
-            const ok = response === 0;
-            if (checkboxChecked) {
-              perms[host] = { ...(perms[host] || {}) };
-              for (const k of kinds) perms[host][k] = ok;
-              saveState();
-            }
-            return ok;
-          }),
+        shown.then((r) => {
+          pending.delete(key);
+          const ok = !!(r && r.ok);
+          if (r && r.check) {
+            perms[host] = { ...(perms[host] || {}) };
+            for (const k of kinds) perms[host][k] = ok;
+            saveState();
+          }
+          return ok;
+        }, () => (pending.delete(key), false)),
       );
     }
     pending.get(key).then(cb);
