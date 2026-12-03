@@ -60,14 +60,29 @@
   const WALLS = { launch: 'Launch', alpine: 'Alpine', observatory: 'Observatory', coast: 'Coast', prism: 'Prism' };
   // A pinned site as it is stored: its name, its address, and the icon it had where it was picked (if it had one).
   const pinOf = (x) => (x.icon ? { name: x.name, url: x.url, icon: String(x.icon) } : { name: x.name, url: x.url });
-  const layoutGet = () => {
-    const v = cacheGet(LAYOUT_KEY) || {};
+  const layoutOf = (v) => {
+    v = v || {};
     const pos = {};
     for (const k of ['center', 'dock']) if (v.pos && v.pos[k]) pos[k] = { x: +v.pos[k].x || 0, y: +v.pos[k].y || 0 };
     const fences = (Array.isArray(v.fences) ? v.fences : [])
       .filter((f) => f && f.id)
-      .map((f) => ({ id: String(f.id), name: String(f.name || 'Fence'), x: +f.x || 0, y: +f.y || 0, ...(+f.w > 0 ? { w: +f.w } : {}), items: (Array.isArray(f.items) ? f.items : []).filter((x) => x && x.url).map(pinOf) }));
+      .map((f) => ({ id: String(f.id), name: String(f.name || 'Fence'), x: +f.x || 0, y: +f.y || 0, ...(+f.w > 0 ? { w: +f.w } : {}), ...(+f.h > 0 ? { h: +f.h } : {}), items: (Array.isArray(f.items) ? f.items : []).filter((x) => x && x.url).map(pinOf) }));
     return { size: SIZES[v.size] ? v.size : 'm', pos, fences, wallpaper: Object.hasOwn(WALLS, v.wallpaper) ? v.wallpaper : '', wallpaperTint: v.wallpaperTint !== false };
+  };
+  const layoutGet = () => layoutOf(cacheGet(LAYOUT_KEY));
+  // Undo while editing: the layout as it was before each change, newest last ({ s, what, key }). Kept across redraws
+  // of home, like edit mode itself. Ctrl+Z takes the last one back.
+  const hist = [];
+  let histKey = () => {};
+  document.addEventListener('keydown', (e) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 'z' && histKey(e), true);
+  // A floating box put by a thing on screen (r, its rect): under it, above it when there is no room under, and
+  // never nearer than 12px to the window's edge.
+  const popAt = (pop, r) => {
+    const w = pop.offsetWidth;
+    const t = pop.offsetHeight;
+    const up = r.bottom + 8 + t > window.innerHeight - 12 && r.top - 8 - t >= 12;
+    pop.style.left = Math.round(Math.max(12, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - 12 - w))) + 'px';
+    pop.style.top = Math.round(Math.max(12, Math.min(up ? r.top - 8 - t : r.bottom + 8, window.innerHeight - 12 - t))) + 'px';
   };
   const snap = (v) => Math.round(v / GRID) * GRID;
   // v on the grid, and all of size inside room (the last grid line that still fits it)
@@ -264,7 +279,8 @@
     const keysEl = h('div', { class: 'gs-keys' }, h('span', null, 'Enter opens'), h('span', null, 'Alt+Enter asks AI'), h('span', null, 'Ctrl+E AI sidebar'), h('span', null, 'Ctrl+M Mail'));
     // Up next: the next events from his calendar feeds (main reads the .ics, cal:events). Hidden with no calendar.
     const nextEl = h('div', { class: 'gs-next', hidden: '' });
-    const center = h('div', { class: 'gs-center' }, date ? h('div', { class: 'gs-date' }, date) : null, h('div', { class: 'gs-dispatch' }, slot, aiEl), keysEl, nextEl);
+    const dispatch = h('div', { class: 'gs-dispatch' }, slot, aiEl);
+    const center = h('div', { class: 'gs-center' }, date ? h('div', { class: 'gs-date' }, date) : null, dispatch, keysEl, nextEl);
 
     /* ---------- left rail: localhost ---------- */
     const localBody = h('div', { class: 'gs-list' }, empty('Checking localhost…'));
@@ -460,81 +476,47 @@
       const t = host && o.tabs ? (o.tabs() || []).find((x) => x && x.favicon && hostOf(x.url) === host) : null;
       return t ? t.favicon : '';
     };
-    const renameTile = (item, g, el) => {
-      if (!el) return;
-      document.querySelectorAll('.gs-rename-pop').forEach((n) => n.remove());
-      const rect = el.getBoundingClientRect();
-      const inp = h('input', {
-        type: 'text',
-        value: item.name || '',
-        maxlength: '28',
-        placeholder: 'Name...',
-        spellcheck: 'false',
-        style:
-          'flex:1;min-width:0;height:28px;padding:0 9px;border-radius:7px;' +
-          'border:1px solid color-mix(in srgb,var(--ac) 65%,transparent);' +
-          'background:var(--bg);color:var(--tx);font:500 12.5px/1 var(--sans);outline:none;',
-      });
-      const saveBtn = h(
-        'button',
-        {
-          type: 'button',
-          style:
-            'height:28px;padding:0 11px;border-radius:7px;border:0;cursor:pointer;' +
-            'background:var(--ac);color:var(--on);font:600 12px/1 var(--sans);flex-shrink:0;',
-        },
-        'Save',
-      );
-      const pop = h(
-        'div',
-        {
-          class: 'gs-rename-pop',
-          style:
-            'position:fixed;z-index:9999;display:flex;align-items:center;gap:6px;padding:6px;' +
-            'width:236px;border-radius:11px;background:var(--sf);' +
-            'border:1px solid color-mix(in srgb,var(--ac) 35%,var(--ln));' +
-            'box-shadow:0 12px 32px rgba(0,0,0,.55);',
-        },
-        inp,
-        saveBtn,
-      );
-      const left = Math.max(12, Math.min(window.innerWidth - 248, rect.left + rect.width / 2 - 118));
-      const top = Math.min(window.innerHeight - 54, rect.bottom + 8);
-      pop.style.left = left + 'px';
-      pop.style.top = top + 'px';
+    // Rename (right-click a tile): a small box by the tile. Enter or a press outside keeps the name, Esc leaves it.
+    const renameTile = (item, g, rect) => {
+      document.querySelectorAll('.gs-rename-pop').forEach((x) => x.remove());
+      const inp = h('input', { class: 'gs-pick-q', type: 'text', value: item.name || '', maxlength: '28', placeholder: 'Name', spellcheck: 'false', 'aria-label': 'Name of this shortcut' });
+      const saveBtn = h('button', { class: 'gs-pick-go', type: 'button' }, 'Save');
+      const pop = h('div', { class: 'gs-rename-pop', role: 'dialog', 'aria-label': 'Rename' }, inp, saveBtn);
       let done = false;
-      const finish = (saveIt) => {
+      const finish = (keep) => {
         if (done) return;
         done = true;
         document.removeEventListener('mousedown', onOut, true);
         pop.remove();
         const v = inp.value.trim();
-        if (saveIt && v && v !== item.name) g.rename(item, v);
+        if (keep && v && v !== item.name) g.rename(item, v);
       };
-      const onOut = (e) => {
-        if (!pop.contains(e.target)) finish(true);
-      };
+      const onOut = (e) => !pop.contains(e.target) && finish(true);
       saveBtn.addEventListener('mousedown', (e) => e.preventDefault());
       saveBtn.addEventListener('click', (e) => (e.stopPropagation(), finish(true)));
       inp.addEventListener('keydown', (e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') (e.preventDefault(), finish(true));
-        else if (e.key === 'Escape') (e.preventDefault(), finish(false));
+        if (e.key === 'Enter') e.preventDefault(), finish(true);
+        else if (e.key === 'Escape') e.preventDefault(), finish(false);
       });
       pop.addEventListener('click', (e) => e.stopPropagation());
+      pop.addEventListener('contextmenu', (e) => e.stopPropagation());
       document.body.appendChild(pop);
+      popAt(pop, rect);
       setTimeout(() => document.addEventListener('mousedown', onOut, true), 0);
       inp.focus();
       inp.select();
     };
-    const tileMenu = (item, g, el) =>
-      o.menu &&
-      o.menu([
+    // The tile's place is read at the right-click: it may be drawn again while the menu is open.
+    const tileMenu = (item, g, el) => {
+      const rect = el.getBoundingClientRect();
+      return o.menu && o.menu([
         ['Open in a new tab', () => openBg(item.url)],
-        ['Rename', () => renameTile(item, g, el)],
+        ['Rename', () => renameTile(item, g, rect)],
         '-',
         ['Remove from ' + g.word(), () => g.remove(item)],
       ]);
+    };
     const tile = (item, g) => {
       const go = (e) => (e.ctrlKey || e.metaKey ? openBg(item.url) : leaveTo(item.url, e));
       return h(
@@ -554,7 +536,7 @@
       );
     };
 
-    // The + picker: a panel above the dock. One field filters the list (or takes an address: Enter pins it), and the
+    // The + picker: a panel by the dock (above it) or by a fence (under it), on whichever side has the room. One field filters the list (or takes an address: Enter pins it), and the
     // pills pick the list: Bookmarks, History, Open tabs, or Custom (an address and a name of your own).
     // One row per page, and no two rows that read the same (same title on the same site): the first, the newest, stays.
     const uniq = (list) => {
@@ -579,33 +561,49 @@
       // with words, main searches the whole history; rows found only inside a page's text (snip) are left out
       history: (q) => api.invoke('history', q || '').then((rows) => pageRows((rows || []).filter((v) => !v.snip), 'icon')),
     };
+    // A row's title as he would read it: the page's own, or (a page with no title, listed by its address) the
+    // site's word and the end of the path.
+    const rowTitle = (r) => {
+      const t = String(r.title || '').replace(/\s+/g, ' ').trim();
+      if (r.custom || (t && !/^[a-z][\w+.-]*:\/\//i.test(t) && !urlLike(t))) return t;
+      let path = '';
+      try { path = decodeURIComponent(new URL(r.url).pathname).replace(/^\/+|\/+$/g, '').split('/').slice(-2).join(' / ').replace(/[-_]+/g, ' '); } catch {}
+      return siteName(r.url) + (path ? ' · ' + path : '');
+    };
     const place = () => {
       if (!adder) return;
       const el = adder.el;
-      if (adder.at) {
-        // a fence's picker: under the fence where there is room, else above it, and always inside home
-        const a = adder.at.getBoundingClientRect();
-        const wr = wrap.getBoundingClientRect();
-        const tall = Math.max(220, Math.min(400, Math.round(wr.height - 24)));
-        el.style.setProperty('--gs-pick-h', tall + 'px');
-        const under = wr.bottom - a.bottom - 16 >= tall || wr.bottom - a.bottom > a.top - wr.top;
-        const top = Math.max(wr.top + 8, Math.min(under ? a.bottom + 8 : a.top - 8 - tall, wr.bottom - tall - 8));
-        const left = Math.max(wr.left + 8, Math.min(a.left, wr.right - el.offsetWidth - 8));
-        el.style.left = Math.round(left - wr.left + wrap.scrollLeft) + 'px';
-        el.style.top = Math.round(top - wr.top + wrap.scrollTop) + 'px';
-        return;
-      }
-      const row = dockRow.getBoundingClientRect();
-      const d = dockEl.getBoundingClientRect();
+      const a = (adder.at || dockEl).getBoundingClientRect();
+      const wr = wrap.getBoundingClientRect();
+      // the room it may use: what shows of home, 12px in from every edge
+      const x0 = Math.max(wr.left, 0) + 12;
+      const x1 = Math.min(wr.right, window.innerWidth) - 12;
+      const top = Math.max(wr.top, 0) + 12;
+      const foot = Math.min(wr.bottom, window.innerHeight) - 12;
+      // the real bar is drawn over home, so the picker stays off it where that still leaves it room
+      const bar = dispatch.getBoundingClientRect();
+      const y0 = bar.height && bar.bottom <= a.top && a.top - 8 - (bar.bottom + 12) >= 240 ? Math.max(top, bar.bottom + 12) : top;
+      const y1 = bar.height && bar.top >= a.bottom && bar.top - 12 - (a.bottom + 8) >= 240 ? Math.min(foot, bar.top - 12) : foot;
+      const above = a.top - 8 - y0;
+      const below = y1 - a.bottom - 8;
+      const want = adder.at ? 400 : 420;
+      // the dock's opens above it and a fence's under it; either goes to the other side when its own is too short
+      const first = adder.at ? below : above;
+      const flip = first < Math.min(want, 260) && (adder.at ? above : below) > first;
+      const up = adder.at ? flip : !flip;
+      el.classList.toggle('up', up);
+      el.style.setProperty('--gs-pick-h', Math.max(180, Math.min(want, Math.round(up ? above : below))) + 'px');
       const w = el.offsetWidth;
-      // its right edge on the dock's (where + is); a dock narrower than the panel has it centred over it
-      const left = d.width < w ? d.left + d.width / 2 - w / 2 : d.right - w;
-      el.style.left = Math.round(Math.max(0, Math.min(left - row.left, row.width - w))) + 'px';
-      // as tall as the room above the dock, and clear of the search field where that sits above it
-      const top = wrap.getBoundingClientRect().top + 12;
-      const keys = keysEl.getBoundingClientRect();
-      const floor = !wrap.classList.contains('mid') && keys.bottom < row.top ? Math.max(top, keys.bottom + 12) : top;
-      el.style.setProperty('--gs-pick-h', Math.max(240, Math.min(420, Math.round(row.top - 10 - floor))) + 'px');
+      const t = el.offsetHeight;
+      // a fence's starts at the fence's left; the dock's ends at the dock's right (where + is), centred on a short dock
+      const left = adder.at ? a.left : a.width < w ? a.left + a.width / 2 - w / 2 : a.right - w;
+      const x = Math.max(x0, Math.min(left, x1 - w));
+      const y = Math.max(top, Math.min(up ? a.top - 8 - t : a.bottom + 8, foot - t));
+      el.style.left = Math.round(x - wr.left + wrap.scrollLeft) + 'px';
+      el.style.top = Math.round(y - wr.top + wrap.scrollTop) + 'px';
+      // no side kept it off the search field: the real bar steps out while the picker lies over it (.over, in ui.css)
+      const sl = slot.getBoundingClientRect();
+      el.classList.toggle('over', !!sl.width && x < sl.right && x + w > sl.left && y < sl.bottom && y + t > sl.top);
     };
     const closeAdder = (refocus) => {
       if (!adder) return;
@@ -613,11 +611,10 @@
       was.el.remove();
       adder = null;
       addOut = addEsc = () => {};
-      dockRow.classList.remove('picking');
       was.g.draw();
       if (refocus === true) was.focus();
     };
-    // g: whose tiles (the dock, or a fence). at: the fence's box, which the picker opens beside; the dock's opens above it.
+    // g: whose tiles (the dock, or a fence). at: the fence's box, which the picker opens beside; the dock's opens by the dock.
     const openAdder = (g = dockG, at = null) => {
       const mine = adder && adder.g === g;
       closeAdder();
@@ -629,7 +626,7 @@
       const custom = h('div', { class: 'gs-pick-custom', hidden: '' }, name, h('div', { class: 'gs-pick-foot' }, hint, goBtn));
       const pills = h('div', { class: 'gs-pick-tabs' });
       const listEl = h('div', { class: 'gs-pick-list' });
-      const el = h('div', { class: 'gs-pick' + (at ? ' free' : ''), role: 'dialog', 'aria-label': 'Add a site to ' + g.word() }, input, pills, listEl, custom);
+      const el = h('div', { class: 'gs-pick', role: 'dialog', 'aria-label': 'Add a site to ' + g.word() }, input, pills, listEl, custom);
       const home = at || dockEl;
       const me = (adder = { el, g, at, paint: () => paint(), focus: () => home.querySelector('.gs-add') && home.querySelector('.gs-add').focus() });
       let rows = []; // what the list shows now
@@ -656,8 +653,9 @@
         h(
           'button',
           { class: 'gs-pick-row' + (i === sel ? ' sel' : '') + (on ? ' in' : ''), title: r.url + (r.custom ? '' : on ? '\nIn ' + g.word() + '. Click takes it off (Undo puts it back).' : '\nClick adds it to ' + g.word()), onclick: () => ((sel = i), act(r)) },
-          r.custom ? h('span', { class: 'gs-pick-fav' }, h('b', null, '+')) : favBox('gs-pick-fav', r.url, r.title, r.icon),
-          h('span', { class: 'gs-pick-t' }, h('b', null, r.title), h('span', null, r.custom ? 'Custom address' : hostOf(r.url) || r.url)),
+          r.custom ? h('span', { class: 'gs-pick-fav' }, h('b', null, '+')) : favBox('gs-pick-fav', r.url, rowTitle(r), r.icon),
+          h('span', { class: 'gs-pick-t' }, rowTitle(r)),
+          h('span', { class: 'gs-pick-h' }, r.custom ? 'Custom address' : hostOf(r.url) || 'File'),
           h('span', { class: 'gs-pick-mark' }, r.custom ? 'Enter' : on ? '✓' : '+'),
         );
       const paint = () => {
@@ -720,8 +718,7 @@
       el.addEventListener('contextmenu', (e) => e.stopPropagation()); // the field's own cut/copy/paste, not the home menu
       addOut = (e) => el.isConnected && !el.contains(e.target) && !home.contains(e.target) && closeAdder();
       addEsc = (e) => el.isConnected && (e.preventDefault(), e.stopPropagation(), closeAdder(true));
-      if (at) wrap.append(el);
-      else dockRow.classList.add('picking'), dockRow.append(el);
+      wrap.append(el);
       g.draw();
       refresh();
       place();
@@ -762,7 +759,23 @@
     /* ---------- edit mode: move the blocks, fences, tile size ---------- */
     // Off, none of this costs anything: no grid, no frames, no listeners; a home nobody rearranged has no moves to apply.
     let L = layoutGet();
-    const save = () => cacheSet(LAYOUT_KEY, L);
+    let last = JSON.stringify(L);
+    let drawBar = () => {};
+    // Every change to the layout ends here. what: the change in a few words, for the Undo button (false: not one
+    // he made, nothing to undo). key: a run of the same change (typing a fence's name) is one step.
+    const save = (what, key) => {
+      const now = JSON.stringify(L);
+      if (now === last) return;
+      const top = hist[hist.length - 1];
+      if (what !== false && !(key && top && top.key === key)) {
+        hist.push({ s: last, what: what || 'the last change', key });
+        if (hist.length > 40) hist.shift();
+      }
+      last = now;
+      cacheSet(LAYOUT_KEY, L);
+      // the Undo button wakes with the first change (not while a name is being typed: the bar is left alone then)
+      if (editing && !top && !key) drawBar();
+    };
     // The wallpaper: one layer behind everything on home, washed with the Look's colour when Sync tint is on.
     const wall = h('div', { class: 'gs-wall', 'aria-hidden': 'true' });
     wrap.prepend(wall);
@@ -859,8 +872,10 @@
       const el = e.currentTarget;
       const x0 = e.clientX;
       const y0 = e.clientY;
+      const held = el.closest('.gs-fence, .gs-grab');
       try { el.setPointerCapture(e.pointerId); } catch {}
       wrap.classList.add('dragging');
+      if (held) held.classList.add('lifted');
       dragging = true;
       const tick = () => dragging && (align(), requestAnimationFrame(tick));
       requestAnimationFrame(tick);
@@ -870,6 +885,7 @@
         dragging = false;
         showGuides(false, false);
         wrap.classList.remove('dragging');
+        if (held) held.classList.remove('lifted');
         onEnd();
         settle();
       };
@@ -889,21 +905,20 @@
         if (cy) p.y = Math.round(rm.h / 2 - b.h / 2 - b.y);
         showGuides(cx, cy);
         shift(k, (L.pos[k] = p));
-      }, save);
+      }, () => save('moved ' + BLOCKS[k].label));
     };
 
     // Fences: named boxes of shortcuts he puts anywhere on home. Tiles work as in the dock (middle click opens behind).
     const dropFence = (f) => {
       if (adder && adder.at === fenceEls.get(f.id).el) closeAdder();
       L.fences = L.fences.filter((x) => x !== f);
-      save();
+      save('deleted ' + f.name);
       fenceEls.get(f.id).el.remove();
       fenceEls.delete(f.id);
     };
     const mkFence = (f) => {
       const el = h('div', { class: 'gs-fence' });
-      let sure = 0; // Delete was clicked once: the next click within 3 seconds deletes
-      const g = group(() => f.name || 'this fence', () => f.items, (list) => ((f.items = list), save()), () => draw());
+      const g = group(() => f.name || 'this fence', () => f.items, (list) => ((f.items = list), save('changed the shortcuts in ' + f.name)), () => draw());
       const grab = (e) => {
         if (!editing || e.target.closest('button, input')) return;
         const fx = parseFloat(el.style.left) || 0;
@@ -923,7 +938,7 @@
           el.style.top = f.y + 'px';
           if (adder && adder.g === g) place();
         };
-        drag(e, move, save);
+        drag(e, move, () => save('moved ' + f.name));
       };
       // The corner handle: width and height follow the pointer a grid step at a time.
       const size = (e) => {
@@ -943,14 +958,25 @@
           el.style.maxWidth = 'calc(100% - 24px)';
           if (adder && adder.g === g) place();
         };
-        drag(e, move, () => (save(), placeFence(f)));
+        drag(e, move, () => (save('resized ' + f.name), placeFence(f)));
       };
-      const unsize = () => (delete f.w, delete f.h, save(), placeFence(f));
-      const del = () => {
-        if (!f.items.length || sure) return clearTimeout(sure), dropFence(f);
-        sure = setTimeout(() => ((sure = 0), draw()), 3000);
-        draw();
+      // Double-click on the corner: the fence closes snugly round its tiles, in the columns they are in now.
+      const fitTiles = () => {
+        const tiles = [...el.querySelectorAll('.gs-fence-body > .gs-app')];
+        delete f.h;
+        delete f.w;
+        if (tiles.length) {
+          const cols = tiles.filter((t) => t.offsetTop === tiles[0].offsetTop).length;
+          const cs = getComputedStyle(el);
+          const gap = parseFloat(getComputedStyle(tiles[0].parentNode).columnGap) || 0;
+          const side = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, k) => sum + (parseFloat(cs[k]) || 0), 0);
+          f.w = Math.max(FENCE_MIN, Math.ceil(cols * tiles[0].offsetWidth + (cols - 1) * gap + side));
+        }
+        save('fitted ' + f.name + ' to its tiles');
+        placeFence(f);
       };
+      // No "are you sure": Undo in the bar (Ctrl+Z) brings the fence and its shortcuts back.
+      const del = () => dropFence(f);
       const draw = () => {
         const open = !!adder && adder.g === g;
         const name = editing
@@ -962,14 +988,14 @@
               spellcheck: 'false',
               title: 'Rename',
               'aria-label': 'Fence name',
-              oninput: (e) => ((f.name = e.target.value.trim() || 'Fence'), (e.target.size = Math.max(3, e.target.value.length)), save()),
+              oninput: (e) => ((f.name = e.target.value.trim() || 'Fence'), (e.target.size = Math.max(3, e.target.value.length)), save('renamed a fence', 'name:' + f.id)),
               onkeydown: (e) => (e.stopPropagation(), e.key === 'Enter' && e.target.blur()),
               oncontextmenu: (e) => e.stopPropagation(),
             })
           : h('span', { class: 'gs-fence-name' }, f.name);
         const add = h('button', { class: 'gs-add' + (open ? ' open' : ''), title: open ? 'Close (Esc)' : 'Add a site to ' + g.word(), onclick: () => openAdder(g, el) }, '+');
         const x = editing
-          ? h('button', { class: 'gs-fence-x' + (sure ? ' sure' : ''), title: sure ? 'Click again: the fence and its ' + f.items.length + ' shortcuts go' : 'Delete this fence', onclick: del }, sure ? 'Delete?' : '×')
+          ? h('button', { class: 'gs-fence-x', title: 'Delete this fence (Ctrl+Z brings it back)', 'aria-label': 'Delete ' + f.name, onclick: del }, '×')
           : null;
         const tiles = f.items.map((it) => tile(it, g));
         g.fresh = '';
@@ -977,7 +1003,7 @@
           ...[
             h('div', { class: 'gs-fence-head', onpointerdown: grab }, editing ? h('i', { class: 'gs-grip', 'aria-hidden': 'true' }) : null, name, add, x),
             h('div', { class: 'gs-fence-body' }, ...(tiles.length ? tiles : [h('span', { class: 'gs-empty' }, 'Add a site with +')]), g.undoPill()),
-            editing ? h('i', { class: 'gs-fence-size', title: 'Drag to resize · double-click fits to tiles', onpointerdown: size, ondblclick: unsize }) : null,
+            editing ? h('i', { class: 'gs-fence-size', title: 'Drag to resize · double-click fits it to its tiles', onpointerdown: size, ondblclick: fitTiles }) : null,
           ].filter(Boolean),
         );
         placeFence(f);
@@ -997,7 +1023,7 @@
     fillFences = (fill) => {
       let n = 0;
       for (const f of L.fences) if (fill(f.items)) n++, fenceEls.get(f.id) && fenceEls.get(f.id).draw();
-      if (n) save();
+      if (n) save(false);
     };
     const FENCE_NAMES = ['Dev', 'Social', 'Work', 'Read', 'Play'];
     const newFence = () => {
@@ -1005,7 +1031,7 @@
       const n = L.fences.length;
       const f = { id: Date.now().toString(36) + n, name: FENCE_NAMES.find((x) => !used.has(x)) || 'Fence ' + (n + 1), ...spot(n), items: [] };
       L.fences.push(f);
-      save();
+      save('added ' + f.name);
       const input = mkFence(f).querySelector('input');
       if (input) input.focus(), input.select();
     };
@@ -1090,7 +1116,7 @@
           'div',
           { class: 'gs-walls' },
           ...['', ...Object.keys(WALLS)].map((k) =>
-            h('button', { class: 'gs-wallpick' + (L.wallpaper === k ? ' on' : ''), title: k ? WALLS[k] : 'No wallpaper: the plain Look', onclick: () => ((L.wallpaper = k), save(), drawWall(), drawBar()) }, k ? h('img', { src: 'wallpapers/' + k + '.jpg', alt: '', draggable: 'false', loading: 'lazy' }) : h('i', { 'aria-hidden': 'true' }), h('span', null, k ? WALLS[k] : 'None')),
+            h('button', { class: 'gs-wallpick' + (L.wallpaper === k ? ' on' : ''), title: k ? WALLS[k] : 'No wallpaper: the plain Look', onclick: () => ((L.wallpaper = k), save('changed the wallpaper'), drawWall(), drawBar()) }, k ? h('img', { src: 'wallpapers/' + k + '.jpg', alt: '', draggable: 'false', loading: 'lazy' }) : h('i', { 'aria-hidden': 'true' }), h('span', null, k ? WALLS[k] : 'None')),
           ),
         ),
         h(
@@ -1098,14 +1124,12 @@
           { class: 'gs-calrow' },
           h('span', null, 'Sync tint'),
           h('span', { class: 'gs-meta' }, 'Washes the picture with your Look colour'),
-          h('span', { class: 'gs-eb-size gs-wall-tint' }, ...[true, false].map((v) => h('button', { class: L.wallpaperTint === v ? 'on' : '', onclick: () => ((L.wallpaperTint = v), save(), drawWall(), drawBar()) }, v ? 'On' : 'Off'))),
+          h('span', { class: 'gs-eb-size gs-wall-tint' }, ...[true, false].map((v) => h('button', { class: L.wallpaperTint === v ? 'on' : '', onclick: () => ((L.wallpaperTint = v), save('changed the wallpaper tint'), drawWall(), drawBar()) }, v ? 'On' : 'Off'))),
         ),
       );
 
-    // The bar at the top while editing, and Reset (which can be undone for a few seconds).
+    // The bar at the top while editing: what you add, how home looks, Undo and Reset, and Done.
     const barEl = h('div', { class: 'gs-editbar', role: 'toolbar', 'aria-label': 'Edit Home' });
-    let resetUndo = '';
-    let resetT = 0;
     const relay = () => {
       for (const k in BLOCKS) shift(k, L.pos[k]);
       drawSize();
@@ -1114,44 +1138,65 @@
       setTimeout(fit, 240); // the tiles take a moment to reach their new size
     };
     const reset = () => {
-      resetUndo = JSON.stringify(L);
-      for (const k in BLOCKS) shift(k, null);
       L.pos = {};
       L.size = 'm';
-      L.fences.forEach((f, i) => (delete f.w, Object.assign(f, spot(i, L.fences.length))));
-      save();
+      L.fences.forEach((f, i) => (delete f.w, delete f.h, Object.assign(f, spot(i, L.fences.length))));
+      save('reset the layout');
       relay();
-      clearTimeout(resetT);
-      resetT = setTimeout(() => ((resetUndo = ''), drawBar()), 8000);
       drawBar();
     };
-    const undoReset = () => {
-      try { localStorage.setItem(LAYOUT_KEY, resetUndo); } catch {}
-      resetUndo = '';
-      clearTimeout(resetT);
+    // Undo (the button, or Ctrl+Z): the layout as it was before the last change: a fence deleted, a thing moved or
+    // resized, a reset.
+    const undo = () => {
+      const u = hist.pop();
+      if (!u) return;
       closeAdder();
-      L = layoutGet();
+      try { L = layoutOf(JSON.parse(u.s)); } catch { return; }
+      last = JSON.stringify(L);
+      cacheSet(LAYOUT_KEY, L);
       drawWall();
       drawFences();
       relay();
       drawBar();
     };
-    const drawBar = () =>
+    // The Wallpaper and Calendar panels hang under the bar: never wider than home, never off its edge or its foot.
+    const clampPop = () => {
+      const pop = barEl.querySelector('.gs-calpop');
+      if (!pop || !wrap.clientWidth) return;
+      const wr = wrap.getBoundingClientRect();
+      const x0 = Math.max(wr.left, 0) + 12;
+      const x1 = Math.min(wr.right, window.innerWidth) - 12;
+      pop.style.translate = '';
+      pop.style.width = Math.min(pop.classList.contains('gs-wallpop') ? 520 : 420, x1 - x0) + 'px';
+      const r = pop.getBoundingClientRect();
+      const dx = r.left < x0 ? x0 - r.left : r.right > x1 ? x1 - r.right : 0;
+      if (dx) pop.style.translate = 'calc(-50% + ' + Math.round(dx) + 'px) 0';
+      pop.style.maxHeight = Math.max(140, Math.round(Math.min(wr.bottom, window.innerHeight) - 12 - r.top)) + 'px';
+    };
+    drawBar = () => {
+      const top = hist[hist.length - 1];
       barEl.replaceChildren(
         h('b', null, 'Edit Home'),
-        h('button', { title: 'A named box of shortcuts you can put anywhere', onclick: newFence }, '+ New Fence'),
+        h('span', { class: 'gs-eb-group' }, h('button', { title: 'A named box of shortcuts you can put anywhere', onclick: newFence }, '+ Fence')),
         h(
           'span',
-          { class: 'gs-eb-size', title: 'How big the tiles are, in the dock and in fences' },
-          h('span', null, 'Dock'),
-          ...Object.keys(SIZES).map((k) => h('button', { class: L.size === k ? 'on' : '', title: SIZES[k] + 'px icons', onclick: () => ((L.size = k), save(), relay(), drawBar()) }, k.toUpperCase())),
+          { class: 'gs-eb-group' },
+          h('span', { class: 'gs-eb-lbl' }, 'Tiles'),
+          h('span', { class: 'gs-eb-size', role: 'group', 'aria-label': 'Tile size', title: 'How big the tiles are, in the dock and in fences' }, ...Object.keys(SIZES).map((k) => h('button', { class: L.size === k ? 'on' : '', title: SIZES[k] + 'px icons', onclick: () => ((L.size = k), save('changed the tile size'), relay(), drawBar()) }, k.toUpperCase()))),
+          h('button', { class: wallOpen ? 'on' : '', title: 'Put a picture behind home', onclick: () => ((wallOpen = !wallOpen), (calOpen = false), drawBar()) }, 'Wallpaper'),
+          h('button', { class: calOpen ? 'on' : '', title: 'Show what is next in your calendar on home', onclick: () => ((calOpen = !calOpen), (wallOpen = false), drawBar(), calOpen && barEl.querySelector('.gs-calpop input').focus()) }, cal.urls.length ? 'Calendar · ' + cal.urls.length : 'Calendar'),
         ),
-        h('button', { class: wallOpen || L.wallpaper ? 'on' : '', title: 'Put a picture behind home', onclick: () => ((wallOpen = !wallOpen), (calOpen = false), drawBar()) }, 'Wallpaper'),
-        h('button', { class: calOpen ? 'on' : '', title: 'Show what is next in your calendar on home', onclick: () => ((calOpen = !calOpen), (wallOpen = false), drawBar(), calOpen && barEl.querySelector('.gs-calpop input').focus()) }, cal.urls.length ? 'Calendar · ' + cal.urls.length : '+ Calendar'),
-        resetUndo ? h('button', { class: 'gs-eb-undo', onclick: undoReset }, 'Undo reset') : h('button', { title: 'Everything back to the centred layout, medium tiles. Fences keep their shortcuts.', onclick: reset }, 'Reset layout'),
+        h(
+          'span',
+          { class: 'gs-eb-group' },
+          h('button', { class: 'gs-eb-undo', disabled: top ? null : '', title: top ? 'Undo: ' + top.what + ' (Ctrl+Z)' : 'Nothing to undo yet', onclick: undo }, 'Undo'),
+          h('button', { title: 'Everything back to the centred layout, medium tiles. Fences keep their shortcuts. Undo brings it back.', onclick: reset }, 'Reset'),
+        ),
         h('button', { class: 'gs-eb-done', title: 'Leave edit mode (Esc)', onclick: () => setEdit(false) }, 'Done'),
         ...(calOpen ? [calPanel()] : wallOpen ? [wallPanel()] : []),
       );
+      clampPop();
+    };
     let editEls = null; // the dot grid, the bar and the two frames: they exist only while editing
     const setEdit = (on) => {
       editing = on;
@@ -1160,12 +1205,12 @@
       editBtn.classList.toggle('on', on);
       if (editEls) editEls.forEach((x) => x.remove());
       editEls = null;
-      editEsc = () => {};
+      editEsc = histKey = () => {};
       for (const k in BLOCKS) BLOCKS[k].frame = null;
       if (on) {
         editEls = [h('div', { class: 'gs-grid', 'aria-hidden': 'true' }), barEl];
         for (const k in BLOCKS) {
-          BLOCKS[k].frame = h('div', { class: 'gs-grab', title: 'Drag to move', onpointerdown: grabBlock(k) }, h('span', null, h('i', { class: 'gs-grip', 'aria-hidden': 'true' }), BLOCKS[k].label));
+          BLOCKS[k].frame = h('div', { class: 'gs-grab', title: 'Drag to move ' + BLOCKS[k].label, onpointerdown: grabBlock(k) }, h('span', null, h('i', { class: 'gs-grip', 'aria-hidden': 'true' }), BLOCKS[k].label));
           editEls.push(BLOCKS[k].frame);
           shift(k, L.pos[k]);
         }
@@ -1173,6 +1218,8 @@
         wrap.append(...editEls);
         frames();
         editEsc = (e) => wrap.isConnected && wrap.clientWidth && (e.preventDefault(), e.stopPropagation(), setEdit(false));
+        // Ctrl+Z: a field with words in it keeps its own undo; anywhere else it takes the last layout change back
+        histKey = (e) => wrap.isConnected && wrap.clientWidth && hist.length && !(e.target && e.target.matches && e.target.matches('input, textarea') && e.target.value) && (e.preventDefault(), e.stopPropagation(), undo());
       } else calOpen = wallOpen = false;
       for (const v of fenceEls.values()) v.draw();
     };
@@ -1201,6 +1248,7 @@
       fit();
       align();
       place();
+      if (editing) clampPop();
       if (first && wrap.clientWidth) (first = false), requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('still')));
     });
     ro.observe(slot);
