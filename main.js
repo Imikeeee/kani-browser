@@ -4559,6 +4559,7 @@ function setupIpc() {
     applyLook();
     if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
     if (patch && ('material' in patch || 'siteLook' in patch)) for (const host of new Set([...tabs.values()].filter((t) => !t.lazy && !t.app).map((t) => hostOf(t.url)))) showLook(host, lookOf('https://' + host + '/'));
+    if (patch && ['pair', 'custom', 'rolls', 'hue', 'swap', 'strength', 'gradient', 'siteAccent', 'see', 'material'].some((k) => k in patch)) retint();
     push();
   });
   on('marks:toggle', () => markKey());
