@@ -461,31 +461,69 @@
       return t ? t.favicon : '';
     };
     const renameTile = (item, g, el) => {
-      const lbl = el && el.querySelector('.gs-name');
-      if (!lbl) return;
+      if (!el) return;
+      document.querySelectorAll('.gs-rename-pop').forEach((n) => n.remove());
+      const rect = el.getBoundingClientRect();
       const inp = h('input', {
-        class: 'gs-fence-name',
+        type: 'text',
         value: item.name || '',
-        maxlength: '24',
+        maxlength: '28',
+        placeholder: 'Name...',
         spellcheck: 'false',
-        style: 'width:72px;text-align:center;font-size:11px;padding:1px 4px;',
+        style:
+          'flex:1;min-width:0;height:28px;padding:0 9px;border-radius:7px;' +
+          'border:1px solid color-mix(in srgb,var(--ac) 65%,transparent);' +
+          'background:var(--bg);color:var(--tx);font:500 12.5px/1 var(--sans);outline:none;',
       });
+      const saveBtn = h(
+        'button',
+        {
+          type: 'button',
+          style:
+            'height:28px;padding:0 11px;border-radius:7px;border:0;cursor:pointer;' +
+            'background:var(--ac);color:var(--on);font:600 12px/1 var(--sans);flex-shrink:0;',
+        },
+        'Save',
+      );
+      const pop = h(
+        'div',
+        {
+          class: 'gs-rename-pop',
+          style:
+            'position:fixed;z-index:9999;display:flex;align-items:center;gap:6px;padding:6px;' +
+            'width:236px;border-radius:11px;background:var(--sf);' +
+            'border:1px solid color-mix(in srgb,var(--ac) 35%,var(--ln));' +
+            'box-shadow:0 12px 32px rgba(0,0,0,.55);',
+        },
+        inp,
+        saveBtn,
+      );
+      const left = Math.max(12, Math.min(window.innerWidth - 248, rect.left + rect.width / 2 - 118));
+      const top = Math.min(window.innerHeight - 54, rect.bottom + 8);
+      pop.style.left = left + 'px';
+      pop.style.top = top + 'px';
       let done = false;
       const finish = (saveIt) => {
         if (done) return;
         done = true;
+        document.removeEventListener('mousedown', onOut, true);
+        pop.remove();
         const v = inp.value.trim();
         if (saveIt && v && v !== item.name) g.rename(item, v);
-        else lbl.textContent = item.name || '';
       };
+      const onOut = (e) => {
+        if (!pop.contains(e.target)) finish(true);
+      };
+      saveBtn.addEventListener('mousedown', (e) => e.preventDefault());
+      saveBtn.addEventListener('click', (e) => (e.stopPropagation(), finish(true)));
       inp.addEventListener('keydown', (e) => {
         e.stopPropagation();
         if (e.key === 'Enter') (e.preventDefault(), finish(true));
         else if (e.key === 'Escape') (e.preventDefault(), finish(false));
       });
-      inp.addEventListener('blur', () => finish(true));
-      inp.addEventListener('click', (e) => e.stopPropagation());
-      lbl.replaceChildren(inp);
+      pop.addEventListener('click', (e) => e.stopPropagation());
+      document.body.appendChild(pop);
+      setTimeout(() => document.addEventListener('mousedown', onOut, true), 0);
       inp.focus();
       inp.select();
     };
