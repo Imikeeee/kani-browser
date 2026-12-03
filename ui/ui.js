@@ -5,6 +5,13 @@ const SOFT = { type: 'spring', bounce: 0, visualDuration: 0.22 };
 const NOW = { type: 'tween', duration: 0 };
 const GAP = 8;
 
+// Guard replaceChildren against null/undefined/false so conditional children never render literal "null" or "false".
+(() => {
+  const orig = Element.prototype.replaceChildren;
+  Element.prototype.replaceChildren = function (...nodes) {
+    return orig.apply(this, nodes.filter((n) => n !== null && n !== undefined && n !== false));
+  };
+})();
 const $ = (s, r = document) => r.querySelector(s);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Page titles and addresses come from the web. They only ever go in as text, never as markup.

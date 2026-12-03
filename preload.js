@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 // The UI may only use these channels. Pages never get this bridge.
 const SEND = new Set([
   'chat:send', 'chat:new', 'chat:set', 'claude:group', 'claude:halt', 'claude:savedir', 'emoji:put', 'ui:ready', 'ui:rects', 'ui:cover', 'tab:close', 'tab:activate', 'tab:menu', 'tab:tile', 'tab:untile',
-  'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set', 'ui:zoom',
+  'tab:reopen', 'nav:go', 'nav:back', 'nav:forward', 'nav:reload', 'page:focus', 'settings:set', 'session:restore', 'ui:zoom',
   'marks:toggle', 'marks:import', 'find', 'find:stop', 'pass:open', 'win:min', 'win:max', 'win:close', 'shield:site', 'shield:level', 'download:do', 'jobs:do', 'ui:look', 'marks:menu', 'tab:mute', 'tab:copy-clean', 'tab:screenshot', 'tab:translate', 'tab:move', 'tab:replace', 'tab:untile-all', 'tab:layout', 'tab:split', 'tab:sizes', 'site:lookmenu', 'live:start', 'live:stop', 'tab:out', 'win:new', 'phone:menu', 'download:drag', 'tip:show', 'tip:hide', 'tab:new', 'tab:back', 'nav:shrunk', 'ws:menu', 'ws:do',
 ]);
 const INVOKE = new Set(['agent', 'local:servers', 'find:replace', 'md:list', 'chat:files', 'chat:usage', 't3', 'chat:opts', 'freeze', 'thumbs', 'suggest', 'marks:get', 'home', 'shelf', 'marks:edit', 'menu', 'mail', 'shield', 'shield:refresh', 'site:forget', 'data:clear', 'mail:google', 'downloads', 'jobs', 'suggest:forget', 'trash', 'trash:do', 'closed', 'closed:open', 'marks:check', 'history', 'thumb', 'tab:peek', 'marks:retitle', 'grow:ready', 'cursor', 'mcp', 'tab:errs', 'cal:events']);
