@@ -2015,50 +2015,59 @@ body.clear .tab.tt.on { background-color: color-mix(in oklch, var(--tt) 34%, tra
 .claude .tell input::placeholder { color: var(--b2); }
 .claude .tell input:focus { box-shadow: inset 0 0 0 1px var(--c); }
 
-/* ---------- Tasks: Agent Mission Control (11-30, ui.js buildClaude) ----------
-   A field that starts a task, a strip with the switches, then one card a task. Boxes reach 12px into the margin, as
-   the panel's other boxes do, so their words start on the column's edge. Colours are the look's own tones only. */
-.claude .tasks { gap: 10px; }
-.claude .mc-new, .claude .mc-bar, .claude .ag, .claude .hs {
-  flex: none; border-radius: 12px; background: color-mix(in oklch, var(--a2) 82%, transparent); border: 1px solid color-mix(in oklch, var(--b) 10%, transparent);
-}
+/* ---------- Tasks: Agent Mission Control (11-30, ui.js buildClaude; unboxed 12-03) ----------
+   A field that starts a task, one line of state and switches, the tasks at work, then Recent. Nothing here is a box:
+   words start on the column's edge and a hairline of the ink parts one thing from the next. Hub's rows (.hs) keep
+   their box. Colours are the look's own tones only. */
+.claude .tasks { gap: 10px; --hair: color-mix(in oklch, var(--b) 13%, transparent); }
+.claude .hs { flex: none; border-radius: 12px; background: color-mix(in oklch, var(--a2) 82%, transparent); border: 1px solid color-mix(in oklch, var(--b) 10%, transparent); }
 /* on glass and Clear the ground is see-through: a veil of ink, not a second opaque colour */
-body.glass .claude :is(.mc-new, .mc-bar, .ag, .hs), body.clear .claude :is(.mc-new, .mc-bar, .ag, .hs) { background: color-mix(in oklch, var(--b) 6%, transparent); border-color: color-mix(in oklch, var(--b) 15%, transparent); }
-.claude .mc-new, .claude .mc-bar, .claude .ag { margin-inline: -12px; }
-.claude .mc-new { display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 6px 12px; transition: border-color .15s; }
-.claude .mc-new:focus-within { border-color: color-mix(in oklch, var(--c) 60%, transparent); }
-.claude .mc-line { display: flex; align-items: center; gap: 8px; }
+body.glass .claude .hs, body.clear .claude .hs { background: color-mix(in oklch, var(--b) 6%, transparent); border-color: color-mix(in oklch, var(--b) 15%, transparent); }
+.claude .mc-new, .claude .mc-bar, .claude .ag { flex: none; }
+.claude .mc-new { display: flex; flex-direction: column; gap: 6px; }
+.claude .mc-line { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--hair); transition: border-color .15s; }
+.claude .mc-new:focus-within .mc-line { border-bottom-color: var(--c); }
 .claude .mc-q { flex: 1; min-width: 0; height: 34px; font-size: 14px; color: var(--b); user-select: text; }
 .claude .mc-q::placeholder { color: var(--b2); }
-.claude .mc-run { flex: none; height: 30px; padding: 0 16px; font-size: 12.5px; font-weight: 650; }
+.claude .mc-run { flex: none; height: 28px; padding: 0 14px; font-size: 12.5px; font-weight: 650; }
 .claude .mc-under { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.claude .mc-under .pick { flex: none; max-width: 70%; }
+.claude .mc-under .pick { flex: 0 1 auto; min-width: 0; }
 .claude .mc-under .pick b { overflow: hidden; text-overflow: ellipsis; }
 .claude .mc-under .pick svg { flex: none; width: 11px; height: 11px; opacity: .6; transform: rotate(90deg); }
 .claude .mc-under .pick.open svg { transform: rotate(-90deg); }
-.claude .mc-under .note { margin-left: auto; padding-right: 4px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.claude .mc-bar { display: flex; flex-direction: column; gap: 7px; padding: 9px 12px; }
-.claude .mc-sum { display: flex; align-items: center; gap: 8px; min-height: 22px; }
-.claude .mc-sum b { flex: 1; min-width: 0; font-weight: 650; color: var(--b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.claude .mc-bar:not(.live) .mc-sum b { font-weight: 500; color: var(--b2); }
+/* where a new task's tabs go: words that flip on a click, not a row of their own */
+.claude .mc-where { flex: none; margin-left: auto; display: flex; align-items: baseline; gap: 5px; height: 24px; font-size: 12px; color: var(--b2); white-space: nowrap; }
+.claude .mc-where b { font-weight: 550; color: var(--b); }
+.claude .mc-where:hover b { color: var(--c); }
+.claude .mc-where:focus-visible { outline: 1px solid var(--c); outline-offset: 2px; border-radius: 4px; }
+/* one line: what is at work and the browser switch on the left, the live view and Stop all on the right */
+.claude .mc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 24px; font-size: 12px; }
+.claude .mc-bar > b { flex: 0 1 auto; min-width: 0; font-weight: 500; color: var(--b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.claude .mc-bar.live > b { font-weight: 650; color: var(--b); }
 .claude .mc-bar .dot.off { background: none; box-shadow: inset 0 0 0 1.5px var(--b2); }
 .claude .mc-bar .opt { flex: none; height: 22px; padding: 0 9px; font-size: 11px; }
-.claude .mc-sum .opt.stop { background: var(--c); color: var(--a); font-weight: 650; }
-.claude .mc-sw { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: 12px; }
-.claude .mc-sw > span { flex: none; font-weight: 600; color: var(--b); }
-.claude .mc-sw > i { flex: 1; min-width: 0; font-style: normal; color: var(--b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.claude .mc-sw .seg { flex: none; padding: 2px; border-radius: 8px; }
-.claude .mc-sw .seg .opt { height: 20px; }
-.claude .mc-bar .note { font-size: 11.5px; }
-.claude .mc-list { flex: none; display: flex; flex-direction: column; gap: 8px; }
-.claude .mc-list .hint { padding: 6px 0; }
-.claude .mc-clear { align-self: flex-start; padding: 2px 0; font-size: 12px; color: var(--b2); }
+.claude .mc-right { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.claude .mc-bar .opt.stop { background: var(--c); color: var(--a); font-weight: 650; }
+.claude .mc-bar .access { display: inline-flex; align-items: center; gap: 6px; background: none; box-shadow: inset 0 0 0 1px var(--hair); color: var(--b2); }
+.claude .mc-bar .access em { font-style: normal; font-weight: 650; color: var(--c); }
+.claude .mc-bar .access:hover { color: var(--b); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 30%, transparent); }
+/* Off is the one state that explains "why is nothing opening": the pill fills with ink */
+.claude .mc-bar .access.off, .claude .mc-bar .access.off:hover { background: var(--b); box-shadow: none; color: var(--a); font-weight: 600; }
+.claude .mc-bar .access.off em { color: inherit; }
+.claude .mc-list { flex: none; display: flex; flex-direction: column; }
+.claude .mc-list .hint { padding: 12px 0 6px; border-top: 1px solid var(--hair); }
+/* Recent: the finished and stopped ones, folded away until asked for */
+.claude .mc-recent { display: flex; align-items: center; gap: 7px; width: 100%; padding: 11px 0; border-top: 1px solid var(--hair); text-align: left; font-size: 12px; font-weight: 600; color: var(--b2); }
+.claude .mc-recent:hover { color: var(--b); }
+.claude .mc-recent:focus-visible { outline: 1px solid var(--c); outline-offset: -1px; border-radius: 4px; }
+.claude .mc-recent svg { flex: none; width: 11px; height: 11px; opacity: .7; transition: transform .15s; }
+.claude .mc-recent[aria-expanded="true"] svg { transform: rotate(90deg); }
+.claude .mc-recent i { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; opacity: .8; }
+.claude .mc-clear { align-self: flex-start; padding: 8px 0 2px; font-size: 12px; color: var(--b2); }
 .claude .mc-clear:hover { color: var(--c); }
 
 /* one task */
-.claude .ag { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px 12px; transition: border-color .2s; }
-.claude .ag.working, .claude .ag.waiting { border-color: color-mix(in oklch, var(--c) 44%, transparent); }
-.claude .ag.approval { border-color: var(--c); }
+.claude .ag { display: flex; flex-direction: column; gap: 8px; padding: 13px 0 14px; border-top: 1px solid var(--hair); }
 .claude .ag-top { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 12px; color: var(--b2); font-variant-numeric: tabular-nums; }
 .claude .ag-time { flex: none; }
 /* its state: a mark and a word. Working breathes slowly; nothing else moves. */
@@ -2081,7 +2090,7 @@ body.glass .claude :is(.mc-new, .mc-bar, .ag, .hs), body.clear .claude :is(.mc-n
 .claude .ag-why b { font-weight: 650; color: var(--c); }
 .claude .ag-why code { padding: 1px 5px; border-radius: 4px; background: color-mix(in oklch, var(--b) 8%, transparent); color: var(--b); font-size: 12px; }
 .claude .ag-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12.5px; line-height: 1.4; color: var(--b2); overflow-wrap: anywhere; }
-.claude .ag .tk-said { margin-inline: 0; background: color-mix(in oklch, var(--b) 5%, transparent); }
+.claude .ag .tk-said { margin-inline: 0; padding: 0; border-radius: 0; background: none; }
 .claude .ag .tk-group { margin: 0; }
 .claude .ag .steps, .claude .hs .steps { padding-left: 0; }
 /* no picture of its tab yet: a line, not an empty frame */
@@ -2094,10 +2103,10 @@ body.glass .claude :is(.mc-new, .mc-bar, .ag, .hs), body.clear .claude :is(.mc-n
 .claude .ag-acts .opt.quiet { padding: 0 6px; }
 .claude .ag-acts .ag-more { margin-left: auto; }
 .claude .ag-steer { display: flex; gap: 6px; }
-.claude .ag-steer input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px; background: color-mix(in oklch, var(--b) 6%, transparent); box-shadow: inset 0 0 0 1px transparent; color: var(--b); font-size: 13px; user-select: text; }
+.claude .ag-steer input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--hair); color: var(--b); font-size: 13px; user-select: text; }
 .claude .ag-steer input::placeholder { color: var(--b2); }
 .claude .ag-steer input:focus { box-shadow: inset 0 0 0 1px var(--c); }
-.claude .ag-steer button { flex: none; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--b2); background: color-mix(in oklch, var(--b) 6%, transparent); transition: background .15s, color .15s; }
+.claude .ag-steer button { flex: none; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--b2); transition: background .15s, color .15s; }
 .claude .ag-steer:focus-within button, .claude .ag-steer button:hover { background: var(--c); color: var(--a); }
 /* pictures and videos for a task or a word to one (ui.js mediaTray): the clip, the chips, the drop ring */
 .claude :is(.mc-line, .ag-steer) .att-btn { flex: none; width: 30px; height: 30px; padding: 0; border-radius: 8px; display: grid; place-items: center; background: none; color: var(--b2); }
@@ -2151,8 +2160,10 @@ body.glass .claude :is(.mc-new, .mc-bar, .ag, .hs), body.clear .claude :is(.mc-n
 /* docked (narrow): what it is and when go under the title */
 @container (max-width: 560px) {
   .claude .hs-meta { flex-basis: 100%; max-width: none; padding-left: 86px; }
-  .claude .mc-under .note { display: none; }
-  .claude .mc-sw > i { visibility: hidden; }
+  .claude .mc-where span { display: none; }
+  /* docked: the live view is its mark alone, so the line stays one line */
+  .claude .mc-bar .opt.live { padding: 0 7px; }
+  .claude .mc-bar .opt.live span { display: none; }
 }
 /* the looks by tones, then mood: a quiet small label over each mood's strips */
 h4.mood { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .02em; opacity: .55; }

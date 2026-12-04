@@ -4272,6 +4272,9 @@ let whereBack = false; // the chat he was in has been brought back after a resta
 // The pill by the Claude button says what it is doing now; click it for the Tasks view.
 let task = null; // the task the pill shows (the newest), until the pill is closed
 let taskShown = null; // the task the Tasks view shows
+// tasks seen at work since Kani started (or picked in Hub): the one of them that is open stays above Recent when it
+// ends, so its answer does not fold away under the eyes. Folding it files it under Recent.
+const taskSeen = new WeakSet();
 let taskList = null; // every task, newest first: { thread, project, text, at, busy, said, end, steps, tab }, kept in settings
 let tasksDraw = () => {};
 let hubDraw = () => {}; // Hub's sessions, redrawn when a task changes
@@ -5191,15 +5194,20 @@ function buildClaude(root) {
     );
   };
   // Tasks: Agent Mission Control (11-30). A field at the top starts a task on the model picked under it, without
-  // Ctrl+Shift+E. Under a strip with the switches, every task is a card: its state, clock and model, its latest steps,
-  // and its own Steer, Pause / Resume, Stop and Focus. One card at a time is open: it adds a live picture of the task's
-  // tab (only while this view is on screen and it works), every step and its answer.
+  // Ctrl+Shift+E. Under one line of state and switches, every task at work is a card: its state, clock and model, its
+  // latest steps, and its own Steer, Pause / Resume, Stop and Focus. The ended ones fold under Recent. One card at a
+  // time is open: it adds a live picture of the task's tab (only while this view is on screen and it works), every
+  // step and its answer.
   const tasksBox = h('div', { class: 'tasks', hidden: '' });
   const peekImg = h('img', { alt: '' });
   const peekBtn = h('button', { class: 'peek', title: 'Go to its tab' });
   let stepsAll = false;
   let shut = false; // the open card was folded by hand
   let shownWas = null;
+  let recentOpen = false; // Recent is unfolded (kept in localStorage)
+  try {
+    recentOpen = localStorage.getItem('kani_tasks_recent') === '1';
+  } catch {}
   const tabOf = (t) => t && t.tab && S.tabs.find((x) => x.id === t.tab);
   const isOpenCard = (t) => t === taskShown && !shut;
   let peekOn = false;
@@ -5288,12 +5296,28 @@ function buildClaude(root) {
     if (e.key === 'Enter') e.preventDefault(), runNew();
     else if (e.key === 'Escape' && !newBoard.hidden) e.stopPropagation(), (newBoard.hidden = true), newDraw();
   });
+  const whereBtn = h('button', {
+    class: 'mc-where',
+    onclick: () => {
+      const w = S.settings.claudeTaskWhere === 'window' ? 'group' : 'window';
+      S.settings.claudeTaskWhere = w;
+      api.send('settings:set', { claudeTaskWhere: w });
+      taskWhereDraw();
+      whereDraw();
+    },
+  });
+  const whereDraw = () => {
+    const win = S.settings.claudeTaskWhere === 'window';
+    whereBtn.title = (win ? 'New tasks get a Kani window of their own.' : 'New tasks get a colour-coded tab group in this window.') + ' Click for ' + (win ? 'a tab group' : 'a window of their own');
+    whereBtn.replaceChildren(h('span', null, 'Opens in'), h('b', null, win ? 'Own window' : 'Tab group'));
+  };
+  whereDraw();
   const newEl = h(
     'div',
     { class: 'mc-new' },
     h('div', { class: 'mc-line' }, newMedia.btn, newBox, h('button', { class: 'opt sel mc-run', title: 'Start it (Enter)', onclick: runNew }, 'Run')),
     newMedia.tray,
-    h('div', { class: 'mc-under' }, newPick, h('span', { class: 'note' }, 'Enter runs it. It works in tabs of its own.')),
+    h('div', { class: 'mc-under' }, newPick, whereBtn),
     newBoard,
   );
   newMedia.zone(newEl);
@@ -5358,6 +5382,7 @@ function buildClaude(root) {
     const clock = h('span', { class: 'ag-time' }, clockOf(t));
     clocks.push([clock, t]);
     const toggle = () => {
+      taskSeen.delete(t); // folded, or opened where it lies
       if (open) shut = true;
       else (taskShown = t), (shut = false), (stepsAll = false);
       shownWas = taskShown;
@@ -5435,20 +5460,18 @@ function buildClaude(root) {
     viewTasks.classList.toggle('live', all.some(working));
     const count = (s) => all.filter((t) => taskState(t) === s).length;
     const running = all.filter(working);
-    const done = all.filter((t) => !working(t) && t.end !== 'paused');
+    for (const t of running) taskSeen.add(t);
     const on = S.settings.claudeHands !== false;
-    const whereMode = S.settings.claudeTaskWhere === 'window' ? 'window' : 'group';
-    const setWhere = (w) => {
-      S.settings.claudeTaskWhere = w;
-      api.send('settings:set', { claudeTaskWhere: w });
-      taskWhereDraw();
-      tasksDraw();
-    };
+    whereDraw();
     const sum = [count('working') && count('working') + ' working', count('waiting') + count('approval') && count('waiting') + count('approval') + ' waiting', count('paused') && count('paused') + ' paused'].filter(Boolean);
-    // live ones first (newest first among them), then the rest as they came
-    const order = [...all.filter((t) => working(t) || t.end === 'paused'), ...done];
+    // at work (newest first), then the open one that ended while watched; every other ended one is under Recent
+    const active = all.filter((t) => working(t) || t.end === 'paused');
+    const kept = taskShown && !shut && taskSeen.has(taskShown) && !active.includes(taskShown) ? [taskShown] : [];
+    const top = [...active, ...kept];
+    const recent = all.filter((t) => !top.includes(t));
+    const order = [...top, ...(recentOpen ? recent : [])];
     const sig = JSON.stringify([
-      on, whereMode, gone ? gone.length : 0, shut, stepsAll, all.indexOf(taskShown),
+      on, S.settings.claudeTaskWhere, gone ? gone.length : 0, shut, stepsAll, all.indexOf(taskShown), top.length, recent.length, recentOpen,
       order.map((t) => {
         const last = t.steps[t.steps.length - 1] || {};
         const g = agentOf(t) || {};
@@ -5460,46 +5483,47 @@ function buildClaude(root) {
     drawn = sig;
     stripEl.className = 'mc-bar' + (running.length ? ' live' : '');
     stripEl.replaceChildren(
+      h('span', { class: 'dot ' + (running.length ? 'live' : 'off') }),
+      h('b', null, sum.length ? sum.join(' · ') : 'No agents running'),
       h(
-        'div',
-        { class: 'mc-sum' },
-        h('span', { class: 'dot ' + (running.length ? 'live' : 'off') }),
-        h('b', null, sum.length ? sum.join(' · ') : 'No agents running'),
-        // the live view: a small window over everything that shows the tab a model works in (main.js agentPip)
-        h('button', { class: 'opt live', title: 'A small window that stays on top and shows the tab a model is working in, with its cursor', onclick: () => api.send('agent:pip') }, liveIcon(), 'Pop out live view'),
+        'button',
+        {
+          class: 'opt access' + (on ? '' : ' off'),
+          'aria-pressed': String(on),
+          title: on ? 'Models may open, click and type in tabs. Click to keep every model out (Pause or Scroll Lock does it from any app)' : 'Every model is kept out of your browser: none can open, click or type. Click to let them use tabs again',
+          onclick: () => api.send('settings:set', { claudeHands: !on }),
+        },
+        'Browser access',
+        h('em', null, on ? 'On' : 'Off'),
+      ),
+      // the live view: a small window over everything that shows the tab a model works in (main.js agentPip)
+      h(
+        'span',
+        { class: 'mc-right' },
+        h('button', { class: 'opt live', title: 'Pop out live view: a small window that stays on top and shows the tab a model is working in, with its cursor', 'aria-label': 'Pop out live view', onclick: () => api.send('agent:pip') }, liveIcon(), h('span', null, 'Live view')),
         running.length ? h('button', { class: 'opt stop', title: 'Stop every model at once and turn Browser access off (Pause or Scroll Lock does this from any app)', onclick: () => api.send('claude:halt') }, 'Stop all') : '',
       ),
-      h(
-        'div',
-        { class: 'mc-sw' },
-        h('span', null, 'Browser access'),
-        h('i', null, on ? 'Models may open, click and type' : 'Every model is kept out'),
-        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Keep every model out of your browser' : 'Let models use tabs again', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
-      ),
-      h(
-        'div',
-        { class: 'mc-sw' },
-        h('span', null, 'New tasks open in'),
-        h('i', null, whereMode === 'window' ? 'A Kani window of its own' : 'A colour-coded tab group'),
-        h(
-          'div',
-          { class: 'seg' },
-          h('button', { class: 'opt' + (whereMode === 'group' ? ' sel' : ''), title: 'A colour-coded tab group in this window', onclick: () => setWhere('group') }, 'Tab group'),
-          h('button', { class: 'opt' + (whereMode === 'window' ? ' sel' : ''), title: 'A Kani window of its own', onclick: () => setWhere('window') }, 'Own window'),
-        ),
-      ),
-      h('p', { class: 'note' }, 'Pause or Scroll Lock stops every model, from any app.'),
     );
     const at = document.activeElement;
     const had = at && listEl.contains(at) && at.tagName === 'INPUT' ? at : null;
     clocks = [];
+    const foldRecent = () => {
+      recentOpen = !recentOpen;
+      try {
+        localStorage.setItem('kani_tasks_recent', recentOpen ? '1' : '0');
+      } catch {}
+      tasksDraw();
+    };
     listEl.replaceChildren(
-      ...(order.length ? order.map(card) : [h('p', { class: 'hint' }, 'No tasks yet. Type one above and press Enter, or Ctrl+Shift+E from anywhere.')]),
-      // under the cards: take the finished ones off the list, and for a few seconds put back what was taken off
+      ...(top.length ? top.map(card) : all.length ? [] : [h('p', { class: 'hint' }, 'No tasks yet. Type one above and press Enter, or Ctrl+Shift+E from anywhere.')]),
+      // the ended ones, folded until asked for
+      recent.length ? h('button', { class: 'mc-recent', 'aria-expanded': String(recentOpen), title: recentOpen ? 'Fold the finished and stopped tasks away' : 'Show the finished and stopped tasks', onclick: foldRecent }, ico('chev'), 'Recent', h('i', null, String(recent.length))) : '',
+      ...(recentOpen ? recent.map(card) : []),
+      // under them: take the finished ones off the list, and for a few seconds put back what was taken off
       gone
         ? h('button', { class: 'mc-clear', onclick: undrop }, 'Removed ' + gone.length + (gone.length === 1 ? ' task' : ' tasks') + ' · Undo')
-        : done.length > 1
-          ? h('button', { class: 'mc-clear', title: 'Take the finished ones off the list (Undo is offered)', onclick: () => drop(done) }, 'Clear ' + done.length + ' finished')
+        : recentOpen && recent.length > 1
+          ? h('button', { class: 'mc-clear', title: 'Take the finished ones off the list (Undo is offered)', onclick: () => drop(recent) }, 'Clear ' + recent.length + ' finished')
           : '',
     );
     if (had && had.isConnected) had.focus();
@@ -5533,7 +5557,7 @@ function buildClaude(root) {
       if (root.classList.contains('app')) return claudeShow('page');
       movePanel('claude', 'tab');
     },
-    onOpenTasks: (t) => (t && (taskShown = t), claudeShow('tasks')),
+    onOpenTasks: (t) => (t && ((taskShown = t), taskSeen.add(t)), claudeShow('tasks')),
     onOpenTab: (id) => api.send('tab:activate', id),
     onOpenDoc: (url, e) => (ui === 'claude' ? leaveTo(url, e) : api.send('nav:go', { text: url, newTab: true, beside: !!(e && e.shiftKey) })),
   });

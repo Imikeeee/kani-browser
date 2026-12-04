@@ -45,7 +45,8 @@ Order inside a section = build order. How to check a feature: VERIFY.md.
 
 ## Built, never seen for real (owed checks)
 
-- On real Clear glass: first paint on the look's ground, Look | Settings (12-03), Mail's three columns.
+- On real Clear glass: first paint on the look's ground, Look | Settings (12-03), Mail's three columns, Tasks
+  without its boxes (12-03: hairlines only, do they hold over a bright desktop).
 - On real Gmail / real mail: categories, labels, Move to with Undo, opening speed, the one layout (12-03).
 - On the live X chat (shadow root): Tint, Find's Replace.
 - Applications log on a real job site. Connect any AI pictured as Ready and Connected (shot runs have no door).
