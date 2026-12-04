@@ -3840,12 +3840,15 @@ async function showLook(host, look) {
     if (look !== 'off') await sitelook.apply(wc, look, lookPal());
   }
 }
+// A look picked for one site stays that site's own until it is put back on the default: look null follows Websites
+// in Look again. (It used to drop the site's own setting whenever it matched the default, so the same click
+// sometimes pinned a site and sometimes did not.)
 function setLook(host, look) {
   if (!host) return;
   settings.looks = { ...(settings.looks || {}) };
-  if (look === allLook()) delete settings.looks[host];
+  if (!look) delete settings.looks[host];
   else settings.looks[host] = look;
-  showLook(host, look);
+  showLook(host, look || allLook());
   push();
 }
 function lookMenu(at) {
@@ -3853,6 +3856,9 @@ function lookMenu(at) {
   const host = t && isWeb(t.url) ? hostOf(t.url) : '';
   if (!host) return menu.popup(win, [{ label: 'Open a website to give it Kani\'s look', head: true }]);
   const now = lookOf(t.url);
+  // The site's own setting, if it has one; without one it follows Websites in Look, named on the first row.
+  const own = (settings.looks || {})[host] || null;
+  const all = allLook();
   // Resting on a row shows that look on the page; it only stays if you click.
   let shown = now;
   const peek = (look) => {
@@ -3860,12 +3866,14 @@ function lookMenu(at) {
     shown = look;
     showLook(host, look);
   };
-  const row = (look, label, hint) => ({ label: (now === look ? '✓  ' : '    ') + label, hint, hover: () => peek(look), click: () => ((shown = look), setLook(host, look)) });
+  const row = (look, label, hint) => ({ label: own === look ? '✓  ' + label + ' (this site)' : '    ' + label, hint, hover: () => peek(look), click: () => ((shown = look), setLook(host, look)) });
   const b = win.getContentBounds();
   menu.popup(
     win,
     [
       { label: 'Look of ' + host, head: true },
+      { label: (own ? '    ' : '✓  ') + 'Follow default (' + (all === 'tint' ? 'Tint' : 'As made') + ')', hint: 'Websites, in Look', hover: () => peek(all), click: () => ((shown = all), setLook(host, null)) },
+      { type: 'separator' },
       row('off', 'Off', 'as the site made it'),
       row('tint', 'Tint', 'your colours'),
       row('reader', 'Reader', 'just the article'),
@@ -4579,6 +4587,13 @@ function setupIpc() {
     if (patch && 'calendarUrls' in patch) patch = { ...patch, calendarUrls: calClean(patch.calendarUrls) };
     if (patch && 'mailPics' in patch) patch = { ...patch, mailPics: patch.mailPics === 'always' ? 'always' : 'ask' };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
+    // Websites picked in Look always shows on the page in front: a look once set for that site alone (the palette
+    // button) would otherwise win without a word, and the click would seem to do nothing. Other sites keep theirs.
+    if (patch && 'siteLook' in patch && !('looks' in patch)) {
+      const looks = { ...(settings.looks || {}) };
+      for (const id of shownIds()) delete looks[hostOf((tabs.get(id) || {}).url || '')];
+      settings.looks = looks;
+    }
     if (patch && 'workspaces' in patch) settings.workspaces = wsList();
     if (patch && 'compactMode' in patch) edgeWatch();
     applyLook();

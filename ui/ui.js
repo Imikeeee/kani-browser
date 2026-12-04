@@ -34,7 +34,10 @@ const hostOf = (u) => {
   }
 };
 
+let lookTab = 'look'; // Look (how Kani looks) or Settings (how it behaves): one at a time, never side by side
+let lookGo = null; // switches the Look panel last built to one of the two (its .el is that panel's body)
 const ICONS = {
+  gear: '<path d="M6.9 3.4 7.1 1.8h1.8l.2 1.6 1.3.6 1.4-1 1.2 1.2-1 1.4.6 1.3 1.6.2v1.8l-1.6.2-.6 1.3 1 1.4-1.2 1.2-1.4-1-1.3.6-.2 1.6H7.1l-.2-1.6-1.3-.6-1.4 1L3 11.8l1-1.4-.6-1.3-1.6-.2V7.1l1.6-.2.6-1.3-1-1.4L4.2 3l1.4 1z"/><circle cx="8" cy="8" r="2"/>',
   back: '<path d="M10 3 5 8l5 5"/>',
   fwd: '<path d="m6 3 5 5-5 5"/>',
   reload: '<path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.8v2.7h-2.7"/>',
@@ -1011,7 +1014,8 @@ function renderTabs(anim) {
   $('#b-over').classList.toggle('live', ui === 'over');
   const here = (kind) => (!!a && a.url === appUrlOf(kind)) || ui === kind || isDocked(kind);
   $('#b-marks').classList.toggle('live', here('marks'));
-  $('#b-look').classList.toggle('live', here('look'));
+  $('#b-look').classList.toggle('live', here('look') && lookTab === 'look');
+  $('#b-settings').classList.toggle('live', here('look') && lookTab === 'settings');
   $('#b-claude').classList.toggle('live', here('claude'));
   $('#b-mail').classList.toggle('live', here('mail'));
 }
@@ -1511,7 +1515,8 @@ function actions() {
   add('Home', 'Ctrl+T', () => openBar('new'), { stay: true });
   add('What Kani can do', '', () => openSheet('about'), { stay: true });
   add('Report a bug', '> bug', () => reportBug());
-  add('Look and settings', 'Ctrl+,', () => openSheet('look'), { stay: true });
+  add('Settings', 'Ctrl+,', () => openLook('settings'), { stay: true });
+  add('Look', '', () => openLook('look'), { stay: true });
   if (S.pass.state === 'ready') add('Proton Pass', 'Ctrl+Shift+X', () => api.send('pass:open'));
   if (t) add('Find on this page', 'Ctrl+F', () => openFind());
   if (t && t.url) add('Emoji', 'Ctrl+.', () => setTimeout(() => openEmoji({ page: true }), 250));
@@ -2362,13 +2367,25 @@ for (const grip of Object.values(dockGrips)) {
 const SHEET_BTN = { about: 'b-about', claude: 'b-claude', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', jobs: 'b-jobs', shield: 'b-shield', look: 'b-look' };
 // Points the sheet's transform origin at its toolbar button; false when that button isn't on screen.
 function fromButton(kind) {
-  const b = document.getElementById(SHEET_BTN[kind] || '');
+  const b = document.getElementById(kind === 'look' && lookTab === 'settings' ? 'b-settings' : SHEET_BTN[kind] || '');
   sheet.style.transformOrigin = '';
   if (!b || b.hidden || !b.offsetWidth) return false;
   const r = b.getBoundingClientRect();
   const sr = sheet.getBoundingClientRect();
   sheet.style.transformOrigin = `${r.left + r.width / 2 - sr.left}px ${r.top + r.height / 2 - sr.top}px`;
   return true;
+}
+
+// Look and Settings are one panel with a button each: the half already showing closes, the other half swaps in
+// place, and a closed panel opens on the half asked for.
+function openLook(tab) {
+  const a = active();
+  const open = ui === 'look' || isDocked('look') || (!!a && a.url === appUrlOf('look') && !ui);
+  const built = !!lookGo && lookGo.el.isConnected;
+  if (open && lookTab !== tab && built) return lookGo(tab);
+  lookTab = tab;
+  if (built) lookGo(tab); // a Look tab left open in the background keeps its panel: turn it before it comes forward
+  return openSheet('look');
 }
 
 async function openSheet(kind, arg) {
@@ -5621,7 +5638,6 @@ let claudeFill = () => {};
 let claudePick = () => {};
 let claudePop = () => {};
 
-let lookTab = 'look'; // Look (how Kani looks) or Settings (how it behaves): one at a time, never side by side
 let setCat = 'general'; // the group of Settings in view
 let lookMore = false; // the lines under Adjust are open (kept while Kani runs, and in localStorage)
 try {
@@ -5793,6 +5809,10 @@ function buildLook() {
     for (const b of lookTabs.children) b.classList.toggle('on', b.dataset.k === lookTab);
     for (const b of cats.children) b.classList.toggle('on', b.dataset.k === setCat);
     for (const sec of setHalf.children) sec.hidden = sec.dataset.cat !== setCat;
+    // The toolbar lights the button of the half in view
+    const lit = lookBody.isConnected && (ui === 'look' || isDocked('look') || (!!active() && active().url === appUrlOf('look')));
+    $('#b-look').classList.toggle('live', lit && lookTab === 'look');
+    $('#b-settings').classList.toggle('live', lit && lookTab === 'settings');
   };
   const go = (fn) => () => (keyGrabEnd(), fn(), show(), (lookBody.scrollTop = 0));
   lookTabs.append(...[['look', 'Look'], ['settings', 'Settings']].map(([k, label]) => h('button', { 'data-k': k, onclick: go(() => (lookTab = k)) }, label)));
@@ -5808,6 +5828,7 @@ function buildLook() {
     cats.querySelector('.on').focus();
   });
   show();
+  lookGo = Object.assign((k) => go(() => (lookTab = k))(), { el: lookBody });
   (paneRoot || sheet).replaceChildren(h('header', null, lookTabs), cats, lookBody);
 }
 // Yours: the five colours of the look in use as swatches; click one to set it by light, colour and hue (or a
@@ -6331,7 +6352,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
     strength.seeLine,
     strength.gradLine,
     h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), strength.accentSeg),
-    h('div', { class: 'line', title: 'As made shows sites in their own colours. Tint gives every site the look. A site set on its own, from the look button by the address, keeps its setting.' }, h('label', null, 'Websites'), seg('siteLook', [[null, 'Follow surface'], ['off', 'As made'], ['tint', 'Tint']])),
+    h('div', { class: 'line', title: 'As made shows sites in their own colours. Tint gives every site the look. Picking one here also puts the page you are on back on this default; a site can be set on its own from the palette button in the toolbar.' }, h('label', null, 'Websites'), seg('siteLook', [[null, 'Follow surface'], ['off', 'As made'], ['tint', 'Tint']])),
   );
   adjust.hidden = !lookMore;
   const adjustBtn = h('button', { class: 'disc' + (lookMore ? ' on' : ''), 'aria-expanded': String(lookMore), title: 'Hue, strength, clarity, gradient, where the accent comes from, and websites', onclick: () => {
@@ -6932,7 +6953,8 @@ $('#b-untile').onclick = () => api.send('tab:untile-all');
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-claude').onclick = () => claudeMenu();
-$('#b-look').onclick = () => openSheet('look');
+$('#b-look').onclick = () => openLook('look');
+$('#b-settings').onclick = () => openLook('settings');
 // The emoji button keeps the cursor where it was (no focus taken), so a pick lands in the field you were in.
 $('#b-emoji').onpointerdown = (e) => e.preventDefault();
 $('#b-emoji').onclick = (e) => {
@@ -7015,7 +7037,7 @@ api.on('cmd', (name, a) => {
     chatask: () => claudeAsk(a || ''),
     chatpick: () => claudePick(a || {}),
     chatpop: () => claudePop(a),
-    look: () => openSheet('look'),
+    look: () => openLook('settings'),
     about: () => openSheet('about'),
     mail: () => openMail(),
     shield: () => openSheet('shield'),
@@ -7151,7 +7173,7 @@ api.send('ui:ready');
 /* ---------- sounds for everything you touch ---------- */
 
 // Anything clickable gives a tap unless it already has a sound of its own (tabs, looks, panel buttons).
-const OWN_SOUND = { back: 'back', fwd: 'forward', reload: 'reload', 'b-over': '', 'b-about': '', 'b-mail': '', 'b-marks': '', 'b-down': '', 'b-jobs': '', 'b-shield': '', 'b-look': '' };
+const OWN_SOUND = { back: 'back', fwd: 'forward', reload: 'reload', 'b-over': '', 'b-about': '', 'b-mail': '', 'b-marks': '', 'b-down': '', 'b-jobs': '', 'b-shield': '', 'b-look': '', 'b-settings': '' };
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button, .nm, .site, .mrow, .feat, .row, a');
   if (!t || t.closest('#tabs') || t.classList.contains('pair')) return;

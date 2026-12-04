@@ -62,7 +62,7 @@ Run the benchmark yourself: `node tools/bench.js --runs=3 --no-sites`
 ```bash
 git clone https://github.com/prettierweb/kani-browser.git
 cd kani-browser
-./install-linux.sh
+chmod +x install-linux.sh && ./install-linux.sh
 ```
 
 Installs dependencies, creates a `.desktop` launcher with icon, and adds the `kani` CLI command with Wayland flags.
@@ -100,6 +100,11 @@ Add Kani's local MCP server to your AI client config:
 ```
 
 ---
+
+## Contributors
+
+Thanks to community testers and contributors who help harden Kani across Windows and Linux:
+- [@Imikeeee](https://github.com/Imikeeee) — CachyOS / Arch / Wayland installer QA & bug reports
 
 ## License & Security
 
