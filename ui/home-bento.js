@@ -1198,15 +1198,11 @@
       if (dx) pop.style.translate = 'calc(-50% + ' + Math.round(dx) + 'px) 0';
       pop.style.maxHeight = Math.max(140, Math.round(Math.min(wr.bottom, window.innerHeight) - 12 - r.top)) + 'px';
     };
-    // One-click Tidy: fits every fence snugly to its tiles, centres Clock + Search and the dock,
-    // and lines all fences up in a clean centred row under the search bar. Undo (Ctrl+Z) brings the old layout back.
+    // One-click Tidy: keeps each fence's current size, centres Clock + Search and the dock,
+    // and lines all fences up in a clean centred non-overlapping row under the search bar. Undo (Ctrl+Z) brings the old layout back.
     const tidy = () => {
       const rm = room();
       L.pos = {};
-      for (const f of L.fences) {
-        delete f.w;
-        delete f.h;
-      }
       relay();
       const gap = 24;
       const maxRow = Math.max(360, rm.w - 96);
