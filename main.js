@@ -1492,6 +1492,28 @@ ipcMain.on('page:peek', (e, r) => {
   frame.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {});
   frame.setBounds({ x: box.x - M - 4, y: box.y - M - HEAD, width: W + 2 * M + 8, height: H + 2 * M + HEAD + 4 });
   view.setBounds(box);
+  // Graceful degradation: if a hover preview lands on a bot/security verification gate,
+  // swap to a clean Kani-styled fallback card instead of showing a dead unclickable checkbox.
+  const peekCheckGate = async () => {
+    if (!peek || peek.view !== view || wc.isDestroyed()) return;
+    const title = wc.getTitle() || '';
+    const gated =
+      /just a moment|attention required|verify you are human|security verification|security check|ddos-guard/i.test(title) ||
+      (await wc
+        .executeJavaScript(
+          `(() => { const t = (document.body && document.body.innerText || '').slice(0, 800); return /performing security verification|verify you are human|checking your browser|enable javascript and cookies to continue/i.test(t) || !!document.querySelector('iframe[src*="challenges.cloudflare.com"], #challenge-running, #cf-challenge-running'); })()`,
+        )
+        .catch(() => false));
+    if (!gated || !peek || peek.view !== view || wc.isDestroyed()) return;
+    const h = hostOf(r.url) || 'This site';
+    const tn = shownTones();
+    const bg = /^#[0-9a-f]{6}$/i.test(tn.a) ? tn.a : '#141615';
+    const fg = /^#[0-9a-f]{6}$/i.test(tn.b) ? tn.b : '#e8ece9';
+    const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:${bg};color:${fg};font:13.5px/1.5 'Segoe UI Variable Text','Segoe UI',sans-serif;display:grid;place-items:center;text-align:center;padding:24px;box-sizing:border-box}b{display:block;font-size:15px;margin-bottom:6px}span{opacity:.68;font-size:12.5px}</style><div><b>${esc(h)} requires verification</b><span>Click the link to open it in a tab.</span></div>`;
+    wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {});
+  };
+  wc.on('did-finish-load', peekCheckGate);
+  wc.on('page-title-updated', peekCheckGate);
   w.win.contentView.addChildView(frame);
   w.win.contentView.addChildView(view);
   wc.loadURL(r.url).catch(() => {});
