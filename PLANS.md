@@ -47,6 +47,9 @@ Order inside a section = build order. How to check a feature: VERIFY.md.
 
 - On real Clear glass: first paint on the look's ground, Look | Settings (12-03), Mail's three columns, Tasks
   without its boxes (12-03: hairlines only, do they hold over a bright desktop).
+- Tasks as Visual MCP (12-03, seen in hidden shots only): with a real agent on the real screen, the stage live in
+  the panel (a tab on screen and one in the background), Pop out from it, the agent's colour on its page cursor,
+  `This window` tasks (plain tabs beside his, no label in the strip), five or more agent pills in a narrow dock.
 - On real Gmail / real mail: categories, labels, Move to with Undo, opening speed, the one layout (12-03).
 - On the live X chat (shadow root): Tint, Find's Replace.
 - Applications log on a real job site. Connect any AI pictured as Ready and Connected (shot runs have no door).

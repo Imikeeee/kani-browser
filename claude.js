@@ -559,7 +559,7 @@ async function hand(t, ask) {
   act(t.id, typing ? 'typing' : 'clicking', typing ? (L.choice ? 'Choosing "' : 'Typing "') + txt.slice(0, 40) + (txt.length > 40 ? '…' : '') + '"' + (L.choice ? ' in' : ' into') + named : 'Clicking' + named, { x: L.x, y: L.y, rect: L.rect, vw: L.w, vh: L.h });
   const z = wc.getZoomFactor() || 1;
   const glide = async () => {
-    await inPage(wc, 'cursor', L.x, L.y, cursors.get(t.id), true, hooks.look());
+    await inPage(wc, 'cursor', L.x, L.y, cursors.get(t.id), true, hooks.look(t.task));
     cursors.set(t.id, { x: L.x, y: L.y });
   };
   const press = async () => {

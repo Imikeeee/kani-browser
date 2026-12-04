@@ -165,7 +165,8 @@ function taskGroup(key, init) {
   if (init) {
     if (init.label) g.label = String(init.label).slice(0, 60);
     if (TAB_COLOURS.some(([, c]) => c === init.color)) g.color = init.color;
-    if (init.mode === 'window') g.mode = 'window';
+    // 'window': a Kani window of its own. 'here': plain tabs beside the one he is on, with no label in the strip.
+    if (init.mode === 'window' || init.mode === 'here') g.mode = init.mode;
   }
   return g;
 }
@@ -4740,17 +4741,6 @@ function setupIpc() {
     const t = tabs.get(Number(id));
     return t ? { url: t.url, errs: t.errs || [], n: t.errN || 0 } : null;
   });
-  handle('tab:peek', async (id) => {
-    const t = tabs.get(Number(id));
-    if (!t || t.app || t.lazy || t.view.webContents.isDestroyed()) return null;
-    try {
-      const img = await Promise.race([t.view.webContents.capturePage(undefined, { stayHidden: true }), new Promise((r) => setTimeout(() => r(null), 800))]);
-      if (!img || img.isEmpty()) return t.snap || null;
-      return 'data:image/jpeg;base64,' + img.resize({ width: Math.min(640, img.getSize().width), quality: 'good' }).toJPEG(72).toString('base64');
-    } catch {
-      return t.snap || null;
-    }
-  });
   // Dragging a tab along the strip.
   on('tab:move', ({ id, to } = {}) => {
     const from = order.indexOf(id);
@@ -4933,7 +4923,10 @@ function setupIpc() {
   // the Stop on the Claude task pill (ui.js taskDraw): the same as Pause
   on('claude:halt', () => claudeHalt());
   // Pop out live view (AI Dashboard): the floating window that shows the tab a model works in
-  on('agent:pip', () => agentPipOpen());
+  // (id: the tab of the task picked in Tasks, from its stage's Pop out)
+  on('agent:pip', (id) => agentPipOpen(id));
+  // the stage inside Tasks: the same pictures and events, sent to this window's UI ({ tab, w, fresh }; tab 0 stops)
+  on('agent:stage', (op) => agentStageSet(win.webContents, op));
   // Allow folder on the panel's line for a save Claude was turned away from: that folder joins Downloads\Claude
   on('claude:savedir', (dir) => {
     dir = String(dir || '');
@@ -5285,6 +5278,12 @@ function shotRun() {
         { n: 17, verb: 'Clicked', id: order[0], title: 'Product Designer Jobs, Remote', url: u, how: '"Date posted: Last 7 days"', live: !arg('done') },
       ];
       evs.forEach((e, i) => setTimeout(() => win.webContents.send('chat', { t: 'hands', live: false, ...e, id: order[0] }), 3900 + i * 60));
+      // what the stage in Tasks is told while a model presses something: its cursor, ring and pill are in the picture
+      if (!arg('done'))
+        setTimeout(() => {
+          const b = tabs.get(order[0]).view.getBounds();
+          agentAct({ tabId: order[0], state: 'clicking', label: 'Clicking "Date posted: Last 7 days"', x: b.width * 0.42, y: b.height * 0.36, rect: { x: b.width * 0.3, y: b.height * 0.32, w: b.width * 0.24, h: b.height * 0.08 }, vw: b.width, vh: b.height });
+        }, 5200);
     }
     // --do=emoji: the emoji picker over the page (opened by the line that runs any --do); --q= types a search into it
     if (act === 'emoji') {
@@ -6791,7 +6790,14 @@ function claudeHooks() {
       const t = tabs.get(Number(id));
       if (t) (t.claude = true), push();
     },
-    look: () => uiLook,
+    // a task's cursor on the page is its group's colour, the one its tabs and its pill in Tasks carry
+    look: (task) => {
+      const g = task ? taskGroups.get(task) : null;
+      if (!g || !/^#[0-9a-f]{6}$/i.test(g.color)) return uiLook;
+      const n = parseInt(g.color.slice(1), 16);
+      const light = (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.5;
+      return { ...(uiLook || {}), c: g.color, a: light ? '#101214' : '#ffffff' };
+    },
     // open: an address or words to search, in the tab he is on (or a new tab); gives the tab id it landed in
     // group: the task's key (Kani puts it in the task); its tabs sit together, in the task's own window when it has one
     open: (text, inNew, group) => {
@@ -6808,6 +6814,7 @@ function claudeHooks() {
       if (inNew || !cur || cur.app || g) {
         const mine = (x) => (g ? tabs.get(x).task === g.key : tabs.get(x).claude && !tabs.get(x).task);
         let last = order.reduce((at, x, i) => (mine(x) ? i : at), -1);
+        if (last < 0 && g && g.mode === 'here') last = order.indexOf(activeId); // This window: beside the tab he is on
         if (last < 0) last = order.reduce((at, x, i) => (tabs.get(x).claude ? i : at), -1);
         const id = createTab(url, { at: last >= 0 ? last + 1 : order.length });
         tabs.get(id).claude = true;
@@ -6868,11 +6875,15 @@ function claudeHalt() {
 // pictures a second, with a cursor and a ring laid over them where the model looks, presses and types (what
 // claude.js says through act). Opened from the AI Dashboard. It only ever shows tabs Claude itself may see (never
 // private, Mail or off-limits ones), is never given the keyboard when it opens, and remembers where it was put.
-let agentPip = null; // { win, tabId, timer, busy, again, lastAct, jpg, look, meta, want, dbg }
+let agentPip = null; // { win, tabId, timer, busy, again, lastAct, jpg, look, meta, want, dbg, say, alive, seen, auto }
+// The same pictures and events for the stage inside the AI Dashboard's Tasks view (ui.js, 'agent:stage'): one window's
+// UI at a time, pinned to the tab of the task picked there. { wc, tabId, ... } as the live view, less its window.
+let agentStage = null;
 let agentTab = 0; // the tab a model last acted in
 const agentLast = new Map(); // tab id -> the last thing said about it, so a view opened later starts in the right state
 let agentHooks = null;
 const agentTabOf = (id) => (Number(id) ? (agentHooks || (agentHooks = claudeHooks())).tab(Number(id)) : null);
+const agentOn = (p) => !!p && (p === agentPip || p === agentStage) && p.alive();
 function agentAct(ev) {
   const live = ev.state !== 'thinking' && ev.state !== 'idle';
   if (ev.tabId) {
@@ -6880,28 +6891,27 @@ function agentAct(ev) {
     if (live) agentTab = ev.tabId;
     for (const id of agentLast.keys()) if (!tabs.has(id)) agentLast.delete(id);
   }
-  const p = agentPip;
-  if (!p || p.win.isDestroyed()) return;
-  // it goes with the model to another tab once the one shown has been quiet a while (two models at work do not
-  // flip it back and forth)
-  if (ev.tabId && ev.tabId !== p.tabId && live && (!agentTabOf(p.tabId) || Date.now() - p.lastAct > 4000)) agentPipShow(ev.tabId);
-  if (ev.tabId !== p.tabId) return;
-  if (live) p.lastAct = Date.now();
-  p.win.webContents.send('pip', { t: 'act', ...ev });
-  agentPipTick();
+  for (const p of [agentPip, agentStage]) {
+    if (!agentOn(p)) continue;
+    // the live view goes with the model to another tab once the one shown has been quiet a while (two models at
+    // work do not flip it back and forth); the stage stays on the tab of the task picked
+    if (p.auto && ev.tabId && ev.tabId !== p.tabId && live && (!agentTabOf(p.tabId) || Date.now() - p.lastAct > 4000)) agentViewShow(p, ev.tabId);
+    if (ev.tabId !== p.tabId) continue;
+    if (live) p.lastAct = Date.now();
+    p.say({ t: 'act', ...ev });
+    agentViewTick(p);
+  }
 }
-function agentPipShow(id) {
-  const p = agentPip;
-  if (!p || p.tabId === id) return;
-  agentPipLetGo();
+function agentViewShow(p, id, again) {
+  if (!agentOn(p) || (p.tabId === id && !again)) return;
+  agentViewLetGo(p);
   Object.assign(p, { tabId: id, jpg: null, meta: '', lastAct: Date.now() });
   const ev = agentLast.get(id);
-  if (!p.win.isDestroyed()) p.win.webContents.send('pip', { t: 'act', ...(ev || { tabId: id, state: 'idle', label: '', x: null, y: null, rect: null }), fresh: true });
-  agentPipTick();
+  p.say({ t: 'act', ...(ev || { tabId: id, state: 'idle', label: '', x: null, y: null, rect: null }), fresh: true });
+  agentViewTick(p);
 }
 // a tab that is not on screen is drawn by DevTools (as Claude's look does); held for as long as the view shows it
-function agentPipLetGo() {
-  const p = agentPip;
+function agentViewLetGo(p) {
   if (!p || !p.dbg) return;
   try {
     if (!p.dbg.isDestroyed() && p.dbg.debugger.isAttached()) p.dbg.debugger.detach();
@@ -6920,27 +6930,28 @@ async function agentPipBehind(p, wc) {
 // One picture of the tab, then the next when it is due: about 5 a second while the model acts, 2 while it thinks,
 // under 1 when nothing has happened for a while, none while the view is hidden. A picture the same as the last is
 // not sent again.
-async function agentPipTick() {
-  const p = agentPip;
-  if (!p || p.win.isDestroyed()) return;
+async function agentViewTick(p) {
+  if (!agentOn(p)) return;
   clearTimeout(p.timer);
   if (p.busy) return void (p.again = true);
   p.busy = true;
   let wait = 1500;
   try {
-    const say = (m) => !p.win.isDestroyed() && p.win.webContents.send('pip', m);
-    const { a, b, c } = shownTones();
-    // the look or its material changed while the view is open: its ground follows, as Kani's own window does
-    const glassy = !!(win && !win.isDestroyed() && win.__clear);
-    if (glassy !== p.glass && process.platform === 'win32') p.win.setBackgroundMaterial((p.glass = glassy) ? 'acrylic' : 'none');
-    const look = JSON.stringify({ a, b, c: c || b, glass: !!p.glass });
-    if (look !== p.look) p.win.setBackgroundColor(p.glass ? '#00000000' : a), say({ t: 'look', ...JSON.parse((p.look = look)) });
+    const say = (m) => p.alive() && p.say(m);
+    if (p.win) {
+      const { a, b, c } = shownTones();
+      // the look or its material changed while the view is open: its ground follows, as Kani's own window does
+      const glassy = !!(win && !win.isDestroyed() && win.__clear);
+      if (glassy !== p.glass && process.platform === 'win32') p.win.setBackgroundMaterial((p.glass = glassy) ? 'acrylic' : 'none');
+      const look = JSON.stringify({ a, b, c: c || b, glass: !!p.glass });
+      if (look !== p.look) p.win.setBackgroundColor(p.glass ? '#00000000' : a), say({ t: 'look', ...JSON.parse((p.look = look)) });
+    }
     const t = agentTabOf(p.tabId);
     const raw = tabs.get(p.tabId);
     const off = !t && raw ? offLimits(raw.url) : '';
     const meta = JSON.stringify(t ? { id: t.id, title: t.title, url: t.url, shown: t.visible, mine: t.claude, task: t.task } : { id: 0, why: !p.tabId ? 'none' : off ? 'off' : raw ? 'kept' : 'gone', off });
     if (meta !== p.meta) say({ t: 'tab', ...JSON.parse((p.meta = meta)) });
-    if (t && (SHOT || (p.win.isVisible() && !p.win.isMinimized()))) {
+    if (t && p.seen()) {
       const quiet = Date.now() - p.lastAct;
       wait = quiet < 2500 ? 180 : quiet < 12000 ? 450 : 1500;
       let jpg = null;
@@ -6954,27 +6965,59 @@ async function agentPipTick() {
         wait = Math.max(wait, 400);
         jpg = await agentPipBehind(p, t.wc);
       }
-      if (agentPip === p && p.tabId === t.id && jpg && jpg.length && !(p.jpg && p.jpg.equals(jpg))) say({ t: 'frame', jpg: (p.jpg = jpg) });
+      if (agentOn(p) && p.tabId === t.id && jpg && jpg.length && !(p.jpg && p.jpg.equals(jpg))) say({ t: 'frame', jpg: (p.jpg = jpg) });
     }
   } catch {}
   p.busy = false;
-  if (agentPip !== p || p.win.isDestroyed()) return;
-  if (p.again) return (p.again = false), agentPipTick();
-  p.timer = setTimeout(agentPipTick, wait);
+  if (!agentOn(p)) return;
+  if (p.again) return (p.again = false), agentViewTick(p);
+  p.timer = setTimeout(() => agentViewTick(p), wait);
+}
+// The stage in Tasks asks for a tab (ui.js stageWant): op.tab 0 lets go. Only the window that asked last is served.
+function agentStageSet(wc, op) {
+  const id = Number(op && op.tab) || 0;
+  const mine = agentStage && agentStage.wc === wc;
+  if (!id) {
+    if (mine) agentStageClose();
+    return;
+  }
+  if (!mine) {
+    agentStageClose();
+    const p = (agentStage = {
+      wc, tabId: 0, timer: 0, busy: false, again: false, lastAct: Date.now(), jpg: null, meta: '', want: 900, dbg: null, auto: false,
+      alive: () => !wc.isDestroyed(),
+      say: (m) => wc.send('stage', m),
+      seen: () => true,
+    });
+    wc.once('destroyed', () => agentStage === p && agentStageClose());
+  }
+  const p = agentStage;
+  const want = Math.max(360, Math.min(1800, Math.round(Number(op.w) || p.want)));
+  if (Math.abs(want - p.want) > 40) (p.want = want), (p.jpg = null);
+  if (p.tabId !== id || op.fresh) agentViewShow(p, id, true);
+  else agentViewTick(p);
+}
+function agentStageClose() {
+  const p = agentStage;
+  if (!p) return;
+  clearTimeout(p.timer);
+  agentViewLetGo(p);
+  agentStage = null;
 }
 function agentPipClose() {
   if (agentPip && !agentPip.win.isDestroyed()) agentPip.win.destroy();
 }
-function agentPipOpen() {
-  // the tab a model last acted in, else the newest of its own tabs, else the tab he is on
-  let id = agentTabOf(agentTab) ? agentTab : 0;
+function agentPipOpen(wanted) {
+  // the tab asked for (the stage's Pop out), else the tab a model last acted in, else the newest of its own tabs,
+  // else the tab he is on
+  let id = agentTabOf(wanted) ? Number(wanted) : agentTabOf(agentTab) ? agentTab : 0;
   if (!id) {
     let best = -1;
     for (const [tid, t] of tabs) if (t.claude && (t.seen || 0) > best && agentTabOf(tid)) (id = tid), (best = t.seen || 0);
   }
   if (!id && agentTabOf(activeId)) id = activeId;
   if (agentPip && !agentPip.win.isDestroyed()) {
-    if (id) agentPipShow(id);
+    if (id) agentViewShow(agentPip, id);
     if (!SHOT) agentPip.win.showInactive(), agentPip.win.moveTop();
     return;
   }
@@ -6990,7 +7033,10 @@ function agentPipOpen() {
     ...(glassy ? { backgroundColor: '#00000000', backgroundMaterial: 'acrylic' } : { backgroundColor: a }),
     webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), preload: path.join(__dirname, 'agent-pip-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
-  const p = (agentPip = { win: w, tabId: 0, timer: 0, busy: false, again: false, lastAct: Date.now(), jpg: null, look: '', meta: '', want: 1120, dbg: null, glass: glassy });
+  const p = (agentPip = { win: w, tabId: 0, timer: 0, busy: false, again: false, lastAct: Date.now(), jpg: null, look: '', meta: '', want: 1120, dbg: null, glass: glassy, auto: true });
+  p.alive = () => !w.isDestroyed();
+  p.say = (m) => w.webContents.send('pip', m);
+  p.seen = () => !!SHOT || (w.isVisible() && !w.isMinimized());
   w.setAlwaysOnTop(true, 'floating');
   w.webContents.on('will-navigate', (e) => e.preventDefault());
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -7004,14 +7050,15 @@ function agentPipOpen() {
   w.on('closed', () => {
     clearTimeout(p.timer);
     clearTimeout(keep);
-    if (agentPip === p) agentPipLetGo(), (agentPip = null);
+    agentViewLetGo(p);
+    if (agentPip === p) agentPip = null;
   });
   w.webContents.once('did-finish-load', () => {
     if (w.isDestroyed()) return;
     if (!SHOT) w.showInactive();
     else if (ONSCREEN) w.showInactive();
-    if (id) agentPipShow(id);
-    else agentPipTick();
+    if (id) agentViewShow(p, id);
+    else agentViewTick(p);
   });
   w.loadFile(path.join(__dirname, 'ui', 'agent-pip.html'));
 }
@@ -7023,7 +7070,7 @@ ipcMain.on('pip:do', (e, op) => {
   // how wide a picture it can use (its own width in real pixels, times how far it is zoomed in)
   if (op.do === 'want') {
     const want = Math.max(480, Math.min(2200, Math.round(Number(op.w) || 0)));
-    if (Math.abs(want - p.want) > 40) (p.want = want), (p.jpg = null), agentPipTick();
+    if (Math.abs(want - p.want) > 40) (p.want = want), (p.jpg = null), agentViewTick(p);
     return;
   }
   const t = tabs.get(p.tabId);

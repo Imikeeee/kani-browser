@@ -17,7 +17,7 @@ const jsFiles = [
   'main.js', 'preload.js', 'tab-preload.js', 'sitelook.js', 'shield.js', 'harden.js',
   'mail.js', 'pass.js', 'menu.js', 'claude.js', 'hands.js', 'kani-mcp.js', 'url-rules.js',
   'ui/ui.js', 'ui/home-bento.js', 'ui/hub.js', 'ui/roll.js', 'ui/pairs.js', 'ui/menu-ui.js',
-  'agent-pip-preload.js', 'ui/agent-pip.js',
+  'agent-pip-preload.js', 'ui/agent-pip.js', 'ui/stage.js',
 ];
 for (const f of jsFiles) {
   if (!fs.existsSync(path.join(ROOT, f))) continue;

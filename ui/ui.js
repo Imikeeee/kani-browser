@@ -895,8 +895,9 @@ function renderTabs(anim) {
   for (const t of S.tabs) {
     const seq = t.pin ? pins : strip;
     const ti = seq.indexOf(t);
-    if (!t.pin && t.task && (!strip[ti - 1] || strip[ti - 1].task !== t.task)) {
-      const g = (S.taskGroups || []).find((x) => x.key === t.task) || { key: t.task, label: t.task, color: '' };
+    const tg0 = t.task && (S.taskGroups || []).find((x) => x.key === t.task);
+    if (!t.pin && t.task && !(tg0 && tg0.mode === 'here') && (!strip[ti - 1] || strip[ti - 1].task !== t.task)) {
+      const g = tg0 || { key: t.task, label: t.task, color: '' };
       let lab = groupEls.get(g.key);
       if (!lab) groupEls.set(g.key, (lab = h('button', { class: 'tgl' })));
       lab.style.setProperty('--tg', g.color || 'var(--c)');
@@ -1639,17 +1640,32 @@ const taskPickBtn = h('button', { class: 'tpick', title: 'Which model does the t
 const taskPickBoard = h('div', { id: 'tpick', hidden: '' });
 taskPickBtn.onclick = () => ((taskPickBoard.hidden = !taskPickBoard.hidden), taskPickDraw(), taskPickBoard.hidden && q.focus());
 const taskPickShut = () => (taskPickBoard.hidden = true);
-// where the task's tabs go: a group in this window, or a Kani window of its own (settings.claudeTaskWhere)
-const taskWhereBtn = h('button', { class: 'tpick where', title: 'Where its tabs go: a labelled group here, or a window of its own (click to switch)' });
-const taskWhereDraw = () => taskWhereBtn.replaceChildren(h('span', null, S.settings.claudeTaskWhere === 'window' ? 'Own window' : 'Tab group'));
+// where the task's tabs go (settings.claudeTaskWhere): a labelled, coloured group in this window, a Kani window of its
+// own, or plain tabs beside the one he is on. One click goes to the next.
+const TASK_WHERE = { group: 'Tab group', window: 'Own window', here: 'This window' };
+const TASK_WHERE_TIP = { group: 'New tasks get a colour-coded tab group in this window.', window: 'New tasks get a Kani window of their own.', here: 'New tasks open plain tabs in this window, beside the tab you are on.' };
+const taskWhere = () => (TASK_WHERE[S.settings.claudeTaskWhere] ? S.settings.claudeTaskWhere : 'group');
+const taskWhereNext = () => {
+  const all = Object.keys(TASK_WHERE);
+  const w = all[(all.indexOf(taskWhere()) + 1) % all.length];
+  S.settings.claudeTaskWhere = w;
+  api.send('settings:set', { claudeTaskWhere: w });
+  return w;
+};
+const taskWhereBtn = h('button', { class: 'tpick where', title: 'Where its tabs go: a labelled group here, a window of its own, or plain tabs in this window (click to switch)' });
+const taskWhereDraw = () => taskWhereBtn.replaceChildren(h('span', null, TASK_WHERE[taskWhere()]));
 taskWhereBtn.onclick = () => {
-  S.settings.claudeTaskWhere = S.settings.claudeTaskWhere === 'window' ? 'group' : 'window';
-  api.send('settings:set', { claudeTaskWhere: S.settings.claudeTaskWhere });
+  taskWhereNext();
   taskWhereDraw();
   q.focus();
 };
 const TASK_COLOURS = ['#4fa8ff', '#f5a524', '#2fbf8f', '#e93d82', '#8e4ec6', '#f0643c', '#3fb8d6', '#9ad84a'];
 // "Gemini 4 Neon" -> "Neon", "Opus 5.5" -> "Opus": the word a group's label needs
+// the colour the next task gets: one no group with tabs open has now
+const taskColour = () => {
+  const used = (S.taskGroups || []).filter((g) => S.tabs.some((t) => t.task === g.key)).map((g) => g.color);
+  return TASK_COLOURS.find((c) => !used.includes(c)) || TASK_COLOURS[tasksAll().length % TASK_COLOURS.length];
+};
 const shortModel = (name) => String(name).split(' ').filter((w) => !/\d/.test(w) && !/^(Gemini|GPT|Claude)$/.test(w)).join(' ') || String(name);
 function taskPickDraw() {
   if (!pickKnown) return;
@@ -4210,6 +4226,10 @@ const liveIcon = () => {
 // What Claude has done in the tabs lately (open, scroll, read…), newest first, for the "Your browser" strip.
 const hands = [];
 let handsDraw = () => {};
+// the stage in Tasks (ui/stage.js): pictures of the picked agent's tab and what it does there (main.js agentStage)
+let stageMsg = () => {};
+api.on('stage', (m) => stageMsg(m));
+document.addEventListener('visibilitychange', () => !document.hidden && tasksDraw());
 api.on('chat', (ev) => {
   if (ev.t === 'hands') {
     const i = hands.findIndex((x) => x.n === ev.n);
@@ -4272,8 +4292,7 @@ let whereBack = false; // the chat he was in has been brought back after a resta
 // The pill by the Claude button says what it is doing now; click it for the Tasks view.
 let task = null; // the task the pill shows (the newest), until the pill is closed
 let taskShown = null; // the task the Tasks view shows
-// tasks seen at work since Kani started (or picked in Hub): the one of them that is open stays above Recent when it
-// ends, so its answer does not fold away under the eyes. Folding it files it under Recent.
+// tasks picked in Tasks or Hub since Kani started
 const taskSeen = new WeakSet();
 let taskList = null; // every task, newest first: { thread, project, text, at, busy, said, end, steps, tab }, kept in settings
 let tasksDraw = () => {};
@@ -4335,10 +4354,9 @@ async function claudeTask(text, att) {
   await pickLoad();
   const by = pickKnown ? pickFit(pickKnown, S.settings.claudeTask || S.settings.claude) : null;
   // its own group (or window): a key, the model and a few words of the task, a colour no other group has now
-  const used = (S.taskGroups || []).filter((g) => S.tabs.some((t) => t.task === g.key)).map((g) => g.color);
-  const color = TASK_COLOURS.find((c) => !used.includes(c)) || TASK_COLOURS[tasksAll().length % TASK_COLOURS.length];
+  const color = taskColour();
   const short = by ? shortModel(pickName(by)[1]) : 'Claude';
-  const group = { key: 't' + Date.now().toString(36).slice(-5), label: short + ' · ' + text.split(/\s+/).slice(0, 4).join(' '), color, mode: S.settings.claudeTaskWhere === 'window' ? 'window' : 'group' };
+  const group = { key: 't' + Date.now().toString(36).slice(-5), label: short + ' · ' + text.split(/\s+/).slice(0, 4).join(' '), color, mode: taskWhere() };
   api.send('claude:group', group);
   const note =
     "\n\n(Given from Kani's Give a task: Sean is watching you work. You work in his Kani browser only through the tools named kani (open, controls, click, type, read, look, scroll, back). " +
@@ -5193,45 +5211,20 @@ function buildClaude(root) {
       ),
     );
   };
-  // Tasks: Agent Mission Control (11-30). A field at the top starts a task on the model picked under it, without
-  // Ctrl+Shift+E. Under one line of state and switches, every task at work is a card: its state, clock and model, its
-  // latest steps, and its own Steer, Pause / Resume, Stop and Focus. The ended ones fold under Recent. One card at a
-  // time is open: it adds a live picture of the task's tab (only while this view is on screen and it works), every
-  // step and its answer.
-  const tasksBox = h('div', { class: 'tasks', hidden: '' });
-  const peekImg = h('img', { alt: '' });
-  const peekBtn = h('button', { class: 'peek', title: 'Go to its tab' });
-  let stepsAll = false;
-  let shut = false; // the open card was folded by hand
+  // Tasks: Visual MCP (12-03). One line at the top picks the agent: a pill for each task at work in its own colour
+  // (the one its tabs and its cursor carry), + New, and the Browser switch. The agent picked fills the view: its tab
+  // live on a stage (ui/stage.js: the live view's pictures, cursor and ring), the stage's controls, what it waits
+  // for, its answer and its last few steps. Ended tasks fold under Recent. The one field at the bottom starts a task
+  // (+ New) or writes to the agent picked.
+  const tasksBox = h('div', { class: 'tasks vm', hidden: '' });
+  let newSel = false; // + New is picked: the field starts a task
   let shownWas = null;
   let recentOpen = false; // Recent is unfolded (kept in localStorage)
   try {
     recentOpen = localStorage.getItem('kani_tasks_recent') === '1';
   } catch {}
   const tabOf = (t) => t && t.tab && S.tabs.find((x) => x.id === t.tab);
-  const isOpenCard = (t) => t === taskShown && !shut;
-  let peekOn = false;
-  const peekWanted = () => tasksBox.isConnected && claudeView === 'tasks' && working(taskShown) && !shut && taskShown.tab && !document.hidden;
-  const peekOnce = async (t) => {
-    const src = await api.invoke('tab:peek', t.tab);
-    if (!src || t !== taskShown) return;
-    const im = new Image();
-    im.src = src;
-    await im.decode().catch(() => {});
-    t.pic = src;
-    peekImg.src = src;
-    if (!peekImg.isConnected) tasksDraw();
-  };
-  const peekLoop = async () => {
-    if (peekOn) return;
-    peekOn = true;
-    while (peekWanted()) {
-      const went = Date.now();
-      if (tasksBox.offsetParent) await peekOnce(taskShown);
-      await new Promise((r) => setTimeout(r, Math.max(40, 140 - (Date.now() - went))));
-    }
-    peekOn = false;
-  };
+  const colourOf = (t) => (t && t.group && t.group.color) || 'var(--c)';
   const stepRow = (s) => {
     const sym = s.error || s.verb === 'Stopped' ? '✕' : s.verb === 'Paused' ? '⏸' : s.verb === 'You said' ? '→' : s.live ? '●' : '✓';
     const cls = [
@@ -5263,8 +5256,28 @@ function buildClaude(root) {
     for (const [el, t] of clocks) if (working(t)) el.textContent = clockOf(t);
   };
 
-  // The field that starts a task, with the model it runs on (the same pick as Ctrl+Shift+E's, settings.claudeTask).
-  const newBox = h('input', { class: 'mc-q', placeholder: 'New task: what should it do?', title: 'Give the AI a task. It works in tabs of its own while you watch', spellcheck: 'false' });
+  // The stage: main sends pictures of one tab at a time, and only while the stage is in sight.
+  let staged = 0; // the tab asked for (0: none)
+  const stage = window.KaniStage.create({ h, want: (w) => staged && api.send('agent:stage', { tab: staged, w }) });
+  const stageSet = (tab) => {
+    if (tab === staged) return;
+    staged = tab;
+    if (!tab) stage.msg({ t: 'tab', id: 0, why: 'none' });
+    api.send('agent:stage', { tab, w: stage.width(), fresh: true });
+  };
+  stageMsg = (m) => {
+    if (staged && stage.el.isConnected && stage.el.offsetParent && !document.hidden) return stage.msg(m);
+    staged = 0;
+    api.send('agent:stage', { tab: 0 }); // out of sight (the panel shut, another view): no more pictures
+  };
+
+  // The one field: a new task on the model picked under it (the same pick as Ctrl+Shift+E's, settings.claudeTask),
+  // or a word to the agent picked. What was being written to each is kept while another is picked.
+  const compBox = h('input', { class: 'mc-q', spellcheck: 'false' });
+  const media = mediaTray(compBox);
+  const drafts = new WeakMap();
+  let newDraft = '';
+  let compFor; // who the field's words are for: a task, or null for a new one
   const newPick = h('button', { class: 'pick', title: 'Which model does the task, and how hard it thinks' });
   const newBoard = h('div', { class: 'tboard', hidden: '' });
   const newDraw = () => {
@@ -5276,55 +5289,89 @@ function buildClaude(root) {
     if (newBoard.hidden) return;
     newBoard.replaceChildren(
       ...taskPickNodes(now, (done) => {
-        if (done) (newBoard.hidden = true), newBox.focus();
+        if (done) (newBoard.hidden = true), compBox.focus();
         newDraw();
       }),
     );
   };
   newPick.onclick = () => ((newBoard.hidden = !newBoard.hidden), newDraw());
-  const newMedia = mediaTray(newBox);
-  const runNew = async () => {
-    const text = newBox.value.trim();
-    if (!text && !newMedia.has()) return newBox.focus();
-    newBox.value = '';
-    newBoard.hidden = true;
-    newDraw();
-    shut = false;
-    claudeTask(text || 'See the attached.', await newMedia.take());
+  const compGo = async () => {
+    const t = newSel ? null : taskShown;
+    const text = compBox.value.trim();
+    if (!text && !media.has()) return compBox.focus();
+    if (!t) {
+      compBox.value = '';
+      newBoard.hidden = true;
+      newDraw();
+      return claudeTask(text || 'See the attached.', await media.take());
+    }
+    if (!t.thread) return say('It is still starting. Send this in a moment');
+    compBox.value = '';
+    taskSteer(t, text, await media.take());
   };
-  newBox.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') e.preventDefault(), runNew();
+  compBox.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') e.preventDefault(), compGo();
     else if (e.key === 'Escape' && !newBoard.hidden) e.stopPropagation(), (newBoard.hidden = true), newDraw();
   });
+  const compBtn = h('button', { class: 'opt sel mc-run', onclick: compGo });
+  const compBy = h('span', { class: 'vm-by' });
+  // where a new task's tabs go, one click for the next place; for the agent picked, where its tabs are
   const whereBtn = h('button', {
-    class: 'mc-where',
+    class: 'vm-where',
     onclick: () => {
-      const w = S.settings.claudeTaskWhere === 'window' ? 'group' : 'window';
-      S.settings.claudeTaskWhere = w;
-      api.send('settings:set', { claudeTaskWhere: w });
+      if (!newSel && taskShown) return;
+      taskWhereNext();
       taskWhereDraw();
-      whereDraw();
+      tasksDraw();
     },
   });
-  const whereDraw = () => {
-    const win = S.settings.claudeTaskWhere === 'window';
-    whereBtn.title = (win ? 'New tasks get a Kani window of their own.' : 'New tasks get a colour-coded tab group in this window.') + ' Click for ' + (win ? 'a tab group' : 'a window of their own');
-    whereBtn.replaceChildren(h('span', null, 'Opens in'), h('b', null, win ? 'Own window' : 'Tab group'));
+  const whereDraw = (t) => {
+    const mode = t ? (t.group && TASK_WHERE[t.group.mode] ? t.group.mode : 'group') : taskWhere();
+    const all = Object.keys(TASK_WHERE);
+    whereBtn.hidden = !!t && !t.group;
+    whereBtn.className = 'vm-where ' + mode + (t ? ' fixed' : '');
+    whereBtn.style.setProperty('--tg', t ? colourOf(t) : taskColour());
+    whereBtn.title = t ? 'This agent works in ' + { group: 'its own tab group', window: 'a window of its own', here: 'this window' }[mode] : TASK_WHERE_TIP[mode] + ' Click for ' + TASK_WHERE[all[(all.indexOf(mode) + 1) % all.length]];
+    whereBtn.replaceChildren(h('i'), h('span', null, TASK_WHERE[mode]));
   };
-  whereDraw();
-  const newEl = h(
-    'div',
-    { class: 'mc-new' },
-    h('div', { class: 'mc-line' }, newMedia.btn, newBox, h('button', { class: 'opt sel mc-run', title: 'Start it (Enter)', onclick: runNew }, 'Run')),
-    newMedia.tray,
-    h('div', { class: 'mc-under' }, newPick, whereBtn),
-    newBoard,
-  );
-  newMedia.zone(newEl);
+  const compEl = h('div', { class: 'mc-new vm-comp' }, media.tray, h('div', { class: 'mc-line' }, media.btn, compBox, compBtn), h('div', { class: 'mc-under' }, newPick, compBy, whereBtn), newBoard);
+  media.zone(compEl);
   pickLoad().then(newDraw);
-  const stripEl = h('div', { class: 'mc-bar' });
-  const listEl = h('div', { class: 'mc-list' });
-  tasksBox.append(newEl, stripEl, listEl);
+  const compDraw = (t) => {
+    if (compFor !== t) {
+      if (compFor) drafts.set(compFor, compBox.value);
+      else if (compFor === null) newDraft = compBox.value;
+      compBox.value = t ? drafts.get(t) || '' : newDraft;
+      compFor = t;
+    }
+    const st = t ? taskState(t) : '';
+    compBox.placeholder = !t ? 'New task: what should it do?' : st === 'paused' ? 'Steer agent… (it reads this when it goes on)' : working(t) ? 'Steer agent…' : 'Follow up with this agent…';
+    compBox.title = t ? 'Write to this agent. While it works it reads this with its next step' : 'Give the AI a task. It works in tabs of its own while you watch';
+    compBtn.textContent = t ? 'Send' : 'Run';
+    compBtn.title = t ? 'Send it to this agent (Enter)' : 'Start it (Enter)';
+    newPick.hidden = !!t;
+    if (t) newBoard.hidden = true;
+    compBy.hidden = !t;
+    compBy.replaceChildren(t && t.by ? taskBy(t.by) : '');
+    whereDraw(t);
+  };
+
+  const pillsEl = h('div', { class: 'vm-pills', role: 'tablist', 'aria-label': 'Agents' });
+  // the wheel moves along the pills when there are more than fit
+  pillsEl.addEventListener('wheel', (e) => pillsEl.scrollWidth > pillsEl.clientWidth && !e.deltaX && (e.preventDefault(), (pillsEl.scrollLeft += e.deltaY)), { passive: false });
+  // + New stays in sight however many agents there are
+  const newPill = h('button', { class: 'vm-pill new', title: 'Start a new task: the field below starts it', onclick: () => pick(null) }, '+ New');
+  const headEnd = h('div', { class: 'vm-end' });
+  const headEl = h('div', { class: 'vm-head' }, pillsEl, newPill, headEnd);
+  const bodyEl = h('div', { class: 'vm-body' });
+  tasksBox.append(headEl, bodyEl, compEl);
+  const pick = (t) => {
+    newSel = !t;
+    if (t) (taskShown = t), taskSeen.add(t);
+    shownWas = taskShown;
+    tasksDraw();
+    compBox.focus();
+  };
 
   // Taking a finished task off the list can be undone for a few seconds.
   let gone = null;
@@ -5349,163 +5396,128 @@ function buildClaude(root) {
     taskDraw();
   };
 
-  // Each task's Steer field is kept, so its words and the caret stay through redraws.
-  const steers = new WeakMap();
-  const steerOf = (t) => {
-    let el = steers.get(t);
-    if (el) return el;
-    el = h('input', { spellcheck: 'false' });
-    el.media = mediaTray(el);
-    el.go = async () => {
-      const text = el.value;
-      el.value = '';
-      taskSteer(t, text, await el.media.take());
-    };
-    el.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      el.go();
-    });
-    steers.set(t, el);
-    return el;
-  };
-  const card = (t) => {
+  // The agent picked: its stage and controls, what it waits for, what it said, its last steps.
+  const detail = (t, onStage) => {
     const st = taskState(t);
     const live = working(t);
-    const open = isOpenCard(t);
-    const tab = tabOf(t);
     const key = t.group && t.group.key;
     const g = agentOf(t) || {};
-    const canFocus = !!tab || (!!key && (S.tabs.some((x) => x.task === key) || (live && t.group.mode === 'window')));
-    const steps = t.steps;
-    const cut = open ? (stepsAll ? 0 : Math.max(0, steps.length - 8)) : Math.max(0, steps.length - 3);
+    const canFocus = !!tabOf(t) || (!!key && (S.tabs.some((x) => x.task === key) || (live && t.group.mode === 'window')));
     const clock = h('span', { class: 'ag-time' }, clockOf(t));
     clocks.push([clock, t]);
-    const toggle = () => {
-      taskSeen.delete(t); // folded, or opened where it lies
-      if (open) shut = true;
-      else (taskShown = t), (shut = false), (stepsAll = false);
-      shownWas = taskShown;
-      tasksDraw();
-    };
-    const steer = steerOf(t);
-    steer.placeholder = st === 'paused' ? 'Steer it (it reads this when it goes on)' : live ? 'Steer it while it works' : 'Follow up in the same chat';
-    if (open) {
-      if (t.pic) peekImg.src = t.pic;
-      peekBtn.classList.toggle('live', live);
-      peekBtn.disabled = !tab;
-      peekBtn.onclick = () => taskFocus(t);
-      peekBtn.replaceChildren(...(t.pic ? [peekImg] : [h('span', { class: 'empty' }, live ? 'It has not opened a tab yet' : 'No picture of this one')]), tab && t.pic ? h('span', { class: 'cap' }, hostIn(tab.url) || tab.title) : '');
-    }
+    const jump = h('button', { class: 'vb', title: 'Jump to the tab it works in', onclick: () => taskFocus(t) }, 'Jump');
+    jump.disabled = !canFocus;
+    const bar =
+      onStage || live || st === 'paused'
+        ? h(
+            'div',
+            { class: 'vm-bar' },
+            onStage ? stage.zoom : '',
+            h('span', { class: 'gap' }),
+            onStage ? h('button', { class: 'vb vpop', title: 'Pop out: a small window that stays on top of everything and shows this tab, with its cursor', 'aria-label': 'Pop out', onclick: () => api.send('agent:pip', t.tab || 0) }, liveIcon(), h('span', null, 'Pop out')) : '',
+            onStage ? jump : '',
+            (live || st === 'paused') && t.group
+              ? h('button', { class: 'vb' + (st === 'paused' ? ' go' : ''), title: st === 'paused' ? 'Let it go on' : 'Hold this one at its next browser step. The others keep working', onclick: () => taskPause(t) }, st === 'paused' ? 'Resume' : 'Pause')
+              : '',
+            live || st === 'paused' ? h('button', { class: 'vb stop', title: 'Stop this one. The others keep working', onclick: () => taskStop(t) }, 'Stop') : '',
+          )
+        : '';
     const why =
-      st === 'waiting'
-        ? h('p', { class: 'ag-why' }, h('b', null, 'Needs you.'), ' It ' + waitText(t) + ' Answer on its page.')
-        : st === 'approval'
-          ? h(
-              'p',
-              { class: 'ag-why' },
-              h('b', null, 'Needs you.'),
-              ' T3 is holding it until you allow ' + (t.ask.what ? '' : 'it to ' + t.ask.wants),
-              t.ask.what ? h('code', null, t.ask.what) : '',
-              (t.ask.n > 1 ? ' (and ' + (t.ask.n - 1) + ' more)' : '') + '. Allow or deny it in T3' + '.',
-            )
+      st === 'approval'
+        ? h(
+            'div',
+            { class: 'vm-ask', role: 'status' },
+            h('b', null, 'Waiting for approval'),
+            t.ask.what ? h('code', { title: t.ask.what }, t.ask.what) : h('span', null, 'to ' + (t.ask.wants || 'go on')),
+            t.ask.n > 1 ? h('em', null, '+' + (t.ask.n - 1) + ' more') : '',
+            t.link ? h('button', { title: 'Its chat in T3, where Allow once and Deny are', onclick: () => taskT3(t) }, 'Open in T3') : h('span', null, 'Allow or deny it in T3'),
+          )
+        : st === 'waiting'
+          ? h('p', { class: 'ag-why' }, h('b', null, 'Needs you.'), ' It ' + waitText(t) + ' Answer on its page.')
           : st === 'paused'
-          ? h('p', { class: 'ag-why' }, t.end === 'paused' || g.expired ? 'It waited a while, so it stopped to wait for you. Resume sets it going again.' : g.held ? 'Held at its next browser step.' : 'Its next browser step will wait.')
-          : st === 'error'
-            ? h('p', { class: 'ag-why' }, t.said || 'It could not start.')
-            : st === 'left'
-              ? h('p', { class: 'ag-why' }, 'Kani closed while it worked. Follow up below to carry on.')
-              : '';
-    const said = t.said && st !== 'error' ? (open ? h('div', { class: 'tk-said md' }, ...mdNodes(t.said)) : live ? '' : h('p', { class: 'ag-said' }, t.said.replace(/\s+/g, ' ').slice(0, 220))) : '';
-    const el = h(
+            ? h('p', { class: 'ag-why' }, t.end === 'paused' || g.expired ? 'It waited a while, so it stopped to wait for you. Resume sets it going again.' : g.held ? 'Held at its next browser step.' : 'Its next browser step will wait.')
+            : st === 'error'
+              ? h('p', { class: 'ag-why' }, t.said || 'It could not start.')
+              : st === 'left'
+                ? h('p', { class: 'ag-why' }, 'Kani closed while it worked. Follow up below to carry on.')
+                : '';
+    const steps = t.steps.slice(-4);
+    return h(
       'section',
-      { class: 'ag ' + st + (open ? ' open' : ''), style: t.group ? '--tg:' + t.group.color : null },
-      h('div', { class: 'ag-top' }, h('span', { class: 'ag-state', title: st === 'left' ? 'Kani closed while it worked' : '' }, h('i'), TASK_STATE[st]), clock, t.by ? taskBy(t.by) : ''),
-      h('button', { class: 'ag-what', title: open ? 'Fold it' : 'Open it: its tab live, every step, its answer', onclick: toggle }, t.text),
+      { class: 'ag vm-detail ' + st, style: '--tg:' + colourOf(t) },
+      onStage ? stage.el : '',
+      bar,
       why,
-      open && t.att ? h('p', { class: 'note' }, 'Attached: ' + t.att.join(', ')) : '',
-      open && t.group ? h('p', { class: 'tk-group' }, h('i'), h('span', null, t.group.label), h('em', null, t.group.mode === 'window' ? 'its own window' : 'tab group')) : '',
-      open && (t.tab || live) ? peekBtn : '',
-      steps.length && (open || live || st === 'paused')
-        ? h('ol', { class: 'steps' }, open && cut ? h('li', { class: 'more' }, h('button', { onclick: () => ((stepsAll = true), tasksDraw()) }, cut + ' earlier steps')) : '', ...steps.slice(cut).map(stepRow))
-        : live
-          ? h('p', { class: 'note' }, 'Its steps show here as it takes them.')
-          : '',
-      said,
+      h('div', { class: 'ag-top' }, h('span', { class: 'ag-state', title: st === 'left' ? 'Kani closed while it worked' : '' }, h('i'), TASK_STATE[st]), clock, t.by ? taskBy(t.by) : ''),
+      h('p', { class: 'vm-text', title: t.text }, t.text),
+      t.att ? h('p', { class: 'note' }, 'Attached: ' + t.att.join(', ')) : '',
+      t.said && st !== 'error' ? h('div', { class: 'tk-said md' }, ...mdNodes(t.said)) : '',
+      steps.length ? h('ol', { class: 'steps vm-tape' }, ...steps.map(stepRow)) : live ? h('p', { class: 'note vm-tape' }, 'Its steps show here as it takes them.') : '',
       h(
         'div',
-        { class: 'ag-acts' },
-        (live || st === 'paused') && t.group
-          ? h('button', { class: 'opt' + (st === 'paused' ? ' sel' : ''), title: st === 'paused' ? 'Let it go on' : 'Hold this one at its next browser step. The others keep working', onclick: () => taskPause(t) }, st === 'paused' ? 'Resume' : 'Pause')
-          : '',
-        live || st === 'paused' ? h('button', { class: 'opt stop', title: 'Stop this one. The others keep working', onclick: () => taskStop(t) }, 'Stop') : '',
-        st === 'approval' && t.link ? h('button', { class: 'opt sel', title: 'Its chat in T3, where Allow once and Deny are', onclick: () => taskT3(t) }, 'Open in T3') : '',
-        canFocus ? h('button', { class: 'opt' + (st === 'waiting' ? ' sel' : ''), title: 'Go to the tab it works in', onclick: () => taskFocus(t) }, 'Focus') : '',
-        (open || st === 'approval') && t.thread ? h('button', { class: 'opt', title: 'The whole chat, with its thinking, in This page', onclick: () => (claudeShow('page'), claudePick({ project: t.project, thread: t.thread })) }, 'Whole chat') : '',
-        !live && st !== 'paused' ? h('button', { class: 'opt quiet', title: 'Take it off the list (Undo is offered)', onclick: () => drop([t]) }, 'Remove') : '',
-        h('button', { class: 'opt quiet ag-more', title: open ? 'Fold it' : 'Its tab live, every step, its answer', onclick: toggle }, open ? 'Less' : steps.length ? steps.length + (steps.length === 1 ? ' step' : ' steps') : 'More'),
+        { class: 'vm-foot' },
+        t.thread ? h('button', { title: 'The whole chat, with its thinking and every step, in This page', onclick: () => (claudeShow('page'), claudePick({ project: t.project, thread: t.thread })) }, 'Whole chat') : '',
+        t.steps.length > steps.length ? h('span', null, t.steps.length + ' steps') : '',
+        !live && st !== 'paused' ? h('button', { class: 'rm', title: 'Take it off the list (Undo is offered)', onclick: () => drop([t]) }, 'Remove') : '',
       ),
-      t.thread ? steer.media.tray : '',
-      t.thread ? h('div', { class: 'ag-steer' }, steer.media.btn, steer, h('button', { title: 'Send (Enter)', onclick: () => steer.go() }, 'Send')) : '',
     );
-    if (t.thread) steer.media.zone(el); // a picture or video dropped anywhere on its card goes with the next word to it
-    return el;
   };
-  let drawn = ''; // what the cards showed last, so a redraw that changes nothing leaves them (and the pointer on them) alone
+  let drawn = ''; // what the view showed last, so a redraw that changes nothing leaves it (and the pointer on it) alone
   tasksDraw = () => {
-    if (!tasksBox.isConnected || tasksBox.hidden) return;
+    if (!tasksBox.isConnected || tasksBox.hidden) return stageSet(0);
     const all = tasksAll();
-    if (taskShown !== shownWas) (shut = false), (stepsAll = false), (shownWas = taskShown); // a task was given, or picked from elsewhere
-    if (!taskShown || !all.includes(taskShown)) (taskShown = all[0] || null), (shownWas = taskShown);
-    viewTasks.classList.toggle('live', all.some(working));
-    const count = (s) => all.filter((t) => taskState(t) === s).length;
-    const running = all.filter(working);
-    for (const t of running) taskSeen.add(t);
-    const on = S.settings.claudeHands !== false;
-    whereDraw();
-    const sum = [count('working') && count('working') + ' working', count('waiting') + count('approval') && count('waiting') + count('approval') + ' waiting', count('paused') && count('paused') + ' paused'].filter(Boolean);
-    // at work (newest first), then the open one that ended while watched; every other ended one is under Recent
+    if (taskShown !== shownWas) newSel = false; // a task was given, or picked from elsewhere
+    // at work (newest first); every ended one is under Recent
     const active = all.filter((t) => working(t) || t.end === 'paused');
-    const kept = taskShown && !shut && taskSeen.has(taskShown) && !active.includes(taskShown) ? [taskShown] : [];
-    const top = [...active, ...kept];
-    const recent = all.filter((t) => !top.includes(t));
-    const order = [...top, ...(recentOpen ? recent : [])];
+    if (taskShown && !all.includes(taskShown)) taskShown = null;
+    if (!taskShown && !newSel) taskShown = active[0] || null;
+    shownWas = taskShown;
+    const sel = newSel ? null : taskShown;
+    viewTasks.classList.toggle('live', all.some(working));
+    const running = all.filter(working);
+    const on = S.settings.claudeHands !== false;
+    const pills = sel && !active.includes(sel) ? [...active, sel] : active;
+    const recent = all.filter((t) => !active.includes(t));
+    compDraw(sel);
+    // its tab on the stage while it works, and after for as long as that tab of its group is still open here
+    const key = sel && sel.group && sel.group.key;
+    const mine = sel && sel.tab ? S.tabs.find((x) => x.id === sel.tab) : null;
+    const onStage = !!sel && (working(sel) || (!!mine && !!key && mine.task === key));
+    const row = (t) => [t.thread, t.text, taskState(t), colourOf(t), t.group && t.group.label];
+    const last = (sel && sel.steps[sel.steps.length - 1]) || {};
+    const g = (sel && agentOf(sel)) || {};
     const sig = JSON.stringify([
-      on, S.settings.claudeTaskWhere, gone ? gone.length : 0, shut, stepsAll, all.indexOf(taskShown), top.length, recent.length, recentOpen,
-      order.map((t) => {
-        const last = t.steps[t.steps.length - 1] || {};
-        const g = agentOf(t) || {};
-        const tab = tabOf(t);
-        return [t.thread, t.text, taskState(t), t.wait || '', t.ask ? [t.ask.what, t.ask.n] : 0, t.link ? 1 : 0, g.held || 0, g.expired ? 1 : 0, t.steps.length, last.verb, last.what, last.live ? 1 : 0, last.how, last.error ? 1 : 0, t.said, t.pic ? 1 : 0, tab ? tab.url : '', t.by, t.group && S.tabs.some((x) => x.task === t.group.key)];
-      }),
+      on, taskWhere(), taskColour(), gone ? gone.length : 0, newSel, all.indexOf(sel), all.length, recentOpen, onStage, running.length,
+      pills.map(row),
+      recentOpen ? recent.map(row) : recent.length,
+      sel ? [sel.wait || '', sel.ask ? [sel.ask.what, sel.ask.n] : 0, sel.link ? 1 : 0, g.held || 0, g.expired ? 1 : 0, sel.steps.length, last.verb, last.what, last.live ? 1 : 0, last.how, last.error ? 1 : 0, sel.said, sel.by, !!tabOf(sel), key && S.tabs.some((x) => x.task === key)] : 0,
     ]);
-    if (sig === drawn) return;
+    if (sig === drawn) return stageSet(onStage ? sel.tab || 0 : 0);
     drawn = sig;
-    stripEl.className = 'mc-bar' + (running.length ? ' live' : '');
-    stripEl.replaceChildren(
-      h('span', { class: 'dot ' + (running.length ? 'live' : 'off') }),
-      h('b', null, sum.length ? sum.join(' · ') : 'No agents running'),
+    const pillOf = (t) => {
+      const st = taskState(t);
+      return h('button', { class: 'vm-pill ' + st + (t === sel ? ' on' : ''), role: 'tab', 'aria-selected': String(t === sel), style: '--tg:' + colourOf(t), title: t.text + '\n' + TASK_STATE[st], onclick: () => pick(t) }, h('i'), h('span', null, (t.group && t.group.label) || t.text));
+    };
+    pillsEl.replaceChildren(...pills.map(pillOf));
+    pillsEl.hidden = !pills.length;
+    newPill.classList.toggle('on', !sel);
+    newPill.setAttribute('aria-pressed', String(!sel));
+    const lit = pillsEl.querySelector('.on');
+    if (lit) lit.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    headEnd.replaceChildren(
+      running.length > 1 ? h('button', { class: 'vm-all', title: 'Stop every model at once and turn Browser off (Pause or Scroll Lock does this from any app)', 'aria-label': 'Stop all', onclick: () => api.send('claude:halt') }, h('i'), h('span', null, 'Stop all')) : '',
       h(
         'button',
         {
-          class: 'opt access' + (on ? '' : ' off'),
+          class: 'vm-access' + (on ? '' : ' off'),
           'aria-pressed': String(on),
           title: on ? 'Models may open, click and type in tabs. Click to keep every model out (Pause or Scroll Lock does it from any app)' : 'Every model is kept out of your browser: none can open, click or type. Click to let them use tabs again',
           onclick: () => api.send('settings:set', { claudeHands: !on }),
         },
-        'Browser access',
-        h('em', null, on ? 'On' : 'Off'),
-      ),
-      // the live view: a small window over everything that shows the tab a model works in (main.js agentPip)
-      h(
-        'span',
-        { class: 'mc-right' },
-        h('button', { class: 'opt live', title: 'Pop out live view: a small window that stays on top and shows the tab a model is working in, with its cursor', 'aria-label': 'Pop out live view', onclick: () => api.send('agent:pip') }, liveIcon(), h('span', null, 'Live view')),
-        running.length ? h('button', { class: 'opt stop', title: 'Stop every model at once and turn Browser access off (Pause or Scroll Lock does this from any app)', onclick: () => api.send('claude:halt') }, 'Stop all') : '',
+        'Browser ',
+        h('em', null, on ? 'on' : 'OFF'),
       ),
     );
-    const at = document.activeElement;
-    const had = at && listEl.contains(at) && at.tagName === 'INPUT' ? at : null;
     clocks = [];
     const foldRecent = () => {
       recentOpen = !recentOpen;
@@ -5514,11 +5526,16 @@ function buildClaude(root) {
       } catch {}
       tasksDraw();
     };
-    listEl.replaceChildren(
-      ...(top.length ? top.map(card) : all.length ? [] : [h('p', { class: 'hint' }, 'No tasks yet. Type one above and press Enter, or Ctrl+Shift+E from anywhere.')]),
+    const recRow = (t) => {
+      const st = taskState(t);
+      return h('button', { class: 'vm-rec ' + st + (t === sel ? ' on' : ''), style: '--tg:' + colourOf(t), title: 'Pick it: read its answer, or follow up', onclick: () => pick(t) }, h('i'), h('span', null, t.text), h('em', null, TASK_STATE[st] + ' · ' + ago(t.endAt || t.at)));
+    };
+    stage.color(sel && sel.group ? sel.group.color : '');
+    bodyEl.replaceChildren(
+      sel ? detail(sel, onStage) : all.length ? '' : h('p', { class: 'hint' }, 'No tasks yet. Type one below and press Enter, or Ctrl+Shift+E from anywhere.'),
       // the ended ones, folded until asked for
-      recent.length ? h('button', { class: 'mc-recent', 'aria-expanded': String(recentOpen), title: recentOpen ? 'Fold the finished and stopped tasks away' : 'Show the finished and stopped tasks', onclick: foldRecent }, ico('chev'), 'Recent', h('i', null, String(recent.length))) : '',
-      ...(recentOpen ? recent.map(card) : []),
+      recent.length ? h('button', { class: 'mc-recent', 'aria-expanded': String(recentOpen), title: recentOpen ? 'Fold the finished and stopped tasks away' : 'Show the finished and stopped tasks', onclick: foldRecent }, ico('chev'), 'Recent', h('i', null, '(' + recent.length + ')')) : '',
+      recentOpen && recent.length ? h('div', { class: 'vm-recs' }, ...recent.map(recRow)) : '',
       // under them: take the finished ones off the list, and for a few seconds put back what was taken off
       gone
         ? h('button', { class: 'mc-clear', onclick: undrop }, 'Removed ' + gone.length + (gone.length === 1 ? ' task' : ' tasks') + ' · Undo')
@@ -5526,12 +5543,8 @@ function buildClaude(root) {
           ? h('button', { class: 'mc-clear', title: 'Take the finished ones off the list (Undo is offered)', onclick: () => drop(recent) }, 'Clear ' + recent.length + ' finished')
           : '',
     );
-    if (had && had.isConnected) had.focus();
     if (!clockT) clockT = setInterval(tick, 1000);
-    const t = taskShown;
-    if (!t || shut) return;
-    if (working(t)) peekLoop();
-    else if (t.tab && !t.pic && tabOf(t)) peekOnce(t);
+    stageSet(onStage ? sel.tab || 0 : 0);
   };
   const viewPage = h('button', { onclick: () => claudeShow('page') }, 'This page');
   const viewTasks = h('button', { onclick: () => claudeShow('tasks') }, h('span', { class: 'dot' }), 'Tasks');

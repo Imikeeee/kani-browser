@@ -1983,14 +1983,6 @@ body.clear .tab.tt.on { background-color: color-mix(in oklch, var(--tt) 34%, tra
 .claude .tasks .dot.live { background: var(--c); animation: taskdot 1.1s ease-in-out infinite; }
 .claude .tasks .dot.done { background: var(--c); opacity: .55; }
 .claude .tasks .dot.stopped, .claude .tasks .dot.left { background: none; box-shadow: inset 0 0 0 1.5px var(--b2); }
-.claude .peek { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border-radius: 10px; overflow: hidden; background: var(--a2); box-shadow: inset 0 0 0 1px var(--a3), 0 8px 24px -10px rgb(0 0 0 / .45); }
-.claude .peek.live { box-shadow: 0 0 0 1.5px var(--c), 0 14px 36px -10px color-mix(in oklch, var(--c) 32%, transparent); }
-.claude .peek:disabled { cursor: default; }
-.claude .peek img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
-.claude .peek:not(.live) img { opacity: .7; }
-.claude .peek:not(:disabled):hover img { opacity: 1; }
-.claude .peek .empty { display: grid; place-items: center; height: 100%; color: var(--b2); font-size: 12px; }
-.claude .peek .cap { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 7px; border-radius: 5px; background: color-mix(in oklch, var(--a) 94%, transparent); color: var(--b); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .claude .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .claude .steps li { display: flex; align-items: baseline; gap: 7px; padding: 3px 0 3px 10px; border-left: 2px solid var(--a3); color: var(--b2); font-size: 12.5px; line-height: 1.35; }
 .claude .steps li .sym { flex: none; width: 13px; text-align: center; font-style: normal; font-size: 11px; opacity: .72; }
@@ -2036,24 +2028,8 @@ body.glass .claude .hs, body.clear .claude .hs { background: color-mix(in oklch,
 .claude .mc-under .pick svg { flex: none; width: 11px; height: 11px; opacity: .6; transform: rotate(90deg); }
 .claude .mc-under .pick.open svg { transform: rotate(-90deg); }
 /* where a new task's tabs go: words that flip on a click, not a row of their own */
-.claude .mc-where { flex: none; margin-left: auto; display: flex; align-items: baseline; gap: 5px; height: 24px; font-size: 12px; color: var(--b2); white-space: nowrap; }
-.claude .mc-where b { font-weight: 550; color: var(--b); }
-.claude .mc-where:hover b { color: var(--c); }
-.claude .mc-where:focus-visible { outline: 1px solid var(--c); outline-offset: 2px; border-radius: 4px; }
 /* one line: what is at work and the browser switch on the left, the live view and Stop all on the right */
-.claude .mc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-height: 24px; font-size: 12px; }
-.claude .mc-bar > b { flex: 0 1 auto; min-width: 0; font-weight: 500; color: var(--b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.claude .mc-bar.live > b { font-weight: 650; color: var(--b); }
-.claude .mc-bar .dot.off { background: none; box-shadow: inset 0 0 0 1.5px var(--b2); }
-.claude .mc-bar .opt { flex: none; height: 22px; padding: 0 9px; font-size: 11px; }
-.claude .mc-right { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
-.claude .mc-bar .opt.stop { background: var(--c); color: var(--a); font-weight: 650; }
-.claude .mc-bar .access { display: inline-flex; align-items: center; gap: 6px; background: none; box-shadow: inset 0 0 0 1px var(--hair); color: var(--b2); }
-.claude .mc-bar .access em { font-style: normal; font-weight: 650; color: var(--c); }
-.claude .mc-bar .access:hover { color: var(--b); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 30%, transparent); }
 /* Off is the one state that explains "why is nothing opening": the pill fills with ink */
-.claude .mc-bar .access.off, .claude .mc-bar .access.off:hover { background: var(--b); box-shadow: none; color: var(--a); font-weight: 600; }
-.claude .mc-bar .access.off em { color: inherit; }
 .claude .mc-list { flex: none; display: flex; flex-direction: column; }
 .claude .mc-list .hint { padding: 12px 0 6px; border-top: 1px solid var(--hair); }
 /* Recent: the finished and stopped ones, folded away until asked for */
@@ -2083,31 +2059,174 @@ body.glass .claude .hs, body.clear .claude .hs { background: color-mix(in oklch,
 .claude :is(.ag, .hs):is(.stopped, .left) .ag-state i { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 .claude :is(.ag, .hs).error .ag-state i { border-radius: 1px; transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) { .claude .ag-state i { animation: none !important; } }
-.claude .ag-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: -2px; text-align: left; font-size: 14.5px; font-weight: 600; line-height: 1.35; color: var(--b); overflow-wrap: anywhere; }
-.claude .ag.open .ag-what { display: block; }
-.claude .ag-what:focus-visible { outline: 1px solid var(--c); outline-offset: 2px; border-radius: 4px; }
 .claude .ag-why { font-size: 12.5px; line-height: 1.4; color: var(--b2); overflow-wrap: anywhere; }
 .claude .ag-why b { font-weight: 650; color: var(--c); }
 .claude .ag-why code { padding: 1px 5px; border-radius: 4px; background: color-mix(in oklch, var(--b) 8%, transparent); color: var(--b); font-size: 12px; }
-.claude .ag-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12.5px; line-height: 1.4; color: var(--b2); overflow-wrap: anywhere; }
 .claude .ag .tk-said { margin-inline: 0; padding: 0; border-radius: 0; background: none; }
 .claude .ag .tk-group { margin: 0; }
 .claude .ag .steps, .claude .hs .steps { padding-left: 0; }
 /* no picture of its tab yet: a line, not an empty frame */
-.claude .ag .peek:not(:has(img)) { aspect-ratio: auto; height: 56px; }
 .claude .ag-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .claude .ag-acts .opt { height: 26px; padding: 0 10px; font-size: 12px; }
 .claude .ag-acts .opt:not(.sel):not(.quiet) { background: color-mix(in oklch, var(--b) 8%, transparent); }
 .claude .ag-acts .opt:not(.sel):not(.quiet):hover { background: color-mix(in oklch, var(--b) 14%, transparent); }
 .claude .ag-acts .opt.stop:hover { background: var(--c); color: var(--a); }
 .claude .ag-acts .opt.quiet { padding: 0 6px; }
-.claude .ag-acts .ag-more { margin-left: auto; }
 .claude .ag-steer { display: flex; gap: 6px; }
 .claude .ag-steer input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--hair); color: var(--b); font-size: 13px; user-select: text; }
 .claude .ag-steer input::placeholder { color: var(--b2); }
 .claude .ag-steer input:focus { box-shadow: inset 0 0 0 1px var(--c); }
 .claude .ag-steer button { flex: none; height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--b2); transition: background .15s, color .15s; }
 .claude .ag-steer:focus-within button, .claude .ag-steer button:hover { background: var(--c); color: var(--a); }
+/* Tasks as Visual MCP (12-03): one line of agents, the picked agent's tab live on a stage, one field at the bottom.
+   --tg is the agent's own colour (its tab group's, its cursor's); everything else is the look's tones. */
+.claude .tasks.vm { overflow: hidden; padding-bottom: 12px; }
+.claude .vm-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.claude .vm-pills { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 2px 1px; overflow-x: auto; scrollbar-width: none; }
+.claude .vm-pills::-webkit-scrollbar { display: none; }
+.claude .vm-pill { flex: 0 1 auto; min-width: 28px; display: inline-flex; align-items: center; gap: 6px; max-width: 132px; height: 26px; padding: 0 10px 0 8px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--hair); font-size: 12px; color: var(--b2); white-space: nowrap; transition: background .15s, color .15s; }
+.claude .vm-pill span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.claude .vm-pill i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tg); }
+.claude .vm-pill:hover { color: var(--b); background: color-mix(in oklch, var(--b) 7%, transparent); }
+.claude .vm-pill.on { color: var(--b); font-weight: 600; background: color-mix(in oklch, var(--tg) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--tg); }
+.claude .vm-pill:focus-visible { outline: 2px solid var(--b); outline-offset: 1px; }
+.claude .vm-pill:is(.waiting, .approval) i { background: none; box-shadow: inset 0 0 0 2.5px var(--tg); width: 10px; height: 10px; }
+.claude .vm-pill.paused i { width: 8px; height: 9px; border-radius: 0; background: none; border-inline: 2.5px solid var(--tg); }
+.claude .vm-pill:is(.done, .stopped, .left, .error) i { opacity: .55; }
+.claude .vm-pill.on, .claude .vm-pill.new { flex: none; }
+.claude .vm-pill.new { padding: 0 11px; }
+.claude .vm-pill.new.on { background: color-mix(in oklch, var(--b) 13%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--b) 60%, transparent); }
+.claude .vm-end { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.claude .vm-all { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 13px; font-size: 11.5px; font-weight: 600; color: var(--b2); }
+.claude .vm-all i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.claude .vm-all:hover { background: var(--c); color: var(--a); }
+/* Browser on is an outline; Browser OFF is filled solid, so it can not be missed */
+.claude .vm-access { height: 26px; padding: 0 11px; border-radius: 13px; box-shadow: inset 0 0 0 1px var(--hair); font-size: 12px; color: var(--b2); white-space: nowrap; }
+.claude .vm-access em { font-style: normal; font-weight: 650; color: var(--c); }
+.claude .vm-access:hover { color: var(--b); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 32%, transparent); }
+.claude .vm-access:focus-visible { outline: 2px solid var(--b); outline-offset: 1px; }
+.claude .vm-access.off, .claude .vm-access.off:hover { background: var(--b); box-shadow: none; color: var(--a); font-weight: 700; }
+.claude .vm-access.off em { color: inherit; font-weight: 800; }
+
+.claude .vm-body { flex: 1; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; }
+.claude .vm-body > * { flex: none; }
+.claude .vm-body > .hint { padding: 6px 0 12px; }
+.claude .vm-detail { gap: 9px; padding: 0 0 14px; border-top: 0; }
+.claude .vm-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: -3px; font-size: 14.5px; font-weight: 600; line-height: 1.35; color: var(--b); overflow-wrap: anywhere; }
+
+/* the stage: the agent's tab, a few pictures a second, and over it what the agent does there */
+.claude .vm-stage { position: relative; width: 100%; aspect-ratio: 16 / 10; max-height: 54vh; overflow: hidden; border-radius: 10px; background: color-mix(in oklch, var(--b) 6%, transparent); box-shadow: inset 0 0 0 1px var(--hair); --inv: 1; --tgi: var(--a); --vease: cubic-bezier(.3, .7, .2, 1); cursor: default; }
+.claude .vm-stage:not(.blank):not(.idle) { box-shadow: 0 0 0 1.5px var(--tg); }
+.claude .vm-stage.blank { aspect-ratio: auto !important; height: 84px; }
+.claude .vm-stage.pan { cursor: grab; }
+.claude .vm-stage.panning { cursor: grabbing; }
+.claude .vm-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .45s var(--vease); will-change: transform; }
+.claude .vm-stage:is(.still, .panning) .vm-world { transition: none; }
+.claude .vm-world canvas { display: block; width: 100%; height: 100%; }
+.claude .vm-stage.blank .vm-world { visibility: hidden; }
+.claude .vm-stage.stale canvas { opacity: .55; }
+/* looking: one soft line of the agent's colour passes down the page, once for each look */
+.claude .vm-scan { position: absolute; left: 0; right: 0; top: 0; height: 22%; opacity: 0; pointer-events: none; background: linear-gradient(to bottom, transparent, color-mix(in oklch, var(--tg) 16%, transparent) 92%, color-mix(in oklch, var(--tg) 70%, transparent) 100%); }
+.claude .vm-scan.go { animation: vm-scan 1.3s cubic-bezier(.45, 0, .55, 1) 1; }
+@keyframes vm-scan { 0% { transform: translateY(-100%); opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { transform: translateY(355%); opacity: 0; } }
+/* the ring round what it looks at, presses or types into; it travels from the last thing to the next */
+.claude .vm-ring { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; pointer-events: none; border: calc(2px * var(--inv)) solid var(--tg); border-radius: calc(6px * var(--inv)); box-shadow: 0 0 0 calc(1px * var(--inv)) rgb(0 0 0 / .45), inset 0 0 0 calc(1px * var(--inv)) rgb(0 0 0 / .45), 0 0 calc(14px * var(--inv)) color-mix(in oklch, var(--tg) 55%, transparent); background: color-mix(in oklch, var(--tg) 10%, transparent); transition: left .45s var(--vease), top .45s var(--vease), width .45s var(--vease), height .45s var(--vease), opacity .3s; }
+.claude .vm-ring.on { opacity: 1; }
+.claude .vm-ring.jump { transition: opacity .3s; }
+.claude .vm-stage.typing .vm-ring.on { background: color-mix(in oklch, var(--tg) 20%, transparent); }
+/* its cursor: Kani's arrow in the agent's colour. It keeps its size however far the picture is zoomed. */
+.claude .vm-cur { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; pointer-events: none; transition: transform .5s var(--vease), opacity .4s; will-change: transform; }
+.claude .vm-cur.on { opacity: 1; }
+.claude .vm-cur.jump { transition: opacity .4s; }
+.claude .vm-cur svg { position: absolute; left: 0; top: 0; width: 20px; height: 22px; transform-origin: 0 0; transform: scale(var(--inv)); fill: var(--tg); stroke: var(--tgi); stroke-width: 1.6; stroke-linejoin: round; filter: drop-shadow(0 2px 3px rgb(0 0 0 / .4)); }
+.claude .vm-ripple { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 2px solid var(--tg); border-radius: 50%; pointer-events: none; animation: vm-ripple .6s ease-out forwards; }
+.claude .vm-ripple.b { animation-delay: .12s; opacity: 0; }
+@keyframes vm-ripple { from { transform: scale(calc(.4 * var(--inv))); opacity: 1; } to { transform: scale(calc(1.9 * var(--inv))); opacity: 0; } }
+/* what it is doing this moment: the word, its mark, and what to */
+.claude .vm-now { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 16px); display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 6px; border-radius: 12px; background: var(--tg); color: var(--tgi); font-size: 11.5px; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / .3); pointer-events: none; }
+.claude .vm-now .ico { flex: none; display: grid; place-items: center; }
+.claude .vm-now b { flex: none; font-weight: 700; }
+.claude .vm-now span:not(.ico) { min-width: 0; overflow: hidden; text-overflow: ellipsis; opacity: .86; }
+.claude .vm-now span:not(.ico):empty { display: none; }
+.claude .vm-stage.idle .vm-now { background: var(--a); color: var(--b2); box-shadow: inset 0 0 0 1px var(--hair); }
+.claude .vm-stage.blank.idle .vm-now { display: none; }
+.claude :is(.vm-now, .vm-bar) svg { width: 14px; height: 14px; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.claude .vm-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px 20px; text-align: center; font-size: 12.5px; line-height: 1.4; color: var(--b2); }
+.claude .vm-stage:not(.blank) .vm-empty { display: none; }
+.claude .vm-note { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 5px 9px; border-radius: 6px; background: var(--a); color: var(--b); font-size: 11.5px; line-height: 1.3; box-shadow: 0 2px 10px rgb(0 0 0 / .3); }
+
+/* the stage's controls, one compact line under it */
+.claude .vm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
+.claude .vm-bar .gap { flex: 1; }
+.claude .vm-zoom { display: flex; align-items: center; border-radius: 8px; background: color-mix(in oklch, var(--b) 7%, transparent); }
+.claude .vm-zoom button { height: 26px; min-width: 26px; padding: 0 6px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: var(--b); font-size: 15px; line-height: 1; }
+.claude .vm-zoom button:hover:not(:disabled) { background: color-mix(in oklch, var(--b) 12%, transparent); }
+.claude .vm-zoom button:disabled { opacity: .35; cursor: default; }
+.claude .vm-zoom .fit { width: 42px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.claude .vm-zoom .fol { padding: 0 9px 0 7px; font-size: 12px; }
+.claude .vm-zoom .fol.on { background: color-mix(in oklch, var(--b) 16%, transparent); }
+.claude .vm-bar .vb { height: 26px; padding: 0 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 5px; background: color-mix(in oklch, var(--b) 8%, transparent); color: var(--b); white-space: nowrap; transition: background .15s, color .15s; }
+.claude .vm-bar .vb:hover:not(:disabled) { background: color-mix(in oklch, var(--b) 15%, transparent); }
+.claude .vm-bar .vb:disabled { opacity: .4; cursor: default; }
+.claude .vm-bar :is(.vb, .vm-zoom button):focus-visible { outline: 2px solid var(--b); outline-offset: -2px; }
+.claude .vm-bar .vb.go { background: var(--c); color: var(--a); font-weight: 650; }
+.claude .vm-bar .vb.stop { font-weight: 650; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 30%, transparent); background: none; }
+.claude .vm-bar .vb.stop:hover { background: var(--c); color: var(--a); box-shadow: none; }
+
+/* T3 holds it until he allows something: said once, filled, with the way to answer */
+.claude .vm-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--c); color: var(--a); font-size: 12.5px; line-height: 1.3; }
+.claude .vm-ask b { font-weight: 700; }
+.claude .vm-ask code { min-width: 0; max-width: 100%; padding: 2px 6px; border-radius: 4px; background: color-mix(in oklch, var(--a) 16%, transparent); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.claude .vm-ask em { font-style: normal; opacity: .8; }
+.claude .vm-ask button { flex: none; margin-left: auto; height: 26px; padding: 0 11px; border-radius: 7px; background: var(--a); color: var(--b); font-size: 12px; font-weight: 650; }
+.claude .vm-ask button:hover { background: color-mix(in oklch, var(--a) 86%, var(--b)); }
+.claude .vm-ask button:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+
+/* its last steps, quiet, under a hairline; the whole chat a click away */
+.claude .vm-tape { padding-top: 9px; border-top: 1px solid var(--hair); }
+.claude .vm-tape li { padding: 2px 0; border-left: 0; font-size: 12px; }
+.claude .vm-foot { display: flex; align-items: center; gap: 12px; min-height: 20px; font-size: 12px; color: var(--b2); }
+.claude .vm-foot:empty { display: none; }
+.claude .vm-foot button { color: var(--b2); }
+.claude .vm-foot button:hover, .claude .vm-foot button:focus-visible { color: var(--b); text-decoration: underline; text-underline-offset: 3px; }
+.claude .vm-foot .rm { margin-left: auto; }
+
+/* Recent: one line each; a click picks it */
+.claude .vm-recs { display: flex; flex-direction: column; padding-bottom: 4px; }
+.claude .vm-rec { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 8px; margin-inline: -8px; box-sizing: content-box; border-radius: 7px; text-align: left; font-size: 12.5px; color: var(--b2); }
+.claude .vm-rec i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tg); opacity: .7; }
+.claude .vm-rec:is(.stopped, .left) i { background: none; box-shadow: inset 0 0 0 1.5px var(--b2); }
+.claude .vm-rec.error i { border-radius: 1px; transform: rotate(45deg); background: var(--b2); }
+.claude .vm-rec span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--b); }
+.claude .vm-rec em { flex: none; font-style: normal; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.claude .vm-rec:hover, .claude .vm-rec:focus-visible { background: color-mix(in oklch, var(--b) 8%, transparent); }
+.claude .vm-rec.on { background: color-mix(in oklch, var(--b) 12%, transparent); }
+.claude .vm-rec.on span { font-weight: 600; }
+
+/* the one field at the bottom: a new task, or a word to the agent picked */
+.claude .vm-comp { padding-top: 6px; border-top: 1px solid var(--hair); }
+.claude .vm-by { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; height: 28px; font-size: 12px; color: var(--b2); }
+.claude .vm-by .tk-by { margin-left: 0; }
+.claude .vm-where { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--hair); font-size: 12px; font-weight: 550; color: var(--b); white-space: nowrap; transition: background .15s; }
+.claude .vm-where i { flex: none; box-sizing: border-box; width: 9px; height: 9px; }
+.claude .vm-where.group { background: color-mix(in oklch, var(--tg) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--tg) 70%, transparent); }
+.claude .vm-where.group i { border-radius: 50%; background: var(--tg); }
+.claude .vm-where.window i { width: 10px; border: 1.5px solid currentColor; border-top-width: 3px; border-radius: 2px; }
+.claude .vm-where.here i { height: 7px; border: 1.5px solid currentColor; border-bottom: 0; border-radius: 3px 3px 0 0; }
+.claude .vm-where:not(.fixed):hover { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 45%, transparent); }
+.claude .vm-where.group:not(.fixed):hover { box-shadow: inset 0 0 0 1.5px var(--tg); }
+.claude .vm-where.fixed { cursor: default; }
+.claude .vm-where:focus-visible { outline: 2px solid var(--b); outline-offset: 1px; }
+@container (max-width: 430px) {
+  .claude .vm-zoom .fol span, .claude .vm-bar .vpop span, .claude .vm-all span { display: none; }
+  .claude .vm-zoom .fol, .claude .vm-bar .vpop, .claude .vm-all { padding: 0 7px; }
+  .claude .vm-pill.on:not(.new) { max-width: 104px; }
+  .claude .vm-head { gap: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .claude .vm-world, .claude .vm-ring, .claude .vm-cur { transition: opacity .2s; }
+  .claude .vm-scan.go { animation: none; }
+}
 /* pictures and videos for a task or a word to one (ui.js mediaTray): the clip, the chips, the drop ring */
 .claude :is(.mc-line, .ag-steer) .att-btn { flex: none; width: 30px; height: 30px; padding: 0; border-radius: 8px; display: grid; place-items: center; background: none; color: var(--b2); }
 .claude :is(.mc-line, .ag-steer) .att-btn:hover { background: color-mix(in oklch, var(--b) 10%, transparent); color: var(--b); }
@@ -2160,10 +2279,6 @@ body.glass .claude .hs, body.clear .claude .hs { background: color-mix(in oklch,
 /* docked (narrow): what it is and when go under the title */
 @container (max-width: 560px) {
   .claude .hs-meta { flex-basis: 100%; max-width: none; padding-left: 86px; }
-  .claude .mc-where span { display: none; }
-  /* docked: the live view is its mark alone, so the line stays one line */
-  .claude .mc-bar .opt.live { padding: 0 7px; }
-  .claude .mc-bar .opt.live span { display: none; }
 }
 /* the looks by tones, then mood: a quiet small label over each mood's strips */
 h4.mood { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .02em; opacity: .55; }
