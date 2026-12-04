@@ -4469,6 +4469,17 @@ function claudeOpen() {
   claudeView = 'page';
   openSheet('claude');
 }
+// The AI menu's "Ask about this page": open the panel and actually ask about it. The page's title, address and words
+// travel with the message (main.js, aiPageContext), so a provider that does not call read still sees where he came from.
+async function askThisPage() {
+  const known = await pickLoad();
+  const real = known && known.accounts ? known.accounts.filter((a) => !a.fallback) : [];
+  if (!real.length) return window.KaniAI && window.KaniAI.open();
+  claudeView = 'page';
+  if (isOpen('claude')) claudeShow('page');
+  else await openSheet('claude');
+  setTimeout(() => claudeAsk('What is on this page? Summarise it briefly and name the main things I can do here.'), 80);
+}
 // Each task is asked after on its own (one timer for all of them stopped the older task's when a new one started).
 async function taskCheck(t) {
   if (!t || !t.thread) return;
@@ -4639,7 +4650,7 @@ function claudeMenu() {
   const run = tasksAll().filter(working).length;
   const on = S.settings.claudeHands !== false;
   menu([
-    ['Ask about this page', () => claudeOpen(), 'Ctrl+E'],
+    ['Ask about this page', () => askThisPage(), 'Ctrl+E'],
     ['Give a task…', () => openBar('claude'), 'Ctrl+Shift+E'],
     ['Tasks', () => taskPanel(), run ? run + ' working' : tasksAll().length ? '' : 'none yet'],
     '-',
