@@ -28,7 +28,7 @@ Quick:   node tools/invariant-test.js, then one --shot --hidden=1 run and look a
   `--do=edge --compact=1`, Find: `--uijs="openFind();setFindRep(true)"`.
 - Mail: `--do=mailtest` (message 3 is a newsletter, 2 plain words); docked: `--uijs="movePanel('mail','right')"`.
 - Claude: `--do=hands`, `--do=shadow` (tools/shadow-test.html), `--do=pics`, `--do=chat --pop=place|model`,
-  `--do=taskbar [--pick=acct:model:effort]`, `--do=task [--done=1] [--groups=1] [--where=window] [--agents=1 --view=docs]`.
+  `--do=taskbar [--pick=acct:model:effort]`, `--do=task [--done=1] [--ask=1: T3 waits for approval] [--groups=1] [--where=window] [--agents=1 --view=docs]`.
 - Others: `--do=jobs`, `--do=split --open=<url>` then tools/split-shot.py, `--uijs="openSheet('about')"`.
 - Wild: `python tools/wild-shot.py <scene...> --t 8 20 40` puts frames, numbers and sheet.png in shots/wild/.
   black% >97 = blank frame, blown% >2, lit% <3 empty / >45 mush, calm >1.6 = busy behind the headline.

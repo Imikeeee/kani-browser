@@ -193,7 +193,7 @@
     const sessionList = () => {
       const tasks = (tasksAll ? tasksAll() : []).map((t) => {
         const st = A.state(t);
-        return { kind: 'task', key: 'k:' + t.at, task: t, thread: t.thread || '', project: t.project || '', title: t.text || 'Task', at: t.endAt || t.at || 0, live: ['working', 'waiting', 'paused'].includes(st), state: st, model: A.model(t.by) };
+        return { kind: 'task', key: 'k:' + t.at, task: t, thread: t.thread || '', project: t.project || '', title: t.text || 'Task', at: t.endAt || t.at || 0, live: ['working', 'waiting', 'approval', 'paused'].includes(st), state: st, model: A.model(t.by) };
       });
       const taken = new Set(tasks.map((s) => s.thread).filter(Boolean));
       const talks = chatList
@@ -267,6 +267,7 @@
         'div',
         { class: 'hs-body' },
         st === 'waiting' && t.wait ? h('p', { class: 'ag-why' }, h('b', null, 'Needs you.'), ' It ' + (A.waitText ? A.waitText(t) : t.wait) + ' Answer on its page.') : '',
+        st === 'approval' && t.ask ? h('p', { class: 'ag-why' }, h('b', null, 'Needs you.'), ' T3 is holding it until you allow ' + (t.ask.what || 'its next step') + '. Allow or deny it in T3.') : '',
         steps.length
           ? h('ol', { class: 'steps' }, ...steps.map((x) => h('li', { class: (x.live ? 'now' : '') + (x.error ? ' bad' : '') + (x.verb === 'You said' ? ' me' : '') }, h('b', null, x.verb), h('span', null, x.what || ''), h('i', null, x.live ? 'now' : x.error ? 'could not' : x.how || ''))))
           : '',
@@ -288,6 +289,7 @@
           { class: 'ag-acts' },
           s.kind === 'task' && (live || st === 'paused') && t.group && A.pause ? h('button', { class: 'opt' + (st === 'paused' ? ' sel' : ''), title: st === 'paused' ? 'Let it go on' : 'Hold this one at its next browser step', onclick: () => A.pause(t) }, st === 'paused' ? 'Resume' : 'Pause') : '',
           s.kind === 'task' && (live || st === 'paused') && A.stop ? h('button', { class: 'opt stop', title: 'Stop this one. The others keep working', onclick: () => A.stop(t) }, 'Stop') : '',
+          st === 'approval' && t.link && A.t3 ? h('button', { class: 'opt sel', title: 'Its chat in T3, where Allow once and Deny are', onclick: () => A.t3(t) }, 'Open in T3') : '',
           s.kind === 'task' && t.tab && A.focus ? h('button', { class: 'opt' + (st === 'waiting' ? ' sel' : ''), title: 'Go to the tab it works in', onclick: () => A.focus(t) }, 'Focus') : '',
           s.thread && onOpenFull ? h('button', { class: 'opt', title: 'The whole chat, full page (kani://ai)', onclick: () => onOpenFull(s) }, 'Open in full') : '',
           s.kind === 'task' && onOpenTasks ? h('button', { class: 'opt quiet', title: 'Its card in Tasks, with the live picture of its tab', onclick: () => onOpenTasks(t) }, 'In Tasks') : '',

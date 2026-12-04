@@ -84,12 +84,51 @@ function runs(thread) {
   return out;
 }
 
+// What a chat is stopped on until Sean answers in T3: a command, file change or file read it asked leave for (a chat
+// that is not on Full access), or a question. T3's command line can neither answer one nor start a chat on Full
+// access (checked 12-03: thread start / send / show / list only), so Kani says so and sends him to T3.
+// thread id -> { kind: 'command' | 'file-change' | 'file-read' | 'user_input', n, since, what }, read-only.
+const ASKS = { command: 'run a command', 'file-change': 'change a file', 'file-read': 'read a file', user_input: 'ask you a question' };
+function pending(thread) {
+  const out = new Map();
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(HOME, 'userdata', 'statev2.sqlite'), { readOnly: true });
+    try {
+      const rows = thread
+        ? db.prepare("select thread_id, kind, created_at, payload_json from orchestration_v2_projection_runtime_requests where status = 'pending' and thread_id = ? order by created_at").all(thread)
+        : db.prepare("select thread_id, kind, created_at, payload_json from orchestration_v2_projection_runtime_requests where status = 'pending' order by created_at").all();
+      for (const r of rows) {
+        const has = out.get(r.thread_id);
+        if (has) {
+          has.n++;
+          continue;
+        }
+        const w = { kind: r.kind, n: 1, since: Date.parse(r.created_at) || 0, wants: ASKS[r.kind] || 'go on', what: '' };
+        out.set(r.thread_id, w);
+        if (!thread) continue;
+        // what it asks leave for: the step of the same call (T3 keeps the command or tool beside its request)
+        try {
+          const call = (JSON.parse(r.payload_json).nativeRequestRef || {}).nativeId;
+          const item = call && db.prepare("select type, payload_json from orchestration_v2_projection_turn_items where thread_id = ? and type != 'approval_request' and json_extract(payload_json, '$.nativeItemRef.nativeId') = ? limit 1").get(thread, call);
+          const s = item && step(item.type, JSON.parse(item.payload_json));
+          if (s && s.k === 'tool') w.what = cut([s.what, s.text].filter(Boolean).join(' '), 200);
+        } catch {}
+      }
+    } finally {
+      db.close();
+    }
+  } catch {}
+  return out;
+}
+
 async function threads(project) {
   const list = json(await cli(['thread', 'list', '--project', project, '--json'])) || [];
+  const asks = pending();
   return list
     .filter((t) => !t.parentThreadId)
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-    .map((t) => ({ id: t.threadId, title: t.title, status: t.status, model: t.model, at: Date.parse(t.updatedAt) || 0 })); // T3 gives the time as text (it showed NaN h ago)
+    .map((t) => ({ id: t.threadId, title: t.title, status: t.status, waiting: asks.has(t.threadId), model: t.model, at: Date.parse(t.updatedAt) || 0 })); // T3 gives the time as text (it showed NaN h ago)
 }
 
 async function show(thread) {
@@ -100,6 +139,9 @@ async function show(thread) {
     title: j.thread.title,
     busy: !!j.thread.activeRunId || j.thread.status === 'running',
     link: j.thread.link,
+    // 'full-access' asks for nothing; any other mode may stop to ask (waiting says when it has)
+    mode: j.thread.runtimeMode || '',
+    waiting: pending(thread).get(thread) || (j.thread.pendingRequestCount ? { kind: '', n: j.thread.pendingRequestCount, since: 0, wants: 'go on', what: '' } : null),
     lane: (() => {
       const l = lane(thread);
       if (l) for (const s of l) if (s.k === 'me') s.by = by.get(s.run) || null;
@@ -166,6 +208,7 @@ function step(t, p) {
   if (t === 'compaction') return { k: 'event', text: 'Context compacted' };
   if (t === 'error') return { k: 'event', text: (p.title ? p.title + ': ' : '') + ((p.failure && p.failure.message) || '') };
   if (t === 'run_interrupt_result' || t === 'system_notice') return { k: 'event', text: p.message || p.title || '' };
+  if (t === 'approval_request') return st === 'waiting' ? { k: 'event', text: 'Waiting for your approval in T3' } : null;
   if (t === 'user_input_request') return { k: 'event', text: (p.questions || []).map((q) => q.question + ' ' + ((p.questionAnswer && p.questionAnswer.answers && p.questionAnswer.answers[q.question]) || '…')).join('\n') };
   return null;
 }
