@@ -445,6 +445,18 @@ function popupHandler(at, opts = {}) {
   return ({ url: target, disposition, referrer, postBody, features = '' }) => {
     if (SHOT) console.log('window.open:', disposition, String(target).slice(0, 100), features);
     if (!isWeb(target) && target && target !== 'about:blank') return { action: 'deny' };
+    // A page opened from a container whose rules do not keep it opens in the container that does. That means an
+    // ordinary tab rather than an adopted page, which would keep the opener's session.
+    if (isWeb(target) && !(opts.from && opts.from.w && opts.from.w.private)) {
+      const from = (opts.from && (opts.from.ws || 'main')) || wsNow();
+      const to = routeWs(from, target);
+      if (to !== from) {
+        createTab(target, { ws: to, at: at(), activate: disposition !== 'background-tab' });
+        const traffic = (wsList().find((x) => x.id === from) || {}).traffic || {};
+        if (traffic.notice !== false) cmd('say', hostOf(target) + ' opened in ' + wsNameOf(to) + ': "' + wsNameOf(from) + '" ' + (traffic.mode === 'except' ? 'keeps everything but its blocked sites' : 'keeps its listed sites'));
+        return { action: 'deny' };
+      }
+    }
     if (disposition === 'new-window' || !target || target === 'about:blank') {
       return {
         action: 'allow',
@@ -1497,7 +1509,11 @@ ipcMain.on('page:peek', (e, r) => {
   const tn = (uiLook && uiLook.tones) || { a: '#1b1b1f', b: '#f2f2f2', c: '#8ab4ff' };
   const safe = (v, d) => (/^#[0-9a-f]{3,8}$/i.test(String(v)) ? v : d);
   const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
-  const view = new WebContentsView({ webPreferences: { session: t.view.webContents.session, ...(HIDDEN ? { offscreen: true } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true } });
+  // The card shows the page as it would open: a link a container's rules send elsewhere is previewed in the
+  // container that keeps it, so its cookie never lands in the one you are looking from.
+  const destWs = routeWs(t.ws || 'main', r.url);
+  const destBox = boxOf(destWs);
+  const view = new WebContentsView({ webPreferences: { session: destBox ? destBox.ses : session.defaultSession, ...(HIDDEN ? { offscreen: true } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true } });
   const wc = view.webContents;
   view.setBorderRadius(10);
   view.setBackgroundColor(safe(tn.a, '#1b1b1f'));
@@ -1506,7 +1522,7 @@ ipcMain.on('page:peek', (e, r) => {
   // the page laid out as on a wide window, drawn smaller (zoom would change every tab of that site)
   const S = 0.62;
   wc.on('dom-ready', () => wc.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: { width: Math.round(W / S), height: Math.round(H / S) }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: { width: Math.round(W / S), height: Math.round(H / S) }, scale: S }));
-  wc.setWindowOpenHandler(({ url }) => (isWeb(url) && (enter(w), createTab(url, { at: order.indexOf(id) + 1 }), peekHide()), { action: 'deny' }));
+  wc.setWindowOpenHandler(({ url }) => (isWeb(url) && (enter(w), createTab(url, { ws: destWs, at: order.indexOf(id) + 1 }), peekHide()), { action: 'deny' }));
   // the card around it: a frame in the look's colours with the site's name, and a soft shadow (pages draw over
   // Kani's own UI, so the frame is a small view of its own, under the page)
   const M = 14;
@@ -1565,7 +1581,9 @@ ipcMain.on('page:peek', (e, r) => {
   });
   w.win.contentView.addChildView(frame);
   w.win.contentView.addChildView(view);
-  wc.loadURL(r.url).catch(() => {});
+  const startPeek = () => wc.isDestroyed() || wc.loadURL(r.url).catch(() => {});
+  if (destBox && destBox.proxy) destBox.ready.then(startPeek);
+  else startPeek();
   peek = { view, frame, w, src: id, srcUrl: t.view.webContents.getURL(), url: r.url, link, box: { ...box, y: box.y - HEAD, height: H + HEAD }, out: 0 };
   // closes once the pointer has been outside the link and the card for a moment
   peek.poll = setInterval(() => {
@@ -1677,6 +1695,9 @@ function back(wc) {
   const i = h.getActiveIndex();
   const top = t && t.trail && t.trail[t.trail.length - 1];
   const prev = i > 0 && h.getEntryAtIndex(i - 1);
+  // Going back to a page this container does not keep follows the same rules as opening it: it goes where it
+  // belongs instead of loading here.
+  if (prev && prev.url && t && isWeb(prev.url) && moveForTraffic(t, prev.url)) return;
   if (top && top.pic && prev && prev.url === top.from && shownIds().includes(id) && !cover && !t.phone) {
     t.trail.pop();
     enter(t.w);
@@ -1830,16 +1851,193 @@ async function proxyWs(id, text) {
   cmd('say', p.proxy ? '"' + x.name + '" goes through ' + proxyHost(p.proxy) + (n ? ' (' + tabsWord(n) + ' opened again, isolated)' : '') : '"' + x.name + '" goes straight to the net again');
   return true;
 }
+// One workspace's traffic rules (Settings > Containers). The same clean shape wsList() keeps: a mode, the sites,
+// whether subdomains count, where the rest goes, and whether the move opens a tab and says so.
+function trafficWs(id, patch) {
+  const x = wsList().find((y) => y.id === id);
+  if (!x) return;
+  const next = trafficClean({ ...x.traffic, ...(patch && typeof patch === 'object' ? patch : {}) });
+  settings.workspaces = wsList().map((y) => (y.id === id ? { ...y, traffic: next } : y));
+  push();
+}
+// Put the container's open tabs where its rules now say they belong. Tabs are opened again in the other
+// container (their container is a session), so this is a click of its own rather than something a small edit does.
+function trafficApply(id) {
+  const w = here;
+  let n = 0;
+  for (const t of [...tabs.values()]) {
+    if (t.w.private || (t.ws || 'main') !== id || !isWeb(t.url)) continue;
+    const to = routeWs(id, t.url);
+    if (to === id) continue;
+    const tid = tabIdOf(t);
+    if (!tid) continue;
+    const wasActive = tid === activeId;
+    t.ws = to;
+    // The tab you were on is leaving this workspace: the one you were on before it here takes over, the way a
+    // move to another workspace does. The page itself is opened again in its new container below.
+    if (wasActive) stepAway(tid);
+    if (tabs.has(tid)) rehome(tid);
+    n++;
+  }
+  if (wins.has(w)) enter(w);
+  push();
+  cmd('say', n ? tabsWord(n) + ' moved out of "' + wsNameOf(id) + '"' : 'Every tab in "' + wsNameOf(id) + '" already belongs there');
+}
 const PIN_MAX = 12;
+// --- Containers' traffic control ------------------------------------------------------------------------------
+// A workspace can keep only a list of sites (or keep everything but a list), and send pages that do not belong
+// to another workspace. The page itself is still an ordinary page: this only decides which container's session
+// a top-level address opens in. Embedded frames and assets stay with the page they belong to.
+const TRAFFIC_MODES = ['all', 'only', 'except'];
+const trafficSite = (v) => {
+  let s = String(v == null ? '' : v).trim();
+  if (!s || s.length > 240 || /\s/.test(s)) return '';
+  // A rule may name a scheme and a path as well as a host: https://site.com/docs, *.example.org, site.com/a*
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && !/^https?:\/\//i.test(s)) return '';
+  return s;
+};
+const trafficClean = (t) => {
+  const src = t && typeof t === 'object' ? t : {};
+  const mode = TRAFFIC_MODES.includes(src.mode) ? src.mode : 'all';
+  const sites = [...new Set((Array.isArray(src.sites) ? src.sites : []).map(trafficSite).filter(Boolean))].slice(0, 200);
+  const to = typeof src.to === 'string' && /^[a-z0-9-]{1,24}$/.test(src.to) ? src.to : '';
+  return { mode, sites, subs: src.subs !== false, to, newTab: src.newTab !== false, notice: src.notice !== false, claim: src.claim !== false };
+};
+// A rule as typed -> what it says. A host alone matches the host and, unless subs is off, its subdomains; a path
+// is a prefix (site.com/docs covers /docs and under it), and * is a wildcard in the host or the path.
+function trafficRule(text) {
+  let s = String(text || '').trim();
+  if (!s || /\s/.test(s)) return null;
+  let scheme = '';
+  const m = /^(https?):\/\//i.exec(s);
+  if (m) {
+    scheme = m[1].toLowerCase();
+    s = s.slice(m[0].length);
+  }
+  s = s.replace(/^\/+/, '');
+  if (!s) return null;
+  const cut = s.indexOf('/');
+  let host = (cut < 0 ? s : s.slice(0, cut)).toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+  let path = cut < 0 ? '' : s.slice(cut).replace(/\/+$/, '');
+  if (!host) return null;
+  return { scheme, host, path };
+}
+const reText = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wild = (s) => new RegExp('^' + String(s).split('*').map(reText).join('.*') + '$', 'i');
+function siteMatches(rule, url, subs) {
+  const r = trafficRule(rule);
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/.test(u.protocol)) return false;
+  if (r.scheme && u.protocol !== r.scheme + ':') return false;
+  const host = u.host.toLowerCase().replace(/^www\./, '');
+  if (r.host.includes('*')) {
+    if (!wild(r.host).test(host)) return false;
+  } else if (subs) {
+    if (host !== r.host && !host.endsWith('.' + r.host)) return false;
+  } else if (host !== r.host) return false;
+  if (r.path) {
+    const path = u.pathname;
+    if (r.path.includes('*')) {
+      if (!wild(r.path).test(path)) return false;
+    } else if (path !== r.path && !path.startsWith(r.path + '/')) return false;
+  }
+  return true;
+}
+const trafficAllows = (t, url) => (t.mode === 'only' ? t.sites.some((s) => siteMatches(s, url, t.subs)) : t.mode === 'except' ? !t.sites.some((s) => siteMatches(s, url, t.subs)) : true);
+// A container's "only these sites" list also says where those sites belong: a site listed by one container opens
+// there even when the page is clicked in Main. The first container that lists it (in workspace order) has it; a
+// container that keeps a page itself always wins over a claim from somewhere else.
+function claimedWs(url) {
+  for (const x of wsList()) {
+    if (x.id === 'main') continue;
+    const t = x.traffic;
+    if (t.mode === 'only' && t.claim && t.sites.length && t.sites.some((s) => siteMatches(s, url, t.subs))) return x.id;
+  }
+  return '';
+}
+// Where this container sends a page it does not keep, or the container itself when it keeps it. Main has nowhere
+// else to go, so a Main rule leaves the page where it is rather than bouncing it.
+function trafficNext(id, url) {
+  const x = wsList().find((y) => y.id === id);
+  const t = x && x.traffic;
+  if (!t || t.mode === 'all' || !isWeb(url) || trafficAllows(t, url)) {
+    // Main is the shared starting place: a page another container lists opens in that container from here.
+    return (id === 'main' && isWeb(url) && claimedWs(url)) || id;
+  }
+  if (t.to && t.to !== id && wsList().some((y) => y.id === t.to)) return t.to;
+  return id === 'main' ? id : 'main';
+}
+// Follow the rules container by container, in case the place a page is sent keeps a list too. A circle (A sends
+// to B, B sends to A) stops where it started rather than making a new tab for ever.
+function routeWs(id, url) {
+  let ws = wsList().some((x) => x.id === id) ? id : 'main';
+  const seen = new Set();
+  for (let i = 0; i < 8; i++) {
+    if (seen.has(ws)) return ws;
+    seen.add(ws);
+    const next = trafficNext(ws, url);
+    if (!next || next === ws) return ws;
+    ws = next;
+  }
+  return ws;
+}
+const wsNameOf = (id) => (wsList().find((x) => x.id === id) || { name: 'Main' }).name;
+// Tabs are kept by a number in `tabs`; the tab object itself does not carry it.
+const tabIdOf = (t) => {
+  for (const [id, x] of tabs) if (x === t) return id;
+  return 0;
+};
+// Search engines and social sites often wrap a link in a page of their own (Google's /goto?url=…, Google's
+// /url?q=…, Facebook's l.php). It is only a doorway: when its redirect goes to another container, the doorway
+// tab goes with it instead of staying behind on a useless address.
+function isRedirectShim(url) {
+  let x;
+  try {
+    x = new URL(url);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/.test(x.protocol)) return false;
+  if (!/(^|\.)(google\.[a-z.]+|l\.facebook\.com|out\.reddit\.com|go\.microsoft\.com|away\.vk\.com|link\.medium\.com)$/i.test(x.hostname)) return false;
+  return /^\/(goto|url|l\.php|away|redirect|out)(\/|$)/i.test(x.pathname);
+}
+// A page that starts outside the container it was asked for: open it where the rules say. A second tab keeps the
+// page you were on; a new, unused tab is replaced. Gives back the new tab's id, or null when it stays put.
+function moveForTraffic(t, url) {
+  if (!t || t.w.private) return null;
+  const from = t.ws || 'main';
+  const to = routeWs(from, url);
+  if (to === from) return null;
+  const traffic = (wsList().find((x) => x.id === from) || {}).traffic || {};
+  // A redirect doorway (the goto tab) is not a page worth keeping: its tab closes as the real page opens on.
+  const replace = !t.url || t.app || traffic.newTab === false || isRedirectShim(t.url) || isRedirectShim(t.navUrl);
+  const tid = tabIdOf(t);
+  const at = Math.max(0, order.indexOf(tid));
+  const id = createTab(url, { ws: to, at: replace ? at : at + 1, title: '' });
+  if (replace && tid) closeTab(tid);
+  if (traffic.notice !== false) cmd('say', hostOf(url) + ' opened in ' + wsNameOf(to) + ': "' + wsNameOf(from) + '" ' + (traffic.mode === 'except' ? 'keeps everything but its blocked sites' : 'keeps its listed sites'));
+  return id;
+}
 function wsList() {
   const seen = new Set();
   const out = [];
   for (const x of Array.isArray(settings.workspaces) ? settings.workspaces : []) {
     if (!x || typeof x.id !== 'string' || !/^[a-z0-9-]{1,24}$/.test(x.id) || seen.has(x.id)) continue;
     seen.add(x.id);
-    out.push({ id: x.id, name: String(x.name || '').trim().slice(0, 32) || x.id, icon: String(x.icon || '').slice(0, 8), color: HEX.test(x.color || '') ? x.color : '', ...boxFields(x) });
+    out.push({ id: x.id, name: String(x.name || '').trim().slice(0, 32) || x.id, icon: String(x.icon || '').slice(0, 8), color: HEX.test(x.color || '') ? x.color : '', ...boxFields(x), traffic: trafficClean(x.traffic) });
   }
-  if (!seen.has('main')) out.unshift({ id: 'main', name: 'Main', icon: '', color: '', isolated: false, proxy: '' });
+  if (!seen.has('main')) out.unshift({ id: 'main', name: 'Main', icon: '', color: '', isolated: false, proxy: '', traffic: trafficClean(null) });
+  // A destination that is empty, gone or points at the workspace itself falls back to Main (or nowhere for Main).
+  const ids = new Set(out.map((x) => x.id));
+  for (const x of out) {
+    if (x.id !== 'main' && !x.traffic.to) x.traffic.to = 'main';
+    else if (x.traffic.to === x.id || (x.traffic.to && !ids.has(x.traffic.to))) x.traffic.to = x.id === 'main' ? '' : 'main';
+  }
   return out.slice(0, WS_MAX);
 }
 const wsNow = () => (here && here.ws && wsList().some((x) => x.id === here.ws) ? here.ws : 'main');
@@ -2199,6 +2397,9 @@ function tidyGroups() {
 }
 
 function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load, adopt, ws, pin = false } = {}) {
+  // A container's traffic rules decide where a page really belongs; a link that arrives in the wrong one is made
+  // in the container that keeps it. Private windows and Essentials are never moved by them.
+  if (!here.private && !pin) ws = routeWs(ws || wsNow(), url);
   const id = nextId++;
   const box = here.private || (pin && url) ? null : boxOf(ws || wsNow());
   const view = new WebContentsView({
@@ -2253,6 +2454,9 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     jobSeen(t);
   });
   on('did-navigate-in-page', (_e, _u, isMain) => isMain && (sync(), jobSeen(t)));
+  // The address this tab last asked for, even while it is still loading or redirecting. A redirect doorway
+  // (Google's /goto?url=…) is not worth keeping when the page it leads to opens in another container.
+  on('did-start-navigation', (d) => d && d.isMainFrame && !d.isSameDocument && isWeb(d.url) && (t.navUrl = d.url));
   // A clicked link starts a new page: it grows out of the link (ui.js growLink), and the way back is kept.
   on('did-start-navigation', (d) => {
     if (!d || !d.isMainFrame || d.isSameDocument) return;
@@ -2397,7 +2601,11 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   on('before-input-event', (e, input) => onKey(e, input, t));
   // Pages may only go to web addresses. No file:, no custom app launchers.
   const local = (target) => (isFile(target) && isFile(wc.getURL())) || (isMd(target) && isMd(wc.getURL()));
-  const guard = (e, target) => mayNavigate(target) || local(target) || e.preventDefault();
+  // A page that belongs to another container (its traffic rules) opens there instead, as a tab of its own.
+  const guard = (e, target) => {
+    if (!mayNavigate(target) && !local(target)) return void e.preventDefault();
+    if (isWeb(target) && moveForTraffic(t, target)) return void e.preventDefault();
+  };
   on('will-navigate', guard);
   on('will-redirect', guard);
   on('will-frame-navigate', (e) => mayNavigate(e.url) || local(e.url) || /^(about:|blob:|data:)/.test(e.url) || e.preventDefault());
@@ -2631,6 +2839,16 @@ function go({ text, newTab, beside, bg }) {
     return;
   }
   const t = tabs.get(activeId);
+  // The container's rules may send this address to another container. From an unused tab, the tab goes with it;
+  // from a page you are on, the address opens in a tab of its own and the page stays.
+  const fromWs = t ? (t.pin ? wsNow() : t.ws || 'main') : wsNow();
+  const destWs = routeWs(fromWs, url);
+  if (!here.private && t && destWs !== fromWs) {
+    const rule = ((wsList().find((x) => x.id === fromWs) || {}).traffic) || {};
+    if (!t.pin && !bg && (blank || rule.newTab === false)) return void moveForTraffic(t, url);
+    beside = false;
+    if (!bg) newTab = true;
+  }
   if (blank && !bg) newTab = beside = false;
   // an Essential is never tiled: "beside" it is a tab of its own
   if (beside && t && t.pin) (beside = false), (newTab = true);
@@ -4627,7 +4845,7 @@ function setupIpc() {
     const x = p.x - b.x, y = p.y - b.y;
     return x >= 0 && y >= 0 && x < b.width && y < b.height ? { x, y } : null;
   });
-  on('ws:do', ({ op, id, ws, name, color, on: flag } = {}) => {
+  on('ws:do', ({ op, id, ws, name, color, on: flag, rules } = {}) => {
     if (op === 'switch') switchWs(String(ws || ''));
     else if (op === 'new') newWs(typeof name === 'string' ? name : undefined);
     else if (op === 'rename') renameWs(String(ws || wsNow()), typeof name === 'string' ? name : undefined);
@@ -4637,6 +4855,8 @@ function setupIpc() {
     else if (op === 'pin') pinTab(id, flag === undefined ? !isPin(id) : !!flag);
     else if (op === 'box') boxWs(String(ws || wsNow()), flag === undefined ? undefined : !!flag);
     else if (op === 'proxy') proxyWs(String(ws || wsNow()), typeof name === 'string' ? name : undefined);
+    else if (op === 'traffic') trafficWs(String(ws || wsNow()), rules && typeof rules === 'object' ? rules : undefined);
+    else if (op === 'traffic-apply') trafficApply(String(ws || wsNow()));
     else if (op === 'compact') setCompact(flag === undefined ? undefined : !!flag);
   });
   on('tab:activate', (id) => activate_(id));
@@ -4725,7 +4945,15 @@ function setupIpc() {
     wc.once('dom-ready', end);
     wc.once('did-stop-loading', end);
   }));
-  on('nav:forward', () => activeWc() && activeWc().navigationHistory.goForward());
+  on('nav:forward', () => {
+    const wc = activeWc();
+    if (!wc) return;
+    const t = [...tabs.values()].find((x) => x.view.webContents === wc);
+    const h = wc.navigationHistory;
+    const next = h.getEntryAtIndex(h.getActiveIndex() + 1);
+    if (next && next.url && t && isWeb(next.url) && moveForTraffic(t, next.url)) return;
+    h.goForward();
+  });
   on('nav:reload', () => reloadTab(tabs.get(activeId)));
   on('page:focus', () => activeWc() && activeWc().focus());
   on('ui:zoom', (by) => zoomBy(+by || 0));

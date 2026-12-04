@@ -5648,6 +5648,8 @@ let claudePop = () => {};
 
 let setCat = 'general'; // the group of Settings in view
 let lookMore = false; // the lines under Adjust are open (kept while Kani runs, and in localStorage)
+let lookContainers = null; // redraws Settings > Containers when the workspace list changes in main
+const wsSig = (s) => JSON.stringify(((s && s.workspaces) || []).map((x) => [x.id, x.name, x.color, x.isolated, x.proxy, x.traffic]));
 try {
   lookMore = localStorage.getItem('kani_look_adjust') === '1';
 } catch {}
@@ -6397,6 +6399,99 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
   };
   peekKey.addEventListener('click', grabPeek);
   paintPeek();
+  // Containers: Main and every workspace present, each with its own traffic rules. A rule decides which top-level
+  // addresses this container keeps; the rest open in another container (or stay, if there is nowhere else). Main
+  // is the shared one: it can send pages on too, but it has no way to be isolated. The whole list is redrawn from
+  // the state main pushes, so a box created, renamed or isolated elsewhere appears here at once.
+  const containerBox = h('div', { class: 'ctrs' });
+  const sendRules = (id, rules) => api.send('ws:do', { op: 'traffic', ws: id, rules });
+  function drawContainers() {
+    const list = (S.workspaces || []).filter((x) => x && x.id);
+    const main = list.find((x) => x.id === 'main');
+    const all = main ? [main, ...list.filter((x) => x.id !== 'main')] : list.length ? list : [{ id: 'main', name: 'Main', traffic: {} }];
+    containerBox.replaceChildren(...all.slice(0, 9).map((w) => containerCard(w, all)));
+  }
+  function containerCard(w, list) {
+    const t = w.traffic || {};
+    const mode = t.mode || 'all';
+    const sites = Array.isArray(t.sites) ? t.sites : [];
+    const others = list.filter((y) => y.id !== w.id);
+    const save = (patch) => sendRules(w.id, patch);
+    const toggle = (key, label, title) => h('button', { class: 'opt' + (t[key] !== false ? ' sel' : ''), title, onclick: () => save({ [key]: t[key] === false }) }, label);
+    const modeSeg = h('div', { class: 'seg ctr-seg', 'aria-label': 'Which sites this container keeps' },
+      ...[['all', 'Any site'], ['only', 'Only listed'], ['except', 'All but listed']].map(([v, label]) =>
+        h('button', { class: 'opt' + (mode === v ? ' sel' : ''), title: v === 'all' ? 'Every page stays in this container' : v === 'only' ? 'Only the listed sites stay; the rest go on' : 'Everything except the listed sites stays', onclick: () => save({ mode: v }) }, label)));
+    const chips = h('div', { class: 'ctr-sites' });
+    for (const s of sites) {
+      chips.append(h('span', { class: 'ctr-chip', title: s }, h('span', null, s), h('button', { class: 'fx', title: 'Remove ' + s, 'aria-label': 'Remove ' + s, onclick: () => save({ sites: sites.filter((v) => v !== s) }) }, '×')));
+    }
+    if (!sites.length && mode !== 'all') chips.append(h('span', { class: 'ctr-none' }, 'No sites yet.'));
+    const input = h('input', { class: 'ctr-in', spellcheck: 'false', placeholder: 'example.com, *.example.org, site.com/docs' });
+    const put = () => {
+      const found = input.value.split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
+      if (!found.length) return;
+      save({ sites: [...sites, ...found.filter((v) => !sites.includes(v))] });
+      input.value = '';
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        put();
+      }
+    });
+    const dest = others.find((y) => y.id === t.to);
+    const why =
+      mode === 'all'
+        ? 'Every page stays in this container.'
+        : !others.length
+          ? mode === 'only'
+            ? 'Only the listed sites stay here. There is no other container to send the rest to yet.'
+            : 'Everything but the listed sites stays here. There is no other container for them yet.'
+          : mode === 'only'
+            ? (dest ? 'Every other address opens in ' + dest.name + '.' : 'Choose where the rest goes; until then they stay here.')
+            : (dest ? 'The listed sites open in ' + dest.name + '; everything else stays.' : 'Choose where the listed sites go; until then they stay here.');
+    const target = h('select', { class: 'ctr-sel', 'aria-label': 'Where pages this container does not keep open', onchange: (e) => save({ to: e.target.value }) });
+    if (!others.length) target.append(h('option', { value: '' }, 'no other container'));
+    else {
+      if (w.id === 'main' && !dest) target.append(h('option', { value: '' }, 'Choose a container…'));
+      for (const y of others) target.append(h('option', { value: y.id, selected: y.id === t.to }, y.name));
+    }
+    target.disabled = !others.length;
+    return h('div', { class: 'ctr' + (w.id === 'main' ? ' main' : '') },
+      h('div', { class: 'ctr-head' },
+        h('span', { class: 'ctr-dot', style: w.color ? 'background:' + w.color : '' }),
+        h('span', { class: 'ctr-name' }, w.name || 'Main'),
+        h('span', { class: 'ctr-tag' }, w.id === 'main' ? 'shared container' : w.isolated ? (w.proxy ? 'isolated · proxied' : 'isolated container') : 'shares sign-ins'),
+        h('span', { class: 'gap' }),
+        ...(w.id === 'main'
+          ? []
+          : [
+              h('button', { class: 'opt', title: w.isolated ? 'Share cookies and sign-ins with the other workspaces again' : 'Keep this container\'s cookies, storage and cache to itself', onclick: () => api.send('ws:do', { op: 'box', ws: w.id }) }, w.isolated ? 'Share sign-ins' : 'Isolate'),
+              h('button', { class: 'opt', title: 'Send this container\'s pages through a proxy', onclick: () => api.send('ws:do', { op: 'proxy', ws: w.id }) }, w.proxy ? 'Proxy: ' + w.proxy.replace(/^[a-z0-9]+:\/\//, '') : 'Proxy…'),
+              h('button', { class: 'opt', title: 'Give this container a new name', onclick: () => api.send('ws:do', { op: 'rename', ws: w.id }) }, 'Rename…'),
+            ]),
+      ),
+      h('div', { class: 'ctr-row' }, h('span', { class: 'ctr-lab' }, 'Pages'), modeSeg),
+      mode === 'all'
+        ? h('div', { class: 'ctr-why' }, why)
+        : h('div', { class: 'ctr-body' },
+            chips,
+            h('div', { class: 'ctr-add' }, input, h('button', { class: 'opt', onclick: put }, 'Add')),
+            h('div', { class: 'ctr-help' }, 'example.com covers its subdomains; *.example.org is any name under it; site.com/docs covers that path; * is a wildcard.'),
+            h('div', { class: 'ctr-row' }, h('span', { class: 'ctr-lab' }, 'Options'),
+              toggle('subs', 'Subdomains', 'A listed domain also covers names under it, like shop.example.com'),
+              mode === 'only' ? toggle('claim', 'Open from anywhere', 'A listed site opens in this container even when you click it in Main or another container') : null,
+              toggle('newTab', 'Open in a new tab', 'A page sent on opens in a tab of its own; off replaces the tab you are on'),
+              toggle('notice', 'Tell me', 'Say in the bar when a page opens in another container')),
+            h('div', { class: 'ctr-row' }, h('span', { class: 'ctr-lab' }, 'Rest go to'), target),
+            h('div', { class: 'ctr-why' }, why),
+            mode === 'only' && t.claim !== false
+              ? h('div', { class: 'ctr-why' }, 'These sites also open here when you click them in Main.')
+              : null,
+            h('div', { class: 'ctr-foot' }, h('button', { class: 'opt', title: 'Open this container\'s tabs again where the rules say they belong', onclick: () => api.send('ws:do', { op: 'traffic-apply', ws: w.id }) }, 'Move open tabs now')),
+          ),
+    );
+  }
   // Matte and Clear are the two he lives in; the other materials wait behind More (or show when one of them is on).
   const mats = seg('material', [['matte', 'Matte'], ['clear', 'Clear'], ['glass', 'Glass'], ['planet', 'Planet'], ['wild', 'Wild']]);
   const few = ['matte', 'clear'].includes(S.settings.material || 'matte');
@@ -6459,6 +6554,12 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
       row('Bookmarks', 'Bring them in again from Vivaldi.', btn('Import', () => api.send('marks:import'))),
     ]],
+    ['containers', 'Containers', [
+      h('div', { class: 'srow' },
+        h('div', { class: 'stxt' }, h('b', null, 'Containers'), h('span', null, 'Every workspace at the top of the strip is a container. Each can keep its own sign-ins and decide which sites it keeps; Main is the shared one. A page that does not belong opens in the container you choose, and a site a container lists in Only listed opens there from Main too.')),
+        h('div', { class: 'sctl' }, h('button', { class: 'opt', title: 'A named set of tabs and sign-ins of its own', onclick: () => api.send('ws:do', { op: 'new' }) }, 'New container…'))),
+      h('div', { class: 'sblock' }, containerBox),
+    ]],
     ['shields', 'Shields', [
       row('Shields', 'Blocks trackers and ads, strips tracking from addresses, moves pages to https, and trims what sites can learn about this PC.', seg('shields', [[true, 'On'], [false, 'Off']])),
       h('div', { class: 'sblock' }, ...listsBox(set)),
@@ -6500,6 +6601,8 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       row('Report a bug', 'Opens a GitHub issue with your Windows, Kani version and the page filled in.', btn('Report', () => reportBug())),
     ]],
   ];
+  lookContainers = () => containerBox.isConnected && drawContainers();
+  drawContainers();
   return [lookHalf, groups];
 }
 
@@ -7172,6 +7275,8 @@ api.on('state', (s) => {
   const first = !S;
   const was = S;
   S = s;
+  // Settings > Containers follows the workspaces main has: a new one, a rename, isolation, or a rule change.
+  if (was && lookContainers && wsSig(was) !== wsSig(S)) lookContainers();
   // A colour being dragged on Look's pad is saved when it is let go: until then it lies over what main knows.
   if (padLive) Object.assign(S.settings, padLive);
   chromeSync();
