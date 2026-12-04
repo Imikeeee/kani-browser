@@ -797,6 +797,10 @@
     // Every change to the layout ends here. what: the change in a few words, for the Undo button (false: not one
     // he made, nothing to undo). key: a run of the same change (typing a fence's name) is one step.
     const save = (what, key) => {
+      if (wrap.clientWidth > 0 && wrap.clientHeight > 0) {
+        L.refW = wrap.clientWidth;
+        L.refH = wrap.clientHeight;
+      }
       const now = JSON.stringify(L);
       if (now === last) return;
       const top = hist[hist.length - 1];
@@ -876,10 +880,15 @@
       v.el.style.width = f.w ? f.w + 'px' : '';
       v.el.style.height = f.h ? f.h + 'px' : '';
       v.el.style.maxWidth = f.w ? 'calc(100% - 24px)' : '';
+      // Proportionally scale saved coordinates when switching monitors or resizing the window
+      const sx = rm && L.refW > 0 && Math.abs(L.refW - rm.w) > 8 ? rm.w / L.refW : 1;
+      const sy = rm && L.refH > 0 && Math.abs(L.refH - rm.h) > 8 ? rm.h / L.refH : 1;
+      const fx = f.x * sx;
+      const fy = f.y * sy;
       // kept inside home but not re-snapped: drags already land on the grid, and Tidy's even gaps must stay even
       const inside = (v0, size, room) => Math.max(0, Math.min(Math.round(v0), Math.floor(room - size)));
-      v.el.style.left = (rm ? inside(f.x, v.el.offsetWidth, rm.w) : f.x) + 'px';
-      v.el.style.top = (rm ? inside(f.y, v.el.offsetHeight, rm.h) : f.y) + 'px';
+      v.el.style.left = (rm ? inside(fx, v.el.offsetWidth, rm.w) : fx) + 'px';
+      v.el.style.top = (rm ? inside(fy, v.el.offsetHeight, rm.h) : fy) + 'px';
     };
     // Everything back inside home after it changed size (what is stored is kept: a wider home gets it back).
     const fit = () => {
@@ -887,7 +896,12 @@
       const keys = Object.keys(L.pos);
       if (keys.length) {
         const rm = room();
-        for (const k of keys) shift(k, settleAt(L.pos[k], baseBox(k), rm));
+        const sx = L.refW > 0 && Math.abs(L.refW - rm.w) > 8 ? rm.w / L.refW : 1;
+        const sy = L.refH > 0 && Math.abs(L.refH - rm.h) > 8 ? rm.h / L.refH : 1;
+        for (const k of keys) {
+          const p = L.pos[k];
+          shift(k, settleAt({ x: (p.x || 0) * sx, y: (p.y || 0) * sy }, baseBox(k), rm));
+        }
       }
       for (const f of L.fences) placeFence(f);
       if (editing) frames();
