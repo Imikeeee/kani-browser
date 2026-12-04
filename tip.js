@@ -14,11 +14,28 @@ let turn = 0;
 let test = false; // screenshot runs keep the hint off the screen
 const overlay = process.platform === 'linux';
 
+function dropView() {
+  if (view && !view.webContents.isDestroyed()) {
+    try {
+      parentWin && parentWin.contentView.removeChildView(view);
+    } catch {}
+    try {
+      view.webContents.close();
+    } catch {}
+  }
+  view = null;
+  parentWin = null;
+  ready = null;
+}
+
 function make(parent) {
   if (overlay) {
     const v = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
     v.setBackgroundColor('#00000000');
     parent.contentView.addChildView(v);
+    // Kept ready but out of sight, so the first hint is as quick as the next one.
+    v.setBounds({ x: 0, y: 0, width: 1, height: 1 });
+    v.setVisible(false);
     v.webContents.on('will-navigate', (e) => e.preventDefault());
     v.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     v.webContents.on('destroyed', () => {
@@ -48,23 +65,27 @@ function make(parent) {
   ready = tw.loadFile(path.join(__dirname, 'ui', 'tip.html'));
 }
 
+// Load the hint before it is first needed, so a hint opens on the same frame as the hover.
+function prepare(parent) {
+  if (!parent || parent.isDestroyed()) return;
+  if (overlay) {
+    if (!view || parentWin !== parent || view.webContents.isDestroyed()) {
+      dropView();
+      make(parent);
+    }
+    return;
+  }
+  if (!tw || tw.isDestroyed()) make(parent);
+  else if (tw.getParentWindow() !== parent) tw.setParentWindow(parent);
+}
+
 // box: the thing being pointed at, in the UI's own points { x, y, w, h }. look: { a, b } colours. img: optional data:image URL.
 // where: 'button' (under it, or above when there is no room) or 'center' (the middle of its monitor).
 async function show(parent, text, box, look, img, where) {
   if (!parent || parent.isDestroyed() || !text) return;
   if (overlay) {
     if (!view || parentWin !== parent || view.webContents.isDestroyed()) {
-      if (view && !view.webContents.isDestroyed()) {
-        try {
-          parentWin && parentWin.contentView.removeChildView(view);
-        } catch {}
-        try {
-          view.webContents.close();
-        } catch {}
-      }
-      view = null;
-      parentWin = null;
-      ready = null;
+      dropView();
       make(parent);
     }
     const mine = ++turn;
@@ -138,17 +159,7 @@ function close() {
   turn++;
   visible = false;
   if (overlay) {
-    if (view && !view.webContents.isDestroyed()) {
-      try {
-        parentWin && parentWin.contentView.removeChildView(view);
-      } catch {}
-      try {
-        view.webContents.close();
-      } catch {}
-    }
-    view = null;
-    parentWin = null;
-    ready = null;
+    dropView();
     return;
   }
   if (tw && !tw.isDestroyed()) tw.destroy();
@@ -164,4 +175,4 @@ const shot = async () => {
   if (!tw || tw.isDestroyed() || !tw.isVisible()) return null;
   return (await tw.webContents.capturePage()).toPNG();
 };
-module.exports = { show, hide, close, shot, setTest: (v) => (test = v) };
+module.exports = { show, hide, close, prepare, shot, setTest: (v) => (test = v) };

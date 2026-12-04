@@ -4381,6 +4381,8 @@ function createWindow(init = {}) {
   wins.add(w);
   enter(w);
   const W = w.win;
+  // Load the hint page now, so the first hover shows its hint on the same frame as the rest.
+  if (!SHOT) tip.prepare(W);
   applyLook();
   menu.setSfx(sfx);
   W.on('close', () => {
