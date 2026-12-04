@@ -80,9 +80,19 @@ const HIDDEN = !!(SHOT && arg('hidden'));
 if (SHOT) app.setPath('userData', path.join(os.tmpdir(), 'kani-shot-profile' + (arg('profile') ? '-' + arg('profile').replace(/[^a-z0-9]/gi, '') : '')));
 if (!SHOT && !app.requestSingleInstanceLock()) app.exit(0);
 // Screenshot runs print errors instead of putting an error box on the screen.
+// A dead stdout/stderr (a terminal that closed, a launcher's pipe) must never become an endless error loop: swallow
+// the stream's error, and never log from the crash handler to a stream that is already throwing.
+for (const s of [process.stdout, process.stderr]) if (s && typeof s.on === 'function') s.on('error', () => {});
+let crashLogging = false;
 if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', err && err.stack));
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
-else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
+else process.on('uncaughtException', (err) => {
+  try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {}
+  if (crashLogging) return;
+  crashLogging = true;
+  try { console.error(err); } catch {}
+  crashLogging = false;
+});
 
 const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
