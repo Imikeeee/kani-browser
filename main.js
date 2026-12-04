@@ -42,6 +42,7 @@ protocol.registerSchemesAsPrivileged([
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
   app.commandLine.appendSwitch('enable-features', 'UseOzonePlatform,WaylandWindowDecorations,FluentOverlayScrollbar,FluentScrollbar');
+  app.commandLine.appendSwitch('disable-features', 'Vulkan');
 } else {
   app.commandLine.appendSwitch('enable-features', 'FluentOverlayScrollbar,FluentScrollbar');
 }
@@ -7102,7 +7103,9 @@ if (!SHOT) {
   // After the window's first picture: Claude's door (claude.js and its local server) is not part of drawing it.
   app.whenReady().then(() => firstPaint).then(() => {
     claude.open(file('claude-door.json'), claudeHooks());
-    for (const k of ['Pause', 'Scrolllock']) globalShortcut.register(k, claudeHalt);
+    for (const k of ['Pause', 'Scrolllock']) {
+      try { globalShortcut.register(k, claudeHalt); } catch {}
+    }
   });
   app.on('will-quit', () => (globalShortcut.unregisterAll(), claude.close(file('claude-door.json'))));
 }
