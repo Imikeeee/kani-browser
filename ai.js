@@ -143,7 +143,7 @@ class Session {
     return base + (this.note ? '\n\n' + this.note : '');
   }
 
-  async send(text, pics) {
+  async send(text, pics, context) {
     if (this.busy) {
       if (this.task) this.queue.push(String(text || ''));
       else {
@@ -155,8 +155,8 @@ class Session {
     this.busy = true;
     this.stopped = false;
     try {
-      if (this.provider.kind === 'opencode') await this.runOpenCode(text, pics);
-      else await this.runOpenAI(text, pics);
+      if (this.provider.kind === 'opencode') await this.runOpenCode(text, pics, context);
+      else await this.runOpenAI(text, pics, context);
     } catch (e) {
       if (!this.stopped) this.emit({ t: 'error', s: String((e && e.message) || e).slice(0, 500) });
     } finally {
@@ -200,12 +200,13 @@ class Session {
     this.history = [...sys, ...this.history.slice(-60)];
   }
 
-  userContent(text, pics) {
+  userContent(text, pics, context) {
+    const full = (context ? String(context).trim() + '\n\n---\n\n' : '') + String(text || '');
     const imgs = (pics || []).filter((p) => p && p.data);
-    if (!imgs.length) return String(text || '');
+    if (!imgs.length) return full;
     const parts = [];
     if (this.provider.image) for (const p of imgs) parts.push({ type: 'image_url', image_url: { url: 'data:' + (p.type || 'image/png') + ';base64,' + p.data } });
-    parts.push({ type: 'text', text: String(text || '') + (this.provider.image ? '' : `\n\n(${imgs.length} picture(s) attached; this model cannot see pictures.)`) });
+    parts.push({ type: 'text', text: full + (this.provider.image ? '' : `\n\n(${imgs.length} picture(s) attached; this model cannot see pictures.)`) });
     return parts;
   }
 
@@ -274,9 +275,9 @@ class Session {
     return { aborted: false, content, calls: real };
   }
 
-  async runOpenAI(text, pics) {
+  async runOpenAI(text, pics, context) {
     if (!this.history.length) this.history.push({ role: 'system', content: this.system() });
-    this.history.push({ role: 'user', content: this.userContent(text, pics) });
+    this.history.push({ role: 'user', content: this.userContent(text, pics, context) });
     for (let step = 0; step < MAX_STEPS; step++) {
       if (this.stopped) return;
       const r = await this.request(true);
@@ -352,7 +353,7 @@ class Session {
     } else if (e.type === 'error' || part.type === 'error') this.emit({ t: 'error', s: String(part.message || part.text || 'OpenCode error').slice(0, 400) });
   }
 
-  async runOpenCode(text, pics) {
+  async runOpenCode(text, pics, context) {
     const dir = this.dir();
     fs.writeFileSync(path.join(dir, '.opencode', 'agents', 'kani.md'), this.agentFile());
     // The group and name travel with the workspace too: a background OpenCode service keeps its own environment.
@@ -360,13 +361,14 @@ class Session {
       fs.writeFileSync(path.join(dir, '.kani.json'), JSON.stringify({ group: this.group || '', client: 'Kani ' + this.provider.name }));
     } catch {}
     const note = (pics || []).length ? `\n\n(${pics.length} picture(s) were attached in Kani; OpenCode sees them only if this model reads pictures.)` : '';
+    const msg = (context ? String(context).trim() + '\n\n---\n\n' : '') + String(text || '') + note;
     const args = ['run', '--auto', '--agent', 'kani', '--format', 'json'];
     // A private server is slower, but it is the sure way to hand OpenCode this Kani's door (KANI_DOOR) when Kani's
     // profile is not the usual one, and it is what a test run uses.
     if (process.env.KANI_OPENCODE_STANDALONE) args.push('--standalone');
     args.push('-m', this.model);
     if (this.sessionId) args.push('--session', this.sessionId);
-    args.push('--', String(text || '') + note);
+    args.push('--', msg);
     const env = { ...process.env, KANI_CLIENT: 'Kani ' + this.provider.name, KANI_GROUP: this.group || '' };
     const p = spawn(providers.OPENCODE(), args, { cwd: dir, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = p;
@@ -417,11 +419,11 @@ function set(next = {}) {
   cfg = { provider, model };
 }
 
-function send(text, pics) {
+function send(text, pics, context) {
   const s = getPanel();
   if (!s) return tell({ t: 'error', s: 'No AI provider is set up. Open Settings, then AI, and connect one.' });
   door.setClient('Kani ' + s.provider.name);
-  s.send(String(text || ''), pics).catch((e) => tell({ t: 'error', s: String((e && e.message) || e).slice(0, 400) }));
+  s.send(String(text || ''), pics, context).catch((e) => tell({ t: 'error', s: String((e && e.message) || e).slice(0, 400) }));
   return { ok: true };
 }
 
@@ -433,7 +435,7 @@ function task(opts = {}) {
   const s = new Session({ provider: p, model: String(opts.model || cfg.model || p.model), task: true, group, note: opts.note });
   tasks.set(group, s);
   door.setClient('Kani ' + p.name);
-  s.send(String(opts.text || '')).catch(() => {});
+  s.send(String(opts.text || ''), null, opts.context).catch(() => {});
   return { ok: true, group };
 }
 
