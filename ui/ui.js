@@ -6414,13 +6414,22 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
     ['about', 'About', [
       row('Kani ' + KANI_VERSION, 'Updates come from GitHub.', btn('Check for updates', async (e) => {
         const b = e.currentTarget;
+        if (b.dataset.releaseUrl) {
+          api.send('tab:new', b.dataset.releaseUrl);
+          return;
+        }
         b.textContent = 'Checking…';
         try {
           const res = await fetch('https://api.github.com/repos/prettierweb/kani-browser/releases/latest');
           if (!res.ok) { b.textContent = 'Up to date'; return; }
           const j = await res.json();
           const tag = String(j.tag_name || '').replace(/^v/i, '');
-          b.textContent = tag && tag !== KANI_VERSION ? `Update available: v${tag}` : 'Up to date';
+          if (tag && tag !== KANI_VERSION) {
+            b.textContent = `Update available: v${tag} (Open)`;
+            b.dataset.releaseUrl = j.html_url || 'https://github.com/prettierweb/kani-browser/releases/latest';
+          } else {
+            b.textContent = 'Up to date';
+          }
         } catch { b.textContent = 'Check failed'; }
       })),
       row('What Kani does', 'Every feature in one line, with its key.', btn('Open', () => openSheet('about'))),
