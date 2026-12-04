@@ -1132,6 +1132,8 @@ body.clear .gs-ai { background: color-mix(in oklch, var(--a) 34%, transparent); 
 .gs-pickwrap { position: relative; height: 100%; }
 .gs-model { color: var(--b2); font-weight: 550; }
 .gs-model b { font-size: 9px; opacity: .7; }
+.gs-model.connect { color: var(--c); background: color-mix(in oklch, var(--c) 12%, transparent); }
+.gs-models button.connect { color: var(--c); font-weight: 650; }
 .gs-models { position: absolute; z-index: 6; right: 0; top: calc(100% + 8px); min-width: 200px; max-height: min(62vh, 460px); overflow: hidden auto; scrollbar-width: thin; padding: 5px; border-radius: 12px; display: flex; flex-direction: column; background: var(--a2); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); box-shadow: 0 6px 14px -8px rgb(0 0 0 / .45); }
 body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparent); }
 .gs-models button { text-align: left; padding: 7px 10px; border-radius: 8px; font-size: 13px; color: var(--b); }

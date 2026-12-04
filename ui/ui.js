@@ -2146,8 +2146,13 @@ async function showHome(quiet) {
 // so home picks the account and the model at once.
 async function homeModels() {
   const known = await pickLoad();
-  if (!known || !known.accounts) return null;
-  return known.accounts.flatMap((a) => (a.models || []).map((m) => ({ acct: a.id, acctName: a.name, claude: !!a.claude, id: m.id, name: m.name })));
+  if (!known || !known.accounts) return [{ acct: '', id: '', name: 'Connect an AI', noai: true }];
+  // The last-resort Claude account is not a real choice when Claude Code is not installed: leave it out so a fresh
+  // profile shows "Connect an AI" instead of models it cannot run.
+  const list = known.accounts
+    .filter((a) => !a.fallback)
+    .flatMap((a) => (a.models || []).map((m) => ({ acct: a.id, acctName: a.name, claude: !!a.claude, ai: !!a.ai, id: m.id, name: m.name })));
+  return list.length ? list : [{ acct: '', id: '', name: 'Connect an AI', noai: true }];
 }
 // Glass Studio's Ask AI / Run in AI tab: what is typed in the bar goes to the AI sidebar (Ctrl+E), or as a task, on
 // the model picked on home. The pick is remembered the way the panel's own picker remembers it.
@@ -2156,6 +2161,13 @@ async function homeModels() {
 async function homeAsk(mode, pick) {
   const text = (ui === 'bar' ? q.value : '').trim();
   const known = await pickLoad();
+  // Nothing connected (no provider, and no real Claude/T3 account): the button opens the wizard instead.
+  const real = known && known.accounts ? known.accounts.filter((a) => !a.fallback) : [];
+  if (!real.length || (pick && pick.noai)) {
+    if (window.KaniAI) window.KaniAI.open();
+    else say('Connect an AI first: Settings, then AI.');
+    return;
+  }
   if (known && pick && pick.model) {
     const key = mode === 'task' ? 'claudeTask' : 'claude';
     const p = pickFit(known, { ...(S.settings[key] || S.settings.claude || {}), ...pick });
@@ -4676,6 +4688,10 @@ const pickModel = (known, id) => {
   return null;
 };
 let pickKnown = null; // chat:opts, once
+window.addEventListener('kani-ai-changed', () => {
+  pickKnown = null;
+  if (homeEl && !homeEl.hidden) showHome(true);
+});
 const pickLoad = async () => pickKnown || (pickKnown = (await api.invoke('chat:opts')) || null);
 const pickName = (by) => {
   const a = pickAcct(pickKnown, by && by.acct);

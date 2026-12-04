@@ -29,6 +29,24 @@ function exe() {
   return fs.existsSync(own) ? own : 'claude';
 }
 
+// Is Claude Code really on this PC? The account below is only a real choice when it is; otherwise it is a last
+// resort, marked fallback, and the UI hides it so a fresh profile is not shown Claude models it cannot run.
+function claudeThere() {
+  try {
+    if (fs.existsSync(exe())) return true;
+  } catch {}
+  const names = process.platform === 'win32' ? ['claude.exe', 'claude.cmd', 'claude'] : ['claude'];
+  for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
+    if (!dir) continue;
+    for (const n of names) {
+      try {
+        if (fs.existsSync(path.join(dir, n))) return true;
+      } catch {}
+    }
+  }
+  return false;
+}
+
 function start() {
   fs.mkdirSync(dir, { recursive: true });
   // the tool runs with the system's node, so it is copied out of the app's archive
@@ -173,7 +191,7 @@ function options() {
   const accounts = list
     .map(([id, v]) => ({ id, driver: v.driver, claude: v.driver === 'claudeAgent', option: OPTION[v.driver] || '', name: String(v.displayName || NAMES[v.driver] || id).slice(0, 20), home: String((v.config && v.config.homePath) || ''), models: modelsOf(id, v.driver) }))
     .filter((a) => a.models.length);
-  if (!accounts.some((a) => a.claude)) accounts.unshift({ id: 'claudeAgent', driver: 'claudeAgent', claude: true, option: 'effort', name: 'Claude', home: '', models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: EFFORTS }, { id: 'claude-fable-5-2', name: 'Fable 5.2', efforts: EFFORTS }] });
+  if (!accounts.some((a) => a.claude)) accounts.unshift({ id: 'claudeAgent', driver: 'claudeAgent', claude: true, fallback: !claudeThere(), option: 'effort', name: 'Claude', home: '', models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: EFFORTS }, { id: 'claude-fable-5-2', name: 'Fable 5.2', efforts: EFFORTS }] });
   return { accounts };
 }
 

@@ -24,13 +24,9 @@
   document.addEventListener('keydown', (e) => e.key === 'Escape' && addEsc(e), true);
   // What the picker listed last time, so it opens full and refreshes after; and the list it was left on.
   const addSeen = { marks: null, history: null };
-  // Shown until T3's own model list arrives (chat:opts); ids are swapped for T3's when it does.
-  // Each one is an account and a model: { acct, acctName, claude, id, name }. Same model on two accounts = two rows.
-  const MODELS = [
-    { id: 'claude-opus-5-5', name: 'Opus 5.5' },
-    { id: 'claude-fable-5-2', name: 'Fable 5.2' },
-    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
-  ];
+  // Before a provider is connected, the pill says so and its button opens the wizard; once one is, modelList
+  // replaces this with that provider's models. No Claude models are shown on a fresh profile.
+  const MODELS = [{ id: '', name: 'Connect an AI', noai: true }];
   const keyOf = (m) => (m.acct || '') + '|' + m.id;
   // Which rails are folded to an edge pill, and whether the slow light drifts behind home.
   const RAILS_KEY = 'kani_rails_v1';
@@ -236,19 +232,54 @@
     const many = () => new Set(models.map((m) => m.acct || '')).size > 1;
     const modelName = () => (many() && cur().acctName ? cur().acctName + ' · ' : '') + cur().name;
     const pickEl = h('div', { class: 'gs-models', hidden: '' });
-    const pickBtn = h('button', { class: 'gs-model', title: 'Which model the AI runs on', onclick: (e) => (e.stopPropagation(), togglePick()) });
+    const pickBtn = h('button', {
+      class: 'gs-model',
+      title: 'Which model the AI runs on',
+      onclick: (e) => {
+        e.stopPropagation();
+        if (cur().noai) return window.KaniAI && window.KaniAI.open();
+        togglePick();
+      },
+    });
+    let askBtn = null;
+    let runBtn = null;
+    let askText = null;
     const drawModel = () => {
+      const no = !!cur().noai;
       pickBtn.replaceChildren(h('span', null, modelName()), h('b', null, '▾'));
+      pickBtn.title = no ? 'Connect an AI to choose a model' : 'Which model the AI runs on';
+      pickBtn.classList.toggle('connect', no);
       const on = keyOf(cur());
       const rows = [];
       let last = null;
       for (const m of models) {
-        // one heading per account (KS, SK, Antigravity…), its models under it
-        if (many() && m.acct !== last) rows.push(h('div', { class: 'gs-mhead' }, h('span', null, m.acctName || m.acct || 'Account'), m.claude === false ? h('i', null, 'tasks') : null));
+        // one heading per account (KS, SK, DeepSeek…), its models under it
+        if (many() && m.acct !== last) rows.push(h('div', { class: 'gs-mhead' }, h('span', null, m.acctName || m.acct || 'Account'), m.claude === false && !m.ai ? h('i', null, 'tasks') : null));
         last = m.acct;
-        rows.push(h('button', { class: keyOf(m) === on ? 'on' : '', title: m.claude === false ? 'Runs tasks in AI tabs. Ask AI on this page stays on Claude.' : '', onclick: (e) => (e.stopPropagation(), (model = keyOf(m)), drawModel(), togglePick(false)) }, m.name));
+        rows.push(
+          h(
+            'button',
+            {
+              class: m.noai ? 'connect' : keyOf(m) === on ? 'on' : '',
+              title: m.noai ? 'Open the Connect an AI wizard' : m.claude === false && !m.ai ? 'Runs tasks in AI tabs.' : '',
+              onclick: (e) => {
+                e.stopPropagation();
+                if (m.noai) return window.KaniAI && window.KaniAI.open();
+                model = keyOf(m);
+                drawModel();
+                togglePick(false);
+              },
+            },
+            m.name,
+          ),
+        );
       }
       pickEl.replaceChildren(...rows);
+      if (askText) {
+        askText.textContent = no ? 'Connect AI' : 'Ask AI';
+        askBtn.title = no ? 'Connect an AI first: opens the wizard' : 'Ask the AI what is typed (Alt+Enter). Opens the AI sidebar, Ctrl+E';
+        runBtn.hidden = no;
+      }
     };
     const togglePick = (show = pickEl.hidden) => {
       pickEl.hidden = !show;
@@ -264,14 +295,15 @@
         drawModel();
       }).catch(() => {});
 
-    const ask = (mode) => onAsk && onAsk(mode, { acct: cur().acct, model: cur().id });
-    const aiEl = h(
-      'div',
-      { class: 'gs-ai' },
-      h('button', { class: 'gs-ask', title: 'Ask the AI what is typed (Alt+Enter). Opens the AI sidebar, Ctrl+E', onclick: () => ask('ask') }, h('i', null, '✦'), 'Ask AI'),
-      h('button', { class: 'gs-run', title: 'Give it as a task: the AI works in tabs of its own while you watch', onclick: () => ask('task') }, 'Run in AI tab'),
-      h('div', { class: 'gs-pickwrap' }, pickBtn, pickEl),
-    );
+    const ask = (mode) => {
+      if (cur().noai) return window.KaniAI && window.KaniAI.open();
+      onAsk && onAsk(mode, { acct: cur().acct, model: cur().id });
+    };
+    askText = h('span', null, 'Ask AI');
+    askBtn = h('button', { class: 'gs-ask', title: 'Ask the AI what is typed (Alt+Enter). Opens the AI sidebar, Ctrl+E', onclick: () => ask('ask') }, h('i', null, '✦'), askText);
+    runBtn = h('button', { class: 'gs-run', title: 'Give it as a task: the AI works in tabs of its own while you watch', onclick: () => ask('task') }, 'Run in AI tab');
+    const aiEl = h('div', { class: 'gs-ai' }, askBtn, runBtn, h('div', { class: 'gs-pickwrap' }, pickBtn, pickEl));
+    drawModel(); // the buttons exist now: "Connect AI" / hide Run until a provider is connected
     // The real Kani bar is drawn over this slot (same suggestions, same Enter). With no bar open, it opens one.
     const slot = h('button', { class: 'gs-slot', onclick: () => onSearch && onSearch() }, 'Search, type an address, or > for every command');
     const keysEl = h('div', { class: 'gs-keys' }, h('span', null, 'Enter opens'), h('span', null, 'Alt+Enter asks AI'), h('span', null, 'Ctrl+E AI sidebar'), h('span', null, 'Ctrl+M Mail'));
