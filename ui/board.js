@@ -22,8 +22,10 @@
   let composerPos = null;
   let clearConfirm = 0;
 
-  // Interpolated cursor positions for silky Figma-like glide
+  // Keyed DOM maps so SSE cursor updates never tear down cards, steps, or SVG edges
   const cursorVisual = new Map(); // agentId -> { x, y, el }
+  const cardEls = new Map(); // cardId -> { el, prevSteps }
+  const edgeEls = new Map(); // edgeId -> { g, path, rect, text, lastPulse }
 
   const ago = (ms) => {
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -194,68 +196,169 @@
     }
   }
 
+  function edgeAnchors(a, b) {
+    const aEl = cardEls.get(a.id)?.el;
+    const bEl = cardEls.get(b.id)?.el;
+    const aw = (aEl && aEl.offsetWidth) || 316, ah = (aEl && aEl.offsetHeight) || 210;
+    const bw = (bEl && bEl.offsetWidth) || 316, bh = (bEl && bEl.offsetHeight) || 210;
+    const acx = a.x + aw / 2, acy = a.y + ah / 2;
+    const bcx = b.x + bw / 2, bcy = b.y + bh / 2;
+    const dx = bcx - acx, dy = bcy - acy;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx >= 0
+        ? { x1: a.x + aw, y1: acy, x2: b.x, y2: bcy }
+        : { x1: a.x, y1: acy, x2: b.x + bw, y2: bcy };
+    }
+    return dy >= 0
+      ? { x1: acx, y1: a.y + ah, x2: bcx, y2: b.y }
+      : { x1: acx, y1: a.y, x2: bcx, y2: b.y + bh };
+  }
+
+  function ensureArrowMarker() {
+    if (edgesSvg.querySelector('defs')) return;
+    const ns = 'http://www.w3.org/2000/svg';
+    const defs = document.createElementNS(ns, 'defs');
+    const marker = document.createElementNS(ns, 'marker');
+    marker.setAttribute('id', 'edge-arrow');
+    marker.setAttribute('viewBox', '0 0 10 10');
+    marker.setAttribute('refX', '8');
+    marker.setAttribute('refY', '5');
+    marker.setAttribute('markerWidth', '6');
+    marker.setAttribute('markerHeight', '6');
+    marker.setAttribute('orient', 'auto-start-reverse');
+    const tri = document.createElementNS(ns, 'path');
+    tri.setAttribute('d', 'M 0 1.5 L 8.5 5 L 0 8.5 z');
+    tri.setAttribute('fill', 'var(--ink2)');
+    tri.setAttribute('fill-opacity', '0.6');
+    marker.append(tri);
+    defs.append(marker);
+    edgesSvg.append(defs);
+  }
+
   function renderEdges() {
+    ensureArrowMarker();
     const byId = new Map(state.cards.map((c) => [c.id, c]));
-    edgesSvg.textContent = '';
+    const alive = new Set(state.edges.map((e) => e.id));
+    for (const [id, rec] of edgeEls.entries()) {
+      if (!alive.has(id)) {
+        rec.g.remove();
+        edgeEls.delete(id);
+      }
+    }
     const ns = 'http://www.w3.org/2000/svg';
     for (const e of state.edges) {
       const a = byId.get(e.from);
       const b = byId.get(e.to);
       if (!a || !b) continue;
-      const x1 = a.x + 158, y1 = a.y + 82;
-      const x2 = b.x + 158, y2 = b.y + 82;
-      const dx = (x2 - x1) * 0.4;
-      const path = document.createElementNS(ns, 'path');
-      const pid = 'ep_' + e.id;
-      path.setAttribute('id', pid);
-      path.setAttribute('class', 'edge-path');
-      path.setAttribute('d', `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
-      edgesSvg.append(path);
-      // Animated relay pulse along the edge when freshly connected
-      if (e.pulseAt && Date.now() - e.pulseAt < 8000) {
-        const dot = document.createElementNS(ns, 'circle');
-        dot.setAttribute('class', 'edge-pulse');
-        dot.setAttribute('r', '3.5');
-        const anim = document.createElementNS(ns, 'animateMotion');
-        anim.setAttribute('dur', '1.4s');
-        anim.setAttribute('repeatCount', '3');
-        const mpath = document.createElementNS(ns, 'mpath');
-        mpath.setAttribute('href', '#' + pid);
-        anim.append(mpath);
-        dot.append(anim);
-        edgesSvg.append(dot);
+      const { x1, y1, x2, y2 } = edgeAnchors(a, b);
+      const cx1 = x1 + (x2 - x1) * 0.4;
+      const cy1 = y1;
+      const cx2 = x2 - (x2 - x1) * 0.4;
+      const cy2 = y2;
+      const d = `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`;
+
+      let rec = edgeEls.get(e.id);
+      if (!rec) {
+        const g = document.createElementNS(ns, 'g');
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('id', 'ep_' + e.id);
+        path.setAttribute('class', 'edge-path');
+        path.setAttribute('marker-end', 'url(#edge-arrow)');
+        g.append(path);
+        let rect = null, text = null;
+        if (e.label) {
+          rect = document.createElementNS(ns, 'rect');
+          rect.setAttribute('class', 'edge-pill');
+          rect.setAttribute('height', '20');
+          rect.setAttribute('rx', '2');
+          text = document.createElementNS(ns, 'text');
+          text.setAttribute('class', 'edge-label');
+          text.textContent = e.label;
+          g.append(rect, text);
+        }
+        edgesSvg.append(g);
+        rec = { g, path, rect, text, lastPulse: 0 };
+        edgeEls.set(e.id, rec);
       }
-      if (e.label) {
+      rec.path.setAttribute('d', d);
+      if (rec.rect && rec.text) {
         const mx = (x1 + x2) / 2;
         const my = (y1 + y2) / 2;
-        const w = Math.max(44, e.label.length * 6.8 + 14);
-        const rect = document.createElementNS(ns, 'rect');
-        rect.setAttribute('class', 'edge-pill');
-        rect.setAttribute('x', mx - w / 2);
-        rect.setAttribute('y', my - 10);
-        rect.setAttribute('width', w);
-        rect.setAttribute('height', 20);
-        rect.setAttribute('rx', 2);
-        const t = document.createElementNS(ns, 'text');
-        t.setAttribute('class', 'edge-label');
-        t.setAttribute('x', mx);
-        t.setAttribute('y', my);
-        t.textContent = e.label;
-        edgesSvg.append(rect, t);
+        rec.text.setAttribute('x', mx);
+        rec.text.setAttribute('y', my);
+        let tw = 44;
+        try { tw = Math.max(40, rec.text.getComputedTextLength() + 14); } catch {}
+        rec.rect.setAttribute('x', mx - tw / 2);
+        rec.rect.setAttribute('y', my - 10);
+        rec.rect.setAttribute('width', tw);
+      }
+      // One-shot sender-colored relay dot triggered cleanly on new pulseAt and removed on endEvent
+      if (e.pulseAt && e.pulseAt !== rec.lastPulse && Date.now() - e.pulseAt < 10000) {
+        rec.lastPulse = e.pulseAt;
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('r', '3.5');
+        dot.setAttribute('fill', e.color || 'var(--live)');
+        const anim = document.createElementNS(ns, 'animateMotion');
+        anim.setAttribute('dur', '1.2s');
+        anim.setAttribute('begin', 'indefinite');
+        anim.setAttribute('repeatCount', '2');
+        const mpath = document.createElementNS(ns, 'mpath');
+        mpath.setAttribute('href', '#ep_' + e.id);
+        anim.append(mpath);
+        dot.append(anim);
+        rec.g.append(dot);
+        anim.addEventListener('endEvent', () => dot.remove());
+        try { anim.beginElement(); } catch { dot.remove(); }
       }
     }
   }
 
   function renderCards() {
     emptyEl.hidden = state.cards.length > 0;
-    cardsEl.textContent = '';
-    for (const c of state.cards) {
-      const el = document.createElement('div');
-      el.className = 'card' + (c.id === selectedId ? ' sel' : '');
-      el.style.left = c.x + 'px';
-      el.style.top = c.y + 'px';
-      el.style.setProperty('--card-c', c.color || '#2563eb');
+    const alive = new Set(state.cards.map((c) => c.id));
+    for (const [id, rec] of cardEls.entries()) {
+      if (!alive.has(id)) {
+        rec.el.remove();
+        cardEls.delete(id);
+      }
+    }
+    const agentById = new Map(state.agents.map((a) => [a.id, a]));
 
+    for (const c of state.cards) {
+      let rec = cardEls.get(c.id);
+      if (!rec) {
+        const el = document.createElement('div');
+        el.className = 'card';
+        el.addEventListener('pointerdown', (ev) => {
+          if (ev.target.closest('a')) return;
+          ev.stopPropagation();
+          const cur = state.cards.find((x) => x.id === c.id) || c;
+          draggingCard = { card: cur, el, sx: ev.clientX, sy: ev.clientY, ox: cur.x, oy: cur.y, moved: false };
+          el.classList.add('dragging');
+        });
+        cardsEl.append(el);
+        rec = { el, prevSteps: [], sig: '' };
+        cardEls.set(c.id, rec);
+      }
+      const el = rec.el;
+      el.classList.toggle('sel', c.id === selectedId);
+      if (!draggingCard || draggingCard.card.id !== c.id) {
+        el.style.left = c.x + 'px';
+        el.style.top = c.y + 'px';
+      }
+      el.style.setProperty('--card-c', c.color || '#2d5bff');
+
+      const ag = agentById.get(c.agentId);
+      const nowThought = ag && ag.thought ? ag.thought : '';
+      const lastReply = c.replies && c.replies.length ? c.replies[c.replies.length - 1] : null;
+      const sig = JSON.stringify([c.title, c.body, c.kind, c.url, c.trace, c.steps, nowThought, lastReply && lastReply.id, c.replies && c.replies.length]);
+      if (sig === rec.sig) continue;
+      rec.sig = sig;
+
+      const prevStates = rec.prevSteps;
+      rec.prevSteps = (c.steps || []).map((s) => s.state);
+
+      el.textContent = '';
       const top = document.createElement('div');
       top.className = 'c-top';
       const auth = document.createElement('div');
@@ -270,11 +373,19 @@
       kind.textContent = `${c.kind} · ${ago(c.updatedAt || c.createdAt)}`;
       top.append(auth, kind);
 
+      el.append(top);
+      if (nowThought) {
+        const nw = document.createElement('div');
+        nw.className = 'c-now';
+        nw.textContent = '→ ' + nowThought;
+        el.append(nw);
+      }
+
       const title = document.createElement('div');
       title.className = 'c-title';
       title.textContent = c.title;
+      el.append(title);
 
-      el.append(top, title);
       if (c.body) {
         const body = document.createElement('div');
         body.className = 'c-body';
@@ -284,9 +395,10 @@
       if (c.steps && c.steps.length) {
         const stWrap = document.createElement('div');
         stWrap.className = 'c-steps';
-        for (const s of c.steps) {
+        c.steps.forEach((s, idx) => {
           const row = document.createElement('div');
-          row.className = 'c-step ' + (s.state || 'active');
+          const justDone = prevStates[idx] === 'active' && s.state === 'done';
+          row.className = 'c-step ' + (s.state || 'pending') + (justDone ? ' flash' : '');
           const ico = document.createElement('span');
           ico.className = 'c-step-ico';
           ico.textContent = s.state === 'done' ? '✓' : s.state === 'warn' ? '!' : '';
@@ -294,8 +406,17 @@
           txt.textContent = s.text;
           row.append(ico, txt);
           stWrap.append(row);
-        }
+        });
         el.append(stWrap);
+      }
+      if (lastReply) {
+        const rel = document.createElement('div');
+        rel.className = 'c-relay';
+        rel.style.setProperty('--relay-c', lastReply.color || 'var(--ink2)');
+        const b = document.createElement('b');
+        b.textContent = `from ${lastReply.agentName}`;
+        rel.append(b, document.createTextNode(lastReply.text));
+        el.append(rel);
       }
       if (c.trace) {
         const tr = document.createElement('div');
@@ -304,7 +425,6 @@
         tr.textContent = c.trace;
         el.append(tr);
       }
-
       if (c.url || (c.replies && c.replies.length)) {
         const foot = document.createElement('div');
         foot.className = 'c-foot';
@@ -321,20 +441,11 @@
         if (c.replies && c.replies.length) {
           const rep = document.createElement('span');
           rep.className = 'c-rep';
-          rep.textContent = `${c.replies.length} ${c.replies.length === 1 ? 'reply' : 'replies'}`;
+          rep.textContent = `${c.replies.length} ${c.replies.length === 1 ? 'relay' : 'relays'}`;
           foot.append(rep);
         }
         el.append(foot);
       }
-
-      el.addEventListener('pointerdown', (ev) => {
-        if (ev.target.closest('a')) return;
-        ev.stopPropagation();
-        draggingCard = { card: c, el, sx: ev.clientX, sy: ev.clientY, ox: c.x, oy: c.y, moved: false };
-        el.classList.add('dragging');
-      });
-
-      cardsEl.append(el);
     }
   }
 
@@ -351,7 +462,7 @@
       if (!v) {
         const el = document.createElement('div');
         el.className = 'acursor';
-        el.innerHTML = `<svg viewBox="0 0 20 20"><path d="M3 2l13 7-5.8 1.8L8.4 16.6z" fill="${a.color}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><div class="acursor-tag"></div><div class="acursor-thought" hidden></div>`;
+        el.innerHTML = `<svg viewBox="0 0 20 20"><path d="M3 2l13 7-5.8 1.8L8.4 16.6z" fill="${a.color}" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg><div class="acursor-tag"></div>`;
         cursorsEl.append(el);
         v = { x: a.x, y: a.y, el };
         cursorVisual.set(a.id, v);
@@ -367,13 +478,6 @@
         rl.className = 'acursor-role';
         rl.textContent = a.role;
         tag.append(rl);
-      }
-      const th = v.el.querySelector('.acursor-thought');
-      if (a.thought) {
-        th.hidden = false;
-        th.textContent = a.thought;
-      } else {
-        th.hidden = true;
       }
     }
   }

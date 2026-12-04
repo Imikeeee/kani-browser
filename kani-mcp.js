@@ -164,6 +164,21 @@ const TOOLS = [
     },
   },
   {
+    name: 'board_update',
+    description: "Update an existing card's title, body, trace, or live step checklist (pending/active/done/warn) on Kani's shared Agent Board.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cardId: { type: 'string', description: 'The card id to update' },
+        title: { type: 'string' },
+        body: { type: 'string' },
+        trace: { type: 'string' },
+        steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['pending', 'active', 'done', 'warn'] } }, required: ['text', 'state'] } },
+      },
+      required: ['cardId'],
+    },
+  },
+  {
     name: 'board_connect',
     description: "Draw a labeled connection between two cards on Kani's shared Agent Board (kani://board).",
     inputSchema: {
@@ -307,6 +322,7 @@ async function call_(name, r) {
   if (name === 'board_cursor') return { content: [{ type: 'text', text: `Cursor updated for ${r.agent.name} at (${r.agent.x}, ${r.agent.y}) [${r.agent.status}] (rev ${r.rev})` }] };
   if (name === 'board_pin') return { content: [{ type: 'text', text: `Pinned card ${r.card.id}: "${r.card.title}" at (${r.card.x}, ${r.card.y}) (rev ${r.rev})` }] };
   if (name === 'board_reply') return { content: [{ type: 'text', text: `Replied to ${r.cardId} (${r.reply.id}, rev ${r.rev})` }] };
+  if (name === 'board_update') return { content: [{ type: 'text', text: `Updated card ${r.card && r.card.id} (rev ${r.rev})` }] };
   if (name === 'board_connect') return { content: [{ type: 'text', text: `Connected ${r.edge.from} -> ${r.edge.to}${r.edge.label ? ' (' + r.edge.label + ')' : ''} (rev ${r.rev})` }] };
   if (name === 'tabs') return { content: [{ type: 'text', text: r.tabs.map((t) => `${t.id}${t.active && t.front ? ' (he is here)' : t.active ? ' (front of its window)' : ''}${t.claude ? ' (yours' + (t.group ? ', group ' + t.group : '') + ')' : ''}  ${t.title}\n   ${t.url}`).join('\n') || 'No tabs.' }] };
   if (name === 'point') return { content: [{ type: 'text', text: r.steps.map((s) => `${s.step}. "${s.text}": ${s.found ? 'ringed, on "' + s.on + '"' : 'not found on the page'}`).join('\n') }] };

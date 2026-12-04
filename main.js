@@ -6878,12 +6878,12 @@ function claudeHooks() {
       const cur = tabs.get(activeId);
       // Claude's own tabs sit together, after the last of them (or at the end), and carry its mark in the strip;
       // a task's tabs after the last of that task's
-      if (inNew || !cur || cur.app || g) {
+      if (inNew || !cur || cur.app || isBoard(cur.url) || g) {
         const mine = (x) => (g ? tabs.get(x).task === g.key : tabs.get(x).claude && !tabs.get(x).task);
         let last = order.reduce((at, x, i) => (mine(x) ? i : at), -1);
         if (last < 0 && g && g.mode === 'here') last = order.indexOf(activeId); // This window: beside the tab he is on
         if (last < 0) last = order.reduce((at, x, i) => (tabs.get(x).claude ? i : at), -1);
-        const id = createTab(url, { at: last >= 0 ? last + 1 : order.length });
+        const id = createTab(url, { activate: false, at: last >= 0 ? last + 1 : order.length });
         tabs.get(id).claude = true;
         if (g) tabs.get(id).task = g.key;
         push();

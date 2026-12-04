@@ -6,6 +6,9 @@
   --ink: #141413;
   --ink2: #6b6860;
   --accent: #2d5bff;
+  --live: #2d5bff;
+  --done: #1e7f52;
+  --stress: #c94627;
   --hair: rgba(20, 20, 19, 0.13);
   --hair-strong: rgba(20, 20, 19, 0.28);
   --dot: rgba(20, 20, 19, 0.12);
@@ -21,6 +24,9 @@ body.dark {
   --ink: #eeede8;
   --ink2: #8c8a84;
   --accent: #7aa2ff;
+  --live: #7aa2ff;
+  --done: #43b581;
+  --stress: #e56b4e;
   --hair: rgba(238, 237, 232, 0.12);
   --hair-strong: rgba(238, 237, 232, 0.28);
   --dot: rgba(238, 237, 232, 0.10);
@@ -120,7 +126,7 @@ html, body {
   color: var(--ink2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* Live agent thinking/step checklist (blue = active, green = done, red = stress-test) */
+/* Live agent thinking/step checklist (hollow = pending, blue = active, green check = done, vermilion = warn) */
 .c-steps {
   margin-top: 10px;
   padding-top: 8px;
@@ -133,19 +139,37 @@ html, body {
   display: flex;
   align-items: center;
   gap: 7px;
-  font: 500 11px/1.35 var(--mono);
+  font: 500 10.5px/1.35 var(--mono);
   color: var(--ink2);
+  transition: color 0.15s ease;
 }
+.c-step.pending { opacity: 0.55; }
 .c-step.active { color: var(--ink); }
 .c-step-ico {
   width: 13px; height: 13px; border-radius: 50%; flex: none;
   display: grid; place-items: center; font-size: 9px; font-weight: 700;
 }
-.c-step.done .c-step-ico { background: rgba(30, 142, 90, 0.16); color: #22c55e; border: 1px solid #22c55e; }
-.c-step.active .c-step-ico { background: rgba(45, 91, 255, 0.16); border: 1.5px solid #3b82f6; animation: step-pulse 1.1s ease-in-out infinite; }
-.c-step.warn .c-step-ico { background: rgba(224, 79, 46, 0.16); color: #f97316; border: 1px solid #ef4444; }
-@keyframes step-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.78); opacity: 0.55; } }
-.edge-pulse { fill: var(--accent); filter: drop-shadow(0 0 4px var(--accent)); }
+.c-step.pending .c-step-ico { border: 1px solid var(--hair-strong); }
+.c-step.done .c-step-ico { background: color-mix(in srgb, var(--done) 14%, transparent); color: var(--done); border: 1px solid var(--done); }
+.c-step.active .c-step-ico { background: color-mix(in srgb, var(--live) 14%, transparent); border: 1.5px solid var(--live); }
+.c-step.warn .c-step-ico { background: color-mix(in srgb, var(--stress) 14%, transparent); color: var(--stress); border: 1px solid var(--stress); }
+.c-step.flash { animation: step-done-flash 0.22s ease-out; }
+@keyframes step-done-flash { 0% { background: color-mix(in srgb, var(--done) 22%, transparent); } 100% { background: transparent; } }
+.c-relay {
+  margin-top: 9px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--relay-c, var(--ink2));
+  background: var(--surface2);
+  font: 400 11.5px/1.4 var(--sans);
+  color: var(--ink);
+}
+.c-relay b { font: 600 10px/1 var(--mono); color: var(--ink2); display: block; margin-bottom: 2px; }
+.c-now {
+  font: 400 10px/1.3 var(--mono);
+  color: var(--live);
+  margin-bottom: 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .c-foot {
   margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hair);
   display: flex; align-items: center; justify-content: space-between; gap: 8px;

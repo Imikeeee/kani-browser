@@ -37,6 +37,18 @@ const colorFor = (id) => {
 };
 const clampStr = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
 const validColor = (c) => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.trim()) ? c.trim() : '');
+const cleanSteps = (list) => {
+  if (!Array.isArray(list)) return [];
+  let sawActive = false;
+  return list.slice(0, 8).map((s) => {
+    let st = ['pending', 'active', 'done', 'warn'].includes(s && s.state) ? s.state : 'pending';
+    if (st === 'active') {
+      if (sawActive) st = 'pending';
+      else sawActive = true;
+    }
+    return { text: clampStr(s && s.text, 120), state: st };
+  });
+};
 
 function snapshot() {
   const now = Date.now();
@@ -149,7 +161,7 @@ function pinCard(opts = {}) {
     body,
     url,
     trace: clampStr(opts.trace, 180),
-    steps: Array.isArray(opts.steps) ? opts.steps.slice(0, 8).map((s) => ({ text: clampStr(s && s.text, 120), state: ['active', 'done', 'warn'].includes(s && s.state) ? s.state : 'active' })) : [],
+    steps: cleanSteps(opts.steps),
     x: pos.x,
     y: pos.y,
     parentId,
@@ -196,7 +208,17 @@ function connectCards(opts = {}) {
   const exists = edges.find((e) => e.from === from.id && e.to === to.id && e.label === label);
   if (exists) return { ok: true, edge: exists, rev };
   const a = opts.agent ? upsertAgent({ agent: opts.agent, x: Math.round((from.x + to.x) / 2), y: Math.round((from.y + to.y) / 2), status: 'linked', thought: label || 'Connected findings' }) : null;
-  const edge = { id: uid('e'), from: from.id, to: to.id, label, agentId: a ? a.id : 'You', pulseAt: Date.now(), createdAt: Date.now() };
+  const edge = {
+    id: uid('e'),
+    from: from.id,
+    to: to.id,
+    label,
+    text: clampStr(opts.text, 220),
+    agentId: a ? a.id : 'You',
+    color: (a && a.color) || from.color || '#2d5bff',
+    pulseAt: Date.now(),
+    createdAt: Date.now(),
+  };
   edges.push(edge);
   broadcast();
   return { ok: true, edge, rev };
@@ -209,12 +231,7 @@ function updateCard(opts = {}) {
   if (typeof opts.body === 'string') card.body = clampStr(opts.body, 2000);
   if (typeof opts.trace === 'string') card.trace = clampStr(opts.trace, 180);
   if (typeof opts.url === 'string' && /^https?:\/\//i.test(opts.url.trim())) card.url = opts.url.trim().slice(0, 1000);
-  if (Array.isArray(opts.steps)) {
-    card.steps = opts.steps.slice(0, 8).map((s) => ({
-      text: clampStr(s && s.text, 120),
-      state: ['active', 'done', 'warn'].includes(s && s.state) ? s.state : 'active',
-    }));
-  }
+  if (Array.isArray(opts.steps)) card.steps = cleanSteps(opts.steps);
   card.updatedAt = Date.now();
   broadcast();
   return { ok: true, card, rev };
