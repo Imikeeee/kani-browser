@@ -84,7 +84,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -4081,6 +4081,7 @@ function createWindow(init = {}) {
   // and the compositor can report a move at the same time. The hint hides when the pointer moves away or the window
   // is minimized; leaving it a moment longer is better than showing it for one frame.
   W.on('minimize', () => tip.hide());
+  W.on('close', () => tip.hide());
   W.on('enter-full-screen', () => {
     enter(w);
     if (htmlFullscreen && !W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.add('fs')").catch(() => {});
@@ -4699,7 +4700,7 @@ function setupIpc() {
       else if (mb) lines[0] += ' · ' + mb + ' MB';
       o.text = lines.join('\n');
     }
-    tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook, img);
+    tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook, img, settings.tipWhere);
   });
   on('tip:hide', () => tip.hide());
   on('site:lookmenu', (at) => lookMenu(at));
