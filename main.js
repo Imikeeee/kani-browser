@@ -4408,7 +4408,7 @@ function createWindow(init = {}) {
   // and the compositor can report a move at the same time. The hint hides when the pointer moves away or the window
   // is minimized; leaving it a moment longer is better than showing it for one frame.
   W.on('minimize', () => tip.hide());
-  W.on('close', () => tip.hide());
+  W.on('close', () => tip.close());
   W.on('enter-full-screen', () => {
     enter(w);
     if (htmlFullscreen && !W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.add('fs')").catch(() => {});
@@ -7562,7 +7562,7 @@ if (!SHOT) {
       try { globalShortcut.register(k, claudeHalt); } catch {}
     }
   });
-  app.on('will-quit', () => (globalShortcut.unregisterAll(), claude.close(file('claude-door.json'))));
+  app.on('will-quit', () => (globalShortcut.unregisterAll(), claude.close(file('claude-door.json')), tip.close()));
 }
 let chatWin = null;
 const chatTell = (ev) => chatWin && !chatWin.win.isDestroyed() && chatWin.win.webContents.send('chat', ev);

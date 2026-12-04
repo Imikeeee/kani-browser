@@ -89,6 +89,14 @@ function hide() {
   if (tw && !tw.isDestroyed() && tw.isVisible()) tw.hide();
 }
 
+function close() {
+  turn++;
+  if (tw && !tw.isDestroyed()) tw.destroy();
+  tw = null;
+  ready = null;
+  shownDisplay = '';
+}
+
 const shot = async () => {
   if (!tw || tw.isDestroyed() || !tw.isVisible()) return null;
   if (overlay) {
@@ -103,4 +111,4 @@ const shot = async () => {
   }
   return (await tw.webContents.capturePage()).toPNG();
 };
-module.exports = { show, hide, shot, setTest: (v) => (test = v) };
+module.exports = { show, hide, close, shot, setTest: (v) => (test = v) };
