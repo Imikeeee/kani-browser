@@ -206,9 +206,25 @@
       const x2 = b.x + 158, y2 = b.y + 82;
       const dx = (x2 - x1) * 0.4;
       const path = document.createElementNS(ns, 'path');
+      const pid = 'ep_' + e.id;
+      path.setAttribute('id', pid);
       path.setAttribute('class', 'edge-path');
       path.setAttribute('d', `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
       edgesSvg.append(path);
+      // Animated relay pulse along the edge when freshly connected
+      if (e.pulseAt && Date.now() - e.pulseAt < 8000) {
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('class', 'edge-pulse');
+        dot.setAttribute('r', '3.5');
+        const anim = document.createElementNS(ns, 'animateMotion');
+        anim.setAttribute('dur', '1.4s');
+        anim.setAttribute('repeatCount', '3');
+        const mpath = document.createElementNS(ns, 'mpath');
+        mpath.setAttribute('href', '#' + pid);
+        anim.append(mpath);
+        dot.append(anim);
+        edgesSvg.append(dot);
+      }
       if (e.label) {
         const mx = (x1 + x2) / 2;
         const my = (y1 + y2) / 2;
@@ -264,6 +280,22 @@
         body.className = 'c-body';
         body.textContent = c.body;
         el.append(body);
+      }
+      if (c.steps && c.steps.length) {
+        const stWrap = document.createElement('div');
+        stWrap.className = 'c-steps';
+        for (const s of c.steps) {
+          const row = document.createElement('div');
+          row.className = 'c-step ' + (s.state || 'active');
+          const ico = document.createElement('span');
+          ico.className = 'c-step-ico';
+          ico.textContent = s.state === 'done' ? '✓' : s.state === 'warn' ? '!' : '';
+          const txt = document.createElement('span');
+          txt.textContent = s.text;
+          row.append(ico, txt);
+          stWrap.append(row);
+        }
+        el.append(stWrap);
       }
       if (c.trace) {
         const tr = document.createElement('div');

@@ -370,6 +370,7 @@ async function answer_(ask) {
   if (ask.do === 'board_read') return board.snapshot();
   if (ask.do === 'board_cursor') return board.updateCursor({ ...ask, agent: ask.agent || ask.client || 'Agent' });
   if (ask.do === 'board_pin') return board.pinCard({ ...ask, agent: ask.agent || ask.client || 'Agent' });
+  if (ask.do === 'board_update') return board.updateCard(ask);
   if (ask.do === 'board_reply') return board.replyCard({ ...ask, agent: ask.agent || ask.client || 'Agent' });
   if (ask.do === 'board_connect') return board.connectCards({ ...ask, agent: ask.agent || ask.client || 'Agent' });
   if (ask.do === 'tabs') return { tabs: hooks.tabs() };

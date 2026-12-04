@@ -149,6 +149,7 @@ function pinCard(opts = {}) {
     body,
     url,
     trace: clampStr(opts.trace, 180),
+    steps: Array.isArray(opts.steps) ? opts.steps.slice(0, 8).map((s) => ({ text: clampStr(s && s.text, 120), state: ['active', 'done', 'warn'].includes(s && s.state) ? s.state : 'active' })) : [],
     x: pos.x,
     y: pos.y,
     parentId,
@@ -195,10 +196,28 @@ function connectCards(opts = {}) {
   const exists = edges.find((e) => e.from === from.id && e.to === to.id && e.label === label);
   if (exists) return { ok: true, edge: exists, rev };
   const a = opts.agent ? upsertAgent({ agent: opts.agent, x: Math.round((from.x + to.x) / 2), y: Math.round((from.y + to.y) / 2), status: 'linked', thought: label || 'Connected findings' }) : null;
-  const edge = { id: uid('e'), from: from.id, to: to.id, label, agentId: a ? a.id : 'You', createdAt: Date.now() };
+  const edge = { id: uid('e'), from: from.id, to: to.id, label, agentId: a ? a.id : 'You', pulseAt: Date.now(), createdAt: Date.now() };
   edges.push(edge);
   broadcast();
   return { ok: true, edge, rev };
+}
+
+function updateCard(opts = {}) {
+  const card = cards.find((c) => c.id === opts.cardId || c.id === opts.id);
+  if (!card) return { error: 'Card not found.' };
+  if (typeof opts.title === 'string' && opts.title.trim()) card.title = clampStr(opts.title, 140);
+  if (typeof opts.body === 'string') card.body = clampStr(opts.body, 2000);
+  if (typeof opts.trace === 'string') card.trace = clampStr(opts.trace, 180);
+  if (typeof opts.url === 'string' && /^https?:\/\//i.test(opts.url.trim())) card.url = opts.url.trim().slice(0, 1000);
+  if (Array.isArray(opts.steps)) {
+    card.steps = opts.steps.slice(0, 8).map((s) => ({
+      text: clampStr(s && s.text, 120),
+      state: ['active', 'done', 'warn'].includes(s && s.state) ? s.state : 'active',
+    }));
+  }
+  card.updatedAt = Date.now();
+  broadcast();
+  return { ok: true, card, rev };
 }
 
 function moveCard(opts = {}) {
@@ -264,6 +283,7 @@ async function serve(req, opts = {}) {
     let body = {};
     try { body = await req.json(); } catch {}
     if (p === '/api/pin') return json(pinCard(body));
+    if (p === '/api/update') return json(updateCard(body));
     if (p === '/api/reply') return json(replyCard(body));
     if (p === '/api/move') return json(moveCard(body));
     if (p === '/api/connect') return json(connectCards(body));
@@ -290,4 +310,4 @@ async function serve(req, opts = {}) {
   }
 }
 
-module.exports = { init, snapshot, updateCursor, pinCard, replyCard, connectCards, moveCard, deleteCard, clearBoard, serve };
+module.exports = { init, snapshot, updateCursor, pinCard, updateCard, replyCard, connectCards, moveCard, deleteCard, clearBoard, serve };
