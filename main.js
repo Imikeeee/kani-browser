@@ -96,7 +96,7 @@ else process.on('uncaughtException', (err) => {
   crashLogging = false;
 });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1452,6 +1452,14 @@ ipcMain.on('page:link', (e, r) => {
 // when the pointer leaves both the link and the card, the tab changes, or anything covers the pages. A link
 // clicked inside the card goes there in the card; one that opens a window opens a tab. Never in private windows or on off-limits sites. Look: settings.linkPeek.
 let peek = null; // { view, w, src (tab id), link: rect in the window, box: rect in the window, poll, out }
+// Which key Hold mode waits for. Only one of these is passed to the page, which watches it itself.
+const PEEK_KEYS = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+const peekConfig = () => ({ on: settings.linkPeek !== false, hold: settings.linkPeekHold === true, key: PEEK_KEYS.includes(settings.linkPeekKey) ? settings.linkPeekKey : 'Shift' });
+const sendPeekConfig = (wc) => {
+  try {
+    if (wc && !wc.isDestroyed()) wc.send('page:peekcfg', peekConfig());
+  } catch {}
+};
 function peekHide() {
   const p = peek;
   if (!p) return;
@@ -1509,7 +1517,7 @@ ipcMain.on('page:peek', (e, r) => {
     '.c{position:absolute;inset:' + M + 'px;border-radius:12px;background:' + safe(tn.a, '#1b1b1f') + ';box-shadow:0 0 0 1px color-mix(in oklch,' + safe(tn.b, '#fff') + ' 16%,transparent),0 18px 40px -12px rgb(0 0 0/.55)}' +
     '.h{display:flex;gap:8px;align-items:center;height:' + HEAD + 'px;padding:0 12px;color:' + safe(tn.b, '#f2f2f2') + ';white-space:nowrap;overflow:hidden}' +
     '.h b{font-weight:600}.h i{font-style:normal;opacity:.6;margin-left:auto}.h u{width:6px;height:6px;border-radius:50%;background:' + safe(tn.c, '#8ab4ff') + '}</style>' +
-    '<div class=c><div class=h><u></u><b>' + esc(host) + '</b><i>Preview · click the link to open</i></div></div>';
+    '<div class=c><div class=h><u></u><b>' + esc(host) + '</b><i>' + esc(settings.linkPeekHold === true ? 'Hold ' + (settings.linkPeekKey || 'Shift') + ' · click the link to open' : 'Preview · click the link to open') + '</i></div></div>';
   frame.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {});
   frame.setBounds({ x: box.x - M - 4, y: box.y - M - HEAD, width: W + 2 * M + 8, height: H + 2 * M + HEAD + 4 });
   view.setBounds(box);
@@ -1570,6 +1578,13 @@ ipcMain.on('page:peek', (e, r) => {
     if (near(p.link, 10) || near(p.box, 12) || near(gap, 4)) p.out = 0;
     else if (++p.out >= 5 && !arg('peekhold')) peekHide();
   }, 100);
+});
+// Hold mode: letting the key go closes the card, so a preview never outlives the hold.
+ipcMain.on('page:peekoff', (e) => {
+  const p = peek;
+  if (!p) return;
+  const t = tabs.get(p.src);
+  if (t && t.view && t.view.webContents === e.sender) peekHide();
 });
 
 // Back: when the page before is the one whose link opened this page, this page shrinks back into that link.
@@ -2244,6 +2259,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   on('dom-ready', () => wc.insertCSS(SCROLLBAR, { cssOrigin: 'user' }).catch(() => {}));
   on('dom-ready', () => wc.send('page:scroll', settings.scrollSpeed || 1));
+  on('dom-ready', () => sendPeekConfig(wc));
   on('did-stop-loading', () => {
     t.loading = false;
     push();
@@ -4683,6 +4699,10 @@ function setupIpc() {
     // Calendar feeds for Up next on home: https only (webcal:// is the same address), each once, 8 at most.
     if (patch && 'calendarUrls' in patch) patch = { ...patch, calendarUrls: calClean(patch.calendarUrls) };
     if (patch && 'mailPics' in patch) patch = { ...patch, mailPics: patch.mailPics === 'always' ? 'always' : 'ask' };
+    // Link previews: on or off, and in Hold mode the one key the page waits for.
+    if (patch && 'linkPeek' in patch) patch = { ...patch, linkPeek: patch.linkPeek !== false };
+    if (patch && 'linkPeekHold' in patch) patch = { ...patch, linkPeekHold: patch.linkPeekHold === true };
+    if (patch && 'linkPeekKey' in patch) patch = { ...patch, linkPeekKey: PEEK_KEYS.includes(patch.linkPeekKey) ? patch.linkPeekKey : 'Shift' };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     if (patch && ('aiProvider' in patch || 'aiModel' in patch)) ai.set({ provider: settings.aiProvider, model: settings.aiModel });
     // Websites picked in Look always shows on the page in front: a look once set for that site alone (the palette
@@ -4697,6 +4717,10 @@ function setupIpc() {
     if (patch && 'scrollSpeed' in patch) {
       const sp = Number(settings.scrollSpeed) || 1;
       for (const t of tabs.values()) if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send('page:scroll', sp);
+    }
+    if (patch && ('linkPeek' in patch || 'linkPeekHold' in patch || 'linkPeekKey' in patch)) {
+      peekHide();
+      for (const t of tabs.values()) if (t.view && !t.view.webContents.isDestroyed()) sendPeekConfig(t.view.webContents);
     }
     applyLook();
     if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
