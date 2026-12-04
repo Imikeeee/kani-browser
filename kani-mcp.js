@@ -11,8 +11,16 @@ const http = require('http');
 // KANI_DOOR: where the door is, when Kani's profile is not in the usual place.
 const DOOR = process.env.KANI_DOOR || path.join(process.env.APPDATA || path.join(require('os').homedir(), '.config'), 'Kani', 'claude-door.json');
 // Who is asking: the AI app's own name (it says so when it connects) and this process, so Kani can show the app as
-// connected for as long as it runs.
-let client = '';
+// connected for as long as it runs. KANI_CLIENT names it from the outside (Kani's own OpenCode run); KANI_GROUP makes
+// every ask belong to one of Kani's tasks, so its clicks and tabs carry that task's colour and Stop. A background
+// OpenCode service does not hand its own environment on to this server, so the same two also travel in .kani.json
+// beside the agent in the workspace (ai.js writes it).
+let info = {};
+try {
+  info = JSON.parse(fs.readFileSync(path.join(process.cwd(), '.kani.json'), 'utf8'));
+} catch {}
+const GROUP = process.env.KANI_GROUP || String((info && info.group) || '');
+let client = process.env.KANI_CLIENT || String((info && info.client) || '').slice(0, 40);
 
 const TOOLS = [
   { name: 'tabs', description: "List the tabs open in Sean's Kani browser: id, title, address, which one he is on.", inputSchema: { type: 'object', properties: {} } },
@@ -162,7 +170,9 @@ function ask(body) {
 // What Sean wrote to this task from Kani while it works (Tasks, Steer) comes back with the next answer, in a part of
 // its own after the page's words. A page can not write this fence itself: the tags are taken out of everything else.
 async function call(name, args) {
-  const r = await ask({ ...(args || {}), do: name, pid: process.pid, client });
+  const a = { ...(args || {}), do: name, pid: process.pid, client };
+  if (!a.group && GROUP) a.group = GROUP;
+  const r = await ask(a);
   const out = await call_(name, r);
   if (!Array.isArray(r.sean) || !r.sean.length) return out;
   for (const c of out.content) if (c.type === 'text') c.text = String(c.text).replace(/<\/?sean-says[^>]*>/gi, '');
@@ -213,15 +223,19 @@ async function call_(name, r) {
 
 const send = (m) => process.stdout.write(JSON.stringify(m) + '\n');
 let buf = '';
-process.stdin.on('data', (c) => {
-  buf += c;
-  let i;
-  while ((i = buf.indexOf('\n')) >= 0) {
-    const line = buf.slice(0, i).trim();
-    buf = buf.slice(i + 1);
-    if (line) handle(JSON.parse(line)).catch(() => {});
-  }
-});
+// When Kani itself wants these tools (the OpenAI-compatible engine in ai.js), it requires this file instead of
+// starting the stdio server: it takes TOOLS and call, and names itself with setClient (which the door lists).
+if (require.main === module) {
+  process.stdin.on('data', (c) => {
+    buf += c;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) handle(JSON.parse(line)).catch(() => {});
+    }
+  });
+}
 
 async function handle(m) {
   if (m.id === undefined) return; // notifications need no answer
@@ -236,3 +250,5 @@ async function handle(m) {
   if (m.method === 'ping') return ok({});
   send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Unknown method' } });
 }
+
+module.exports = { TOOLS, call, call_, ask, page, listed, setClient: (name) => (client = String(name || '').slice(0, 40)) };

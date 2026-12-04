@@ -29,6 +29,8 @@ const t3 = lazy('./t3.js');
 const usage = lazy('./usage.js');
 const md = lazy('./md.js');
 const localServers = lazy('./local-servers.js');
+const providers = lazy('./providers.js');
+const ai = lazy('./ai.js');
 
 app.setName('Kani');
 // kani-mail: the page a mail message is shown in (see mailPage). Its own origin, so a message can never reach Kani's UI.
@@ -94,7 +96,7 @@ else process.on('uncaughtException', (err) => {
   crashLogging = false;
 });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -3100,7 +3102,7 @@ function tabMenu(id, pos) {
     { label: 'Duplicate', enabled: !!t.url, click: () => createTab(t.url, { at: at + 1 }) },
     { label: 'Sleep tab', hint: t.asleep ? 'asleep' : '', enabled: canSleep(id), click: () => sleepNow([id]) },
     { label: 'Sleep other tabs', enabled: others.some(canSleep), click: () => sleepNow(others) },
-    { label: 'Give Claude a task…', hint: 'Ctrl+Shift+E', click: () => cmd('bar', 'claude') },
+    { label: 'Give the AI a task…', hint: 'Ctrl+Shift+E', click: () => cmd('bar', 'claude') },
     { type: 'separator' },
     { label: t.pin ? 'Unpin from Essentials' : 'Pin to Essentials', hint: t.pin ? '' : 'in every workspace', enabled: !!t.url, click: () => pinTab(id, !t.pin) },
     ...(t.pin ? [] : [{ label: 'Move to workspace', submenu: [
@@ -4443,6 +4445,18 @@ async function calEvents() {
   };
 }
 
+// The AI providers in the panel's account picker: one entry per connected provider, with its models. Claude/T3
+// stay first; a provider the wizard made active is still picked, because settings.claude names it.
+function aiAccounts() {
+  return providers
+    .list()
+    .map((p) => {
+      const models = (p.models && p.models.length ? p.models : p.model ? [p.model] : []).map((m) => ({ id: m, name: String(m).replace(/^.*\//, '').replace(/[-_]/g, ' ').slice(0, 40), efforts: [], option: '' }));
+      return { id: 'ai:' + p.id, name: String(p.name || 'AI').slice(0, 20), driver: p.kind, claude: false, ai: true, provider: p.id, option: '', home: '', models };
+    })
+    .filter((a) => a.models.length);
+}
+
 function setupIpc() {
   // Every message must come from the UI itself, and acts on the window it came from.
   const on = (ch, fn) =>
@@ -4633,6 +4647,7 @@ function setupIpc() {
     if (patch && 'calendarUrls' in patch) patch = { ...patch, calendarUrls: calClean(patch.calendarUrls) };
     if (patch && 'mailPics' in patch) patch = { ...patch, mailPics: patch.mailPics === 'always' ? 'always' : 'ask' };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
+    if (patch && ('aiProvider' in patch || 'aiModel' in patch)) ai.set({ provider: settings.aiProvider, model: settings.aiModel });
     // Websites picked in Look always shows on the page in front: a look once set for that site alone (the palette
     // button) would otherwise win without a word, and the click would seem to do nothing. Other sites keep theirs.
     if (patch && 'siteLook' in patch && !('looks' in patch)) {
@@ -4916,7 +4931,13 @@ function setupIpc() {
   handle('shield:refresh', (o) => shield.refresh(settings.filterLists || [], !(o && o.cached)));
   // Home, Up next: { urls, events: [{ start, end, allDay, title, where }], errors }. Feeds are kept 15 minutes.
   handle('cal:events', () => calEvents());
-  handle('chat:opts', () => chat.options());
+  handle('chat:opts', () => {
+    const o = chat.options();
+    const mine = aiAccounts();
+    // Claude/T3 first (the panel's old default), then the connected providers: a provider the wizard made active
+    // is still the one picked, because settings.claude names it.
+    return { ...o, accounts: [...(o.accounts || []), ...mine] };
+  });
   // how much each account has left this week (usage.js): numbers only, never a sign-in
   handle('chat:usage', () =>
     SHOT
@@ -4924,8 +4945,66 @@ function setupIpc() {
           { id: 'claudeAgent', name: 'KS', limits: [{ name: 'All models', left: 41, resets: '2026-11-14T02:00:00Z', week: true }, { name: 'Fable', left: 0, resets: '2026-11-14T02:00:00Z', week: true }] },
           { id: 'claudeAccount2', name: 'SK', limits: [{ name: 'All models', left: 96, resets: '2026-11-19T04:00:00Z', week: true }, { name: 'Fable', left: 94, resets: '2026-11-19T04:00:00Z', week: true }] },
         ]
-      : usage.usage(chat.options().accounts),
+      : usage.usage(chat.options().accounts.filter((a) => !a.ai)),
   );
+  // ---- AI providers: the wizard's list and tests, and the panel/task engine (providers.js, ai.js) ----
+  handle('ai:providers', () => ({
+    providers: providers.list(),
+    presets: providers.presets(),
+    active: settings.aiProvider || '',
+    model: settings.aiModel || '',
+    task: { provider: settings.aiTaskProvider || '', model: settings.aiTaskModel || '' },
+    firstRun: !!settings.aiFirstRun,
+  }));
+  handle('ai:presets', () => providers.presets());
+  handle('ai:save', (p = {}) => {
+    const r = p && p.id ? providers.update(p.id, p) : providers.add(p);
+    if (!r.error && p.active) {
+      const prov = r.provider;
+      const model = prov.model || (prov.models || [])[0] || '';
+      settings.aiProvider = prov.id;
+      settings.aiModel = model;
+      settings.claude = { acct: 'ai:' + prov.id, model, effort: '' };
+      ai.set({ provider: prov.id, model });
+    }
+    push();
+    return r;
+  });
+  handle('ai:remove', (id) => {
+    const r = providers.remove(String(id || ''));
+    if (settings.aiProvider === id) {
+      settings.aiProvider = '';
+      settings.aiModel = '';
+      ai.set({ provider: '', model: '' });
+    }
+    if (settings.aiTaskProvider === id) {
+      settings.aiTaskProvider = '';
+      settings.aiTaskModel = '';
+    }
+    push();
+    return r;
+  });
+  handle('ai:test', (id) => providers.test(String(id || '')));
+  handle('ai:models', (id) => providers.models(String(id || '')));
+  handle('ai:testDraft', (p = {}) => providers.testDraft(p));
+  handle('ai:modelsDraft', (p = {}) => providers.modelsDraft(p));
+  handle('ai:active', (p = {}) => {
+    const prov = providers.get(String(p.provider || ''));
+    if (!prov) return { error: 'No such provider.' };
+    const model = (prov.models || []).includes(p.model) ? p.model : prov.model || (prov.models || [])[0] || '';
+    settings.aiProvider = prov.id;
+    settings.aiModel = model;
+    settings.claude = { acct: 'ai:' + prov.id, model, effort: '' };
+    if (p.task) {
+      settings.aiTaskProvider = prov.id;
+      settings.aiTaskModel = model;
+      settings.claudeTask = { acct: 'ai:' + prov.id, model, effort: '' };
+    }
+    ai.set({ provider: prov.id, model });
+    push();
+    return { ok: true, provider: prov.id, model };
+  });
+  handle('ai:task', (op = {}) => ai.task({ ...op, provider: op.provider || settings.aiTaskProvider || settings.aiProvider, model: op.model || settings.aiTaskModel || settings.aiModel }));
   // T3's projects and chats for the Claude panel (t3.js)
   handle('t3', (op = {}) => {
     // --t3=<a real chat id>: that chat's real lane, read-only, to picture it
@@ -5018,9 +5097,11 @@ function setupIpc() {
         if (type && path.dirname(path.resolve(String(p))) === file('claude-files') && fs.statSync(p).size < 5e6) pics.push({ type, data: fs.readFileSync(p).toString('base64') });
       } catch {}
     }
-    chat.send(text.slice(0, 20000), pics);
+    // A connected AI provider gets it, with the same tools; otherwise the Claude Code / T3 panel does.
+    if (settings.aiProvider) ai.send(text.slice(0, 20000), pics);
+    else chat.send(text.slice(0, 20000), pics);
   });
-  // Files dropped or pasted into the Claude panel: kept in the profile folder, and the message names where they are.
+  // Files dropped or pasted into the AI panel: kept in the profile folder, and the message names where they are.
   handle('local:servers', async (op = {}) => {
     if (op.do === 'start') return localServers.start(op.id);
     if (op.do === 'stop') return localServers.stop(op.id);
@@ -5076,7 +5157,10 @@ function setupIpc() {
     }
     return out;
   });
-  on('chat:new', () => chat.fresh());
+  on('chat:new', () => {
+    chat.fresh();
+    ai.fresh();
+  });
   // One task's own controls, from Tasks and Hub in the AI Dashboard (11-30; the door's side is in claude.js):
   // pause / resume / stop its browser steps, steer (a word to it while it works), focus (its tab, in its window).
   handle('agent', async (op = {}) => {
@@ -5097,6 +5181,7 @@ function setupIpc() {
     }
     if (op.do === 'stop') {
       taskStop(key);
+      ai.stop(key);
       return { ok: true };
     }
     if (op.do === 'focus') {
@@ -5123,6 +5208,8 @@ function setupIpc() {
       const text = s(op.text, 20000).trim();
       if (!text) return { error: 'Nothing to send.' };
       claude.checked(); // Sean wrote to it: the check-in count starts again
+      // A provider task: put the words into its next model turn (the door's steer also reaches its next browser step).
+      if (key && ai.steer(key, text)) return { ok: true, via: 'chat' };
       if (op.live && key) {
         // read with its next browser step. If it takes none in 20 s (it finished, or only thinks), the words go into
         // its chat instead, where it gets them as its next turn.
@@ -5152,10 +5239,34 @@ function setupIpc() {
   });
   on('chat:set', (p) => {
     if (!p || typeof p !== 'object') return;
+    const acct = String(p.acct || '');
+    // A connected AI provider: its own model, kept apart from Claude/T3's picks.
+    if (acct.startsWith('ai:')) {
+      const prov = providers.get(acct.slice(3));
+      if (prov) {
+        const model = (prov.models || []).includes(p.model) ? p.model : prov.model || (prov.models || [])[0] || '';
+        if (p.task) {
+          settings.aiTaskProvider = prov.id;
+          settings.aiTaskModel = model;
+        } else {
+          settings.aiProvider = prov.id;
+          settings.aiModel = model;
+          ai.set({ provider: prov.id, model });
+        }
+        settings[p.task ? 'claudeTask' : 'claude'] = { acct, model, effort: '' };
+        push();
+        return;
+      }
+    }
     // p.task: the pick for tasks (Ctrl+Shift+E), kept apart from the panel's; both are remembered
     const f = chat.fit(p);
     settings[p.task ? 'claudeTask' : 'claude'] = { acct: f.acct, model: f.model, effort: f.effort };
     if (!p.task) {
+      if (settings.aiProvider) {
+        settings.aiProvider = '';
+        settings.aiModel = '';
+        ai.set({ provider: '', model: '' });
+      }
       const c = chat.fit(p, true); // the panel's own Claude, when Kani chats is not in T3, is always Claude
       chat.set({ home: c.home, model: c.model, effort: c.effort });
     }
@@ -6937,10 +7048,13 @@ function claudeHalt() {
   try {
     chat.stop();
   } catch {}
-  each((w) => w.win.webContents.send('chat', { t: 'hands', n: -Date.now(), verb: 'Stopped', live: false, title: 'Claude, by Pause', how: 'off until you turn it on' }));
-  // a note in every window, so Pause always visibly did something (Sean 11-27: with Claude idle it seemed dead);
+  try {
+    ai.stop();
+  } catch {}
+  each((w) => w.win.webContents.send('chat', { t: 'hands', n: -Date.now(), verb: 'Stopped', live: false, title: 'AI, by Pause', how: 'off until you turn it on' }));
+  // a note in every window, so Pause always visibly did something (Sean 11-27: with the AI idle it seemed dead);
   // sent straight to the UI, not through cmd(), which would pull the keyboard into Kani
-  each((w) => w.win.webContents.send('cmd', 'say', 'Claude stopped. Your browser is Off for Claude until you turn it On in the Claude panel.'));
+  each((w) => w.win.webContents.send('cmd', 'say', 'The AI stopped. Your browser is Off for it until you turn it On in the AI panel.'));
 }
 // The live view (12-03): a small window that floats over everything and shows the tab a model is working in, a few
 // pictures a second, with a cursor and a ring laid over them where the model looks, presses and types (what
@@ -7183,6 +7297,9 @@ let chatWin = null;
 const chatTell = (ev) => chatWin && !chatWin.win.isDestroyed() && chatWin.win.webContents.send('chat', ev);
 app.whenReady().then(() => {
   chat.init(file('claude-panel'), chatTell);
+  providers.init(file('ai-providers.json'));
+  ai.init({ dir: file('ai'), tell: chatTell, cast: (ev) => each((w) => w.win.webContents.send('chat', ev)) });
+  if (settings.aiProvider) ai.set({ provider: settings.aiProvider, model: settings.aiModel || '' });
   const c = chat.fit(settings.claude, true);
   chat.set({ home: c.home, model: c.model, effort: c.effort });
   // Antigravity's and Codex's models and reasoning levels, as T3 says them (T3's model list can be behind): last
