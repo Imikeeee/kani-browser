@@ -1473,7 +1473,7 @@ function goTo(text, mods) {
 // Kani's version, the material, and the page he is on. The page goes without its ? and # parts (those carry
 // sign-in tokens and searches, and the issue is public), a file on this PC only as "a local file". Nothing is sent:
 // the issue opens in a tab for him to finish and post.
-const KANI_VERSION = '0.2.0';
+const KANI_VERSION = '0.3.0';
 async function reportBug() {
   let os = (/Windows NT [\d.]+|Mac OS X [\d_.]+|Linux/.exec(navigator.userAgent) || ['unknown'])[0];
   try {
