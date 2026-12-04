@@ -52,10 +52,11 @@
     let showRepo = false;
     const dismissed = loadSet('kani-hub-dismissed');
     const pinnedDocs = loadSet('kani-hub-pinned');
+    const hiddenFolders = loadSet('kani-hub-hidden-folders');
 
     const tasksWrap = h('div', { class: 'hub-sess' });
-    const folderBar = h('div', { style: 'display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px' });
-    const docsGrid = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px' });
+    const folderBar = h('div', { style: 'display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap' });
+    const docsGrid = h('div', { style: 'display:flex;flex-direction:column' });
 
     // Persistent search input (created once, never replaced on oninput!)
     const search = h('input', {
@@ -315,7 +316,9 @@
     const renderTasks = () => {
       if (!visible()) return;
       const all = sessionList();
-      const shown = showAll ? all : all.slice(0, 8);
+      const liveItems = all.filter((s) => s.live);
+      const recentCount = all.length - liveItems.length;
+      const shown = showAll ? all : liveItems;
       if (openKey && !all.some((s) => s.key === openKey)) openKey = '';
       const open = shown.find((s) => s.key === openKey) || null;
       const d = open ? detail.get(open.key) : null;
@@ -326,13 +329,16 @@
       ]);
       if (sig === drawn) return;
       drawn = sig;
-      const liveN = all.filter((s) => s.live).length;
+      const liveN = liveItems.length;
       const idle = shown.filter((s) => !s.live);
       const head = h(
         'div',
         { class: 'hub-head' },
-        h('span', null, 'Agents & chats'),
+        h('span', null, 'Agents'),
         liveN ? h('i', null, liveN + ' live') : '',
+        recentCount
+          ? h('button', { title: showAll ? 'Hide finished sessions' : 'Show finished sessions', onclick: () => ((showAll = !showAll), renderTasks()) }, showAll ? 'Hide recent' : `Recent (${recentCount})`)
+          : '',
         idle.length
           ? h('button', { title: 'Take the finished ones off this list (the chats stay in T3)', onclick: () => {
               for (const s of idle) dismissed.add(s.key);
@@ -366,8 +372,7 @@
                 isOpen ? body(s) : '',
               );
             })
-          : [h('p', { class: 'hint' }, 'No tasks or page chats yet. Start a task with + New task, or ask about a page with Ctrl+E.')]),
-        all.length > shown.length ? h('button', { class: 'hub-all', onclick: () => ((showAll = true), renderTasks()) }, 'Show all ' + all.length) : '',
+          : [h('p', { class: 'hint' }, recentCount ? 'No live agents right now.' : 'No tasks or page chats yet. Start one with + New task, or press Ctrl+E.')]),
       );
       if (had && had.isConnected) had.focus();
       // the open chat shows its latest words
@@ -377,29 +382,53 @@
 
     const renderDocs = () => {
       const q = query.trim().toLowerCase();
-      const base = showRepo || q ? docsCache : docsCache.filter((d) => pinnedDocs.has(d.path) || !BOILERPLATE.test(d.name));
+      const visibleBase = docsCache.filter((d) => !hiddenFolders.has(d.dir));
+      const base = showRepo || q ? visibleBase : visibleBase.filter((d) => pinnedDocs.has(d.path) || !BOILERPLATE.test(d.name));
 
       const counts = new Map();
       for (const d of base) counts.set(d.dir, (counts.get(d.dir) || 0) + 1);
-      const topFolders = ['All', ...[...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 7).map((x) => x[0])];
-      if (!topFolders.includes(folder)) folder = 'All';
+      const folders = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+      const folderNames = ['All', ...folders.map((x) => x[0])];
+      if (!folderNames.includes(folder)) folder = 'All';
 
-      folderBar.replaceChildren(
-        ...topFolders.map((f) =>
-          h(
-            'button',
-            {
-              class: 'opt' + (folder === f ? ' sel' : ''),
-              style: 'padding:3px 9px;font-size:11px;border-radius:6px',
-              onclick: () => {
-                folder = f;
-                renderDocs();
-              },
-            },
-            f
-          )
-        )
+      const sel = h(
+        'select',
+        {
+          style: 'background:var(--a2);color:var(--b);border:0;border-radius:6px;padding:4px 8px;font:inherit;font-size:12px;cursor:pointer;max-width:210px',
+          onchange: (e) => {
+            folder = e.target.value;
+            renderDocs();
+          },
+        },
+        h('option', { value: 'All', ...(folder === 'All' ? { selected: '' } : {}) }, `All folders (${base.length})`),
+        ...folders.map(([f, n]) => h('option', { value: f, ...(folder === f ? { selected: '' } : {}) }, `${f} (${n})`)),
       );
+      const hideBtn = folder !== 'All'
+        ? h('button', {
+            class: 'opt quiet',
+            style: 'height:24px;padding:0 8px;font-size:11.5px',
+            title: `Hide "${folder}" from Hub`,
+            onclick: () => {
+              hiddenFolders.add(folder);
+              saveSet('kani-hub-hidden-folders', hiddenFolders);
+              folder = 'All';
+              renderDocs();
+            },
+          }, 'Hide folder')
+        : '';
+      const restoreBtn = hiddenFolders.size
+        ? h('button', {
+            class: 'opt quiet',
+            style: 'height:24px;padding:0 8px;font-size:11.5px;margin-left:auto',
+            title: 'Show all hidden folders again',
+            onclick: () => {
+              hiddenFolders.clear();
+              saveSet('kani-hub-hidden-folders', hiddenFolders);
+              renderDocs();
+            },
+          }, `Show ${hiddenFolders.size} hidden`)
+        : '';
+      folderBar.replaceChildren(sel, hideBtn, restoreBtn);
 
       const list = base
         .filter((d) => {
@@ -414,16 +443,14 @@
         });
 
       const docNodes = list.length
-        ? list.map((d) => {
+        ? list.map((d, i) => {
             const isPin = pinnedDocs.has(d.path);
             return h(
               'div',
               {
-                class: 'opt',
                 style:
-                  'display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;padding:10px 12px;gap:6px;border-radius:10px;min-height:62px;border:1px solid ' +
-                  (isPin ? 'color-mix(in oklch, var(--c) 45%, transparent)' : 'color-mix(in oklch, var(--b) 12%, transparent)') +
-                  ';cursor:pointer',
+                  'display:flex;align-items:center;gap:8px;padding:7px 4px;cursor:pointer;' +
+                  (i > 0 ? 'border-top:1px solid color-mix(in oklch, var(--b) 10%, transparent);' : ''),
                 title: d.path + ' (Shift+click to open beside)',
                 onclick: (e) => {
                   if (e.target.closest('.hub-pin')) return;
@@ -431,32 +458,24 @@
                 },
               },
               h(
-                'div',
-                { style: 'display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px' },
-                h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:13px' }, d.name),
-                h(
-                  'button',
-                  {
-                    class: 'hub-pin',
-                    title: isPin ? 'Unpin' : 'Pin to top',
-                    style: `font-size:12px;flex:none;cursor:pointer;color:${isPin ? 'var(--c)' : 'inherit'};opacity:${isPin ? '1' : '.4'}`,
-                    onclick: (e) => {
-                      e.stopPropagation();
-                      if (isPin) pinnedDocs.delete(d.path);
-                      else pinnedDocs.add(d.path);
-                      saveSet('kani-hub-pinned', pinnedDocs);
-                      renderDocs();
-                    },
+                'button',
+                {
+                  class: 'hub-pin',
+                  title: isPin ? 'Unpin' : 'Pin to top',
+                  style: `font-size:12px;flex:none;cursor:pointer;color:${isPin ? 'var(--c)' : 'inherit'};opacity:${isPin ? '1' : '.35'}`,
+                  onclick: (e) => {
+                    e.stopPropagation();
+                    if (isPin) pinnedDocs.delete(d.path);
+                    else pinnedDocs.add(d.path);
+                    saveSet('kani-hub-pinned', pinnedDocs);
+                    renderDocs();
                   },
-                  isPin ? '★' : '☆'
-                )
+                },
+                isPin ? '★' : '☆'
               ),
-              h(
-                'div',
-                { style: 'display:flex;justify-content:space-between;width:100%;font-size:11px;opacity:.62;gap:8px' },
-                h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, d.dir),
-                h('span', { style: 'flex:none' }, ago(d.mtime))
-              )
+              h('span', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:13px;flex:1;min-width:0' }, d.name),
+              h('span', { style: 'font-size:11.5px;opacity:.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px' }, d.dir),
+              h('span', { style: 'font-size:11px;opacity:.5;flex:none;font-variant-numeric:tabular-nums' }, ago(d.mtime))
             );
           })
         : [h('div', { style: 'opacity:.6;padding:10px 4px;font-size:13px' }, q ? 'No matching .md files' : 'No playbooks found (click Show repo docs to see READMEs)')];

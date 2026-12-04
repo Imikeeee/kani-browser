@@ -542,11 +542,21 @@ document.addEventListener('click', (e) => {
   if (b && (b.type === 'submit' || /pay|place order|buy|continue|zahlen|kaufen|bestellen/i.test(b.textContent || ''))) cardOffer();
 }, true);
 
-// Custom mouse wheel scroll speed (Settings > General > Scroll speed).
+// Custom mouse wheel scroll speed (Settings > General > Scroll speed) + Sync Scroll across tiled tabs.
 if (window.top === window) {
   let scrollSpeed = 1;
+  let syncOn = false;
+  let syncingUntil = 0;
   ipcRenderer.on('page:scroll', (_e, speed) => {
     scrollSpeed = Number(speed) || 1;
+  });
+  ipcRenderer.on('page:sync-on', (_e, on) => {
+    syncOn = !!on;
+  });
+  ipcRenderer.on('page:sync-scroll', (_e, { dx = 0, dy = 0 } = {}) => {
+    syncingUntil = Date.now() + 80;
+    const target = document.scrollingElement || document.documentElement;
+    if (target) target.scrollBy({ left: dx, top: dy, behavior: 'auto' });
   });
   const canScroll = (el, dx, dy) => {
     const cs = getComputedStyle(el);
@@ -559,11 +569,15 @@ if (window.top === window) {
     return false;
   };
   window.addEventListener('wheel', (e) => {
-    if (scrollSpeed === 1 || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
     const dx = e.deltaX * scale;
     const dy = e.deltaY * scale;
     if (!dx && !dy) return;
+    if (syncOn && Date.now() > syncingUntil) {
+      ipcRenderer.send('page:scrolled', { dx: dx * scrollSpeed, dy: dy * scrollSpeed });
+    }
+    if (scrollSpeed === 1) return;
     let el = e.target instanceof Element ? e.target : null;
     while (el && el !== document.documentElement && el !== document.body) {
       if (canScroll(el, dx, dy)) break;

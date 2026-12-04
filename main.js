@@ -1561,6 +1561,26 @@ ipcMain.on('page:peek', (e, r) => {
   }, 100);
 });
 
+let syncScroll = false;
+ipcMain.on('page:scrolled', (e, delta) => {
+  if (!syncScroll || !delta) return;
+  const dx = Number(delta.dx) || 0;
+  const dy = Number(delta.dy) || 0;
+  if (!dx && !dy) return;
+  const shown = shownIds();
+  if (shown.length < 2) return;
+  const srcId = shown.find((id) => {
+    const t = tabs.get(id);
+    return t && t.view && !t.view.webContents.isDestroyed() && t.view.webContents === e.sender;
+  });
+  if (!srcId) return;
+  for (const id of shown) {
+    if (id === srcId) continue;
+    const t = tabs.get(id);
+    if (t && t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send('page:sync-scroll', { dx, dy });
+  }
+});
+
 // Back: when the page before is the one whose link opened this page, this page shrinks back into that link.
 function back(wc) {
   if (!wc) return;
@@ -2234,6 +2254,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   on('dom-ready', () => wc.insertCSS(SCROLLBAR, { cssOrigin: 'user' }).catch(() => {}));
   on('dom-ready', () => wc.send('page:scroll', settings.scrollSpeed || 1));
+  on('dom-ready', () => wc.send('page:sync-on', syncScroll));
   on('did-stop-loading', () => {
     t.loading = false;
     push();
@@ -4583,9 +4604,17 @@ function setupIpc() {
   on('tab:untile-all', () => {
     for (const id of visIds()) tabs.get(id).group = 0;
     tidyGroups();
+    if (syncScroll) {
+      syncScroll = false;
+      for (const t of tabs.values()) if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send('page:sync-on', false);
+    }
     rects = {};
     layoutViews();
     push();
+  });
+  on('tab:sync-scroll', (flag) => {
+    syncScroll = !!flag;
+    for (const t of tabs.values()) if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send('page:sync-on', syncScroll);
   });
   on('tab:reopen', () => closed.length && reopenLast());
   on('nav:go', (m) => go(m || {}));
@@ -4700,6 +4729,14 @@ function setupIpc() {
   });
   on('tip:hide', () => tip.hide());
   on('site:lookmenu', (at) => lookMenu(at));
+  on('site:tint-toggle', () => {
+    const t = tabs.get(activeId);
+    const host = t && isWeb(t.url) ? hostOf(t.url) : '';
+    if (!host) return cmd('say', 'Open a website to toggle tint');
+    const next = lookOf(t.url) === 'tint' ? 'off' : 'tint';
+    setLook(host, next);
+    cmd('say', next === 'tint' ? 'Site tinted' : 'Original site');
+  });
   // The Google accounts you are signed into in Kani, from Gmail's unread feed: address and unread count.
   // Used so adding Gmail to Mail is a click on your address instead of typing it.
   handle('mail:google', async () => {

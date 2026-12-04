@@ -606,7 +606,7 @@ function drawGutters() {
   list.forEach((g, n) => {
     let el = gutEls[n];
     if (!el) {
-      el = h('div', { class: 'tgut' });
+      el = h('div', { class: 'tgut', title: 'Drag to resize tiles · Double-click to reset 50/50' });
       el.addEventListener('pointerdown', gutDown);
       el.addEventListener('dblclick', () => {
         const g = gutters[+el.dataset.n];
@@ -872,8 +872,13 @@ function renderTabs(anim) {
   pinsEl.hidden = !pins.length;
   renderWs();
   const untileBtn = $('#b-untile');
+  const syncBtn = $('#b-sync');
   if (untileBtn) untileBtn.hidden = !S.tabs.some((t) => t.group);
-  const used = ['#ws', '#nav', '#plus', '#b-untile', '#tools', '#win'].reduce((a, s) => a + ($(s) && !$(s).hidden ? $(s).offsetWidth : 0), 0) + (pins.length ? pins.length * 35 + 10 : 0);
+  if (syncBtn) {
+    syncBtn.hidden = S.shown.length < 2;
+    if (syncBtn.hidden && syncBtn.classList.contains('on')) syncBtn.classList.remove('on');
+  }
+  const used = ['#ws', '#nav', '#plus', '#b-untile', '#b-sync', '#tools', '#win'].reduce((a, s) => a + ($(s) && !$(s).hidden ? $(s).offsetWidth : 0), 0) + (pins.length ? pins.length * 35 + 10 : 0);
   // a task group's label sits before its first tab (Claude in Kani, any model): its width comes off the tabs'
   const groupKeys = strip.filter((t, i) => t.task && (!strip[i - 1] || strip[i - 1].task !== t.task)).map((t) => t.task);
   const labelsW = groupKeys.reduce((a, k) => a + ((groupEls.get(k) && groupEls.get(k).offsetWidth) || 110) + 4, 0);
@@ -6353,7 +6358,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
     strength.seeLine,
     strength.gradLine,
     h('div', { class: 'line', title: 'From the site: the accent is the colour of the site you are on (its theme colour, else the main colour of its icon), and changes as you change tabs' }, h('label', null, 'Accent'), strength.accentSeg),
-    h('div', { class: 'line', title: 'As made shows sites in their own colours. Tint gives every site the look. Picking one here also puts the page you are on back on this default; a site can be set on its own from the palette button in the toolbar.' }, h('label', null, 'Websites'), seg('siteLook', [[null, 'Follow surface'], ['off', 'As made'], ['tint', 'Tint']])),
+    h('div', { class: 'line', title: 'Original shows sites in their own colours. Tint gives every site your Kani look. Click the Site Tint icon in the toolbar to flip any site in 1 click.' }, h('label', null, 'Websites'), seg('siteLook', [['off', 'Original'], ['tint', 'Tint']])),
   );
   adjust.hidden = !lookMore;
   const adjustBtn = h('button', { class: 'disc' + (lookMore ? ' on' : ''), 'aria-expanded': String(lookMore), title: 'Hue, strength, clarity, gradient, where the accent comes from, and websites', onclick: () => {
@@ -6961,6 +6966,14 @@ $('#reload').onclick = () => api.send('nav:reload');
 // + always makes a fresh new tab (as Ctrl+T does), even from a new tab you have not used.
 $('#plus').onclick = () => api.send('tab:new');
 $('#b-untile').onclick = () => api.send('tab:untile-all');
+const bSync = $('#b-sync');
+if (bSync) {
+  bSync.onclick = () => {
+    const on = bSync.classList.toggle('on');
+    api.send('tab:sync-scroll', on);
+    say(on ? 'Sync scroll on' : 'Sync scroll off');
+  };
+}
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
 $('#b-claude').onclick = () => claudeMenu();
@@ -6992,10 +7005,13 @@ for (const [sel, kind] of [['#b-marks', 'marks'], ['#b-down', 'downloads'], ['#b
   });
 }
 const row2 = (where, label) => [(placeOf('history') === where ? '✓  ' : '    ') + label, () => movePanel('history', where)];
-$('#b-site').onclick = () => {
+$('#b-site').onclick = () => api.send('site:tint-toggle');
+$('#b-site').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   const r = $('#b-site').getBoundingClientRect();
   api.send('site:lookmenu', { x: r.left - 120, y: r.bottom + 6 });
-};
+});
 $('#b-down').onclick = () => openSheet('downloads');
 $('#b-jobs').onclick = () => openSheet('jobs');
 $('#w-min').onclick = () => api.send('win:min');

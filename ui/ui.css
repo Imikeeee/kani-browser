@@ -37,12 +37,14 @@ svg .fill { fill: currentColor; stroke: none; }
   width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--b2); flex: none;
   transition: background .15s, color .15s, transform .15s;
 }
-#b-untile {
+#b-untile, #b-sync {
   width: auto !important; padding: 0 10px; font-size: 12px; font-weight: 500;
   background: color-mix(in oklch, var(--c) 14%, var(--a2)); color: var(--c) !important;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 32%, transparent);
 }
-#b-untile:hover { background: color-mix(in oklch, var(--c) 24%, var(--a2)) !important; }
+#b-sync { background: var(--a2); color: var(--b2) !important; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 14%, transparent); }
+#b-sync.on { background: color-mix(in oklch, var(--c) 18%, var(--a2)); color: var(--c) !important; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--c) 40%, transparent); }
+#b-untile:hover, #b-sync:hover { background: color-mix(in oklch, var(--c) 24%, var(--a2)) !important; color: var(--c) !important; }
 #strip button:hover { background: var(--a2); color: var(--b); }
 #strip button:active { transform: scale(.9); }
 #strip button:disabled { opacity: .3; pointer-events: none; }
@@ -1243,8 +1245,9 @@ body.clear .gs-rename-pop { background: color-mix(in oklch, var(--a) 93%, transp
 .gs-aura { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .9s ease; }
 .gs.flow .gs-aura { opacity: 1; }
 body.clear .gs.flow .gs-aura { opacity: .75; }
-.gs > .gs-rail, .gs > .gs-dockrow { position: relative; z-index: 1; }
+.gs > .gs-rail { position: relative; z-index: 1; }
 .gs > .gs-center { position: relative; z-index: 2; }
+.gs > .gs-dockrow { position: relative; z-index: 4; }
 .gs-aura i { position: absolute; width: 72vmax; height: 72vmax; border-radius: 50%; will-change: transform; }
 .gs-aura i:nth-child(1) { left: -22vmax; top: -30vmax; background: radial-gradient(closest-side, color-mix(in oklch, var(--c) 15%, transparent), transparent); animation: gs-drift-a 64s ease-in-out infinite alternate; }
 .gs-aura i:nth-child(2) { right: -26vmax; bottom: -34vmax; background: radial-gradient(closest-side, color-mix(in oklch, color-mix(in oklch, var(--c) 45%, var(--a)) 24%, transparent), transparent); animation: gs-drift-b 82s ease-in-out infinite alternate; }
@@ -1788,8 +1791,12 @@ body.clear .tab.on { background: color-mix(in oklch, var(--b) 13%, transparent);
 body.clear .tab:not(.on) { background: transparent; }
 
 /* the gap between tiles: drag to resize, double-click to even out */
-.tgut { position: absolute; z-index: 3; cursor: ew-resize; }
+.tgut { position: absolute; z-index: 3; cursor: ew-resize; display: flex; align-items: center; justify-content: center; }
+.tgut::after { content: ''; width: 3px; height: 34px; border-radius: 99px; background: color-mix(in oklch, var(--b) 22%, transparent); transition: background .15s, height .15s, width .15s; }
+.tgut:hover::after, body.gutdrag .tgut::after { background: var(--c); height: 52px; width: 4px; }
 .tgut:not(.row) { cursor: ns-resize; }
+.tgut:not(.row)::after { width: 34px; height: 3px; }
+.tgut:not(.row):hover::after, body.gutdrag .tgut:not(.row)::after { width: 52px; height: 4px; }
 body.gutdrag.gut-row, body.gutdrag.gut-row * { cursor: ew-resize !important; }
 body.gutdrag.gut-col, body.gutdrag.gut-col * { cursor: ns-resize !important; }
 
@@ -2361,7 +2368,7 @@ html.compact.strip-up #strip { transform: none; opacity: 1; pointer-events: auto
 /* ---------- Look and Settings (12-03) ----------
    Nothing in this panel sits in a box of its own. Type, room and one hairline (--hair) do the sorting; the only
    filled things are the colour pad, the looks themselves, Roll, and the choice that is on. */
-.look { --hair: color-mix(in oklch, var(--b) 12%, transparent); display: block; }
+.look { --hair: color-mix(in oklch, var(--b) 12%, transparent); }
 .look[data-tab=look] > .lk-set, .look[data-tab=settings] > .lk-look { display: none; }
 /* the title is the two halves: the one in view in the ink, the other waiting */
 .lktabs { display: flex; gap: 18px; }
