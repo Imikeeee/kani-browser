@@ -6421,7 +6421,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         b.textContent = 'Checking…';
         try {
           const res = await fetch('https://api.github.com/repos/prettierweb/kani-browser/releases/latest');
-          if (!res.ok) { b.textContent = 'Up to date'; return; }
+          if (!res.ok) { b.textContent = res.status === 404 ? 'No releases yet' : 'Check failed'; return; }
           const j = await res.json();
           const tag = String(j.tag_name || '').replace(/^v/i, '');
           if (tag && tag !== KANI_VERSION) {
