@@ -252,6 +252,41 @@ function told(a, r) {
   return { ...r, sean: notes.map((n) => n.text) };
 }
 
+// What Claude is doing in a tab right now, for the live view (main.js agentPip): { tabId, state, label, x, y, rect,
+// vw, vh, ts }. state: looking | clicking | typing | thinking, and idle when it has been quiet a while. x, y and rect
+// ({ x, y, w, h }) are in the page's own pixels, vw and vh the page's size in them, so a viewer can lay them over a
+// picture of the tab at any size. A beat after an ask is answered the tab goes to thinking, until the next ask.
+const NOW = {
+  look: ['looking', 'Looking at the page'], read: ['looking', 'Reading the page'], controls: ['looking', 'Reading what can be pressed'], images: ['looking', 'Listing the pictures'],
+  scroll: ['looking', 'Scrolling'], back: ['looking', 'Going back'], switch: ['looking', 'Switching to this tab'], point: ['looking', 'Finding what to point at'],
+  click: ['clicking', 'Finding what to press'], type: ['typing', 'Finding the field'], save_image: ['looking', 'Saving a picture'],
+};
+const THINK_MS = 600;
+const IDLE_MS = 30000;
+const resting = new Map(); // tab id -> the timer that turns it to thinking, then idle
+function act(tabId, state, label, at) {
+  tabId = Number(tabId) || 0;
+  clearTimeout(resting.get(tabId));
+  resting.delete(tabId);
+  if (!hooks || !hooks.act) return;
+  const num = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+  const r = at && at.rect;
+  hooks.act({
+    tabId, state, label: String(label || '').slice(0, 140), x: at ? num(at.x) : null, y: at ? num(at.y) : null,
+    rect: r && r.w > 0 && r.h > 0 ? { x: num(r.x), y: num(r.y), w: num(r.w), h: num(r.h) } : null,
+    vw: at ? num(at.vw) : null, vh: at ? num(at.vh) : null, ts: Date.now(),
+  });
+}
+function rest(tabId) {
+  tabId = Number(tabId) || 0;
+  if (!tabId) return;
+  clearTimeout(resting.get(tabId));
+  resting.set(tabId, setTimeout(() => {
+    act(tabId, 'thinking', 'Thinking');
+    resting.set(tabId, setTimeout(() => act(tabId, 'idle', 'Idle'), IDLE_MS));
+  }, THINK_MS));
+}
+
 // What Claude typed into each tab, for the Allow bar when a page sends without a form of its own.
 const typed = new Map();
 
@@ -321,7 +356,9 @@ async function answer(ask) {
   const t0 = hooks.tab(ask.do === 'open' ? null : ask.tab);
   const n = ++asks;
   hooks.did({ n, verb: VERB[ask.do], live: true, id: t0 && t0.id, group: key, title: ask.do === 'open' ? String(ask.url || '') : t0 ? t0.title : '' });
+  if (t0 && NOW[ask.do]) act(t0.id, NOW[ask.do][0], ask.do === 'scroll' && ask.direction ? 'Scrolling ' + (/^(top|bottom)$/.test(ask.direction) ? 'to the ' : '') + String(ask.direction).slice(0, 8) : NOW[ask.do][1]);
   const r = await answer_(ask);
+  if (!r.closed) rest(r.id || (t0 && ask.do !== 'open' && t0.id));
   const how = r.error ? '' : ask.do === 'scroll' ? (r.scrolled >= 100 ? 'to the bottom' : r.scrolled <= 0 ? 'to the top' : r.scrolled + '% down') : r.did || '';
   hooks.did({ n, verb: VERB[ask.do], live: false, id: r.id || (t0 && t0.id), group: key, title: r.title || (t0 && t0.title) || '', url: r.url || '', how, error: r.error || '', dir: r.dir || '' });
   return told(a, r);
@@ -334,6 +371,7 @@ async function answer_(ask) {
     const id = hooks.open(ask.url, !!ask.newTab, ask.group ? String(ask.group) : '');
     if (!id) return { error: 'Could not open that (only web pages and files).' };
     hooks.seen(id);
+    act(id, 'looking', 'Opening ' + String(ask.url || '').replace(/^https?:\/\/(www\.)?/, '').replace(/^file:.*\//, '').slice(0, 80));
     return after(id, {}, 'main', !!ask.newTab);
   }
   if (ask.do === 'switch') {
@@ -447,6 +485,10 @@ async function answer_(ask) {
     if (!steps.length) return { error: 'Say what to ring: steps, each with the text on the thing.' };
     const r = await wc.executeJavaScriptInIsolatedWorld(1999, [{ code: `(${ring.toString()})(${JSON.stringify(steps)}, ${JSON.stringify(hooks.look())})` }]).catch((e) => ({ error: String(e.message || e) }));
     await new Promise((ok) => setTimeout(ok, 150)); // the rings are on screen before a look that follows
+    // the live view rings the first thing found; where it is stays out of what Claude is told
+    const hit = r && Array.isArray(r.steps) ? r.steps.find((s) => s.found && s.rect) : null;
+    if (hit) act(t.id, 'looking', 'Pointing at "' + String(hit.on || hit.text).slice(0, 60) + '"', { x: hit.rect.x + hit.rect.w / 2, y: hit.rect.y + hit.rect.h / 2, rect: hit.rect, vw: r.vw, vh: r.vh });
+    if (r && Array.isArray(r.steps)) for (const s of r.steps) delete s.rect;
     return r;
   }
   return { error: 'Unknown ask.' };
@@ -466,6 +508,7 @@ async function ask_(t, text, lines, words) {
   const [y, n] = words || ['Allow', 'Stop'];
   // the task's line in Tasks says it waits for him, and why, until he answers
   if (hooks.waiting) hooks.waiting(t.id, String(text || '').replace(/\*\*/g, ''));
+  act(t.id, 'thinking', 'Waiting for your answer on the page');
   const r = await inPage(t.wc, 'bar', text, [['yes', y], ['no', n]], hooks.look(), lines || null);
   if (hooks.waiting) hooks.waiting(t.id, '');
   return r === 'yes' || r === 'no' ? (r === 'yes' && checked(), r) : 'none';
@@ -510,6 +553,10 @@ async function hand(t, ask) {
   if (!now) return gone(t.id);
   const real = now.visible;
   t = now;
+  // the live view's cursor sets off for the thing as the page's own does
+  const txt = typing ? String(ask.text == null ? '' : ask.text).replace(/\s+/g, ' ') : '';
+  const named = L.label ? ' "' + L.label.slice(0, 50) + '"' : typing ? ' a field' : '';
+  act(t.id, typing ? 'typing' : 'clicking', typing ? (L.choice ? 'Choosing "' : 'Typing "') + txt.slice(0, 40) + (txt.length > 40 ? '…' : '') + '"' + (L.choice ? ' in' : ' into') + named : 'Clicking' + named, { x: L.x, y: L.y, rect: L.rect, vw: L.w, vh: L.h });
   const z = wc.getZoomFactor() || 1;
   const glide = async () => {
     await inPage(wc, 'cursor', L.x, L.y, cursors.get(t.id), true, hooks.look());
@@ -706,12 +753,17 @@ function ring(steps, look) {
     n.className = 'n';
     n.textContent = (steps.length > 1 ? i + 1 + '. ' : '') + (s.note || s.text);
     root.append(r, n);
-    drawn.push({ e, r, n });
+    drawn.push({ e, r, n, o: out.length });
     out.push({ step: i + 1, text: s.text, found: true, on: nameOf(e).slice(0, 80) });
   });
   if (drawn.length) {
     const first = drawn[0].e.getBoundingClientRect();
     if (first.top < 0 || first.bottom > innerHeight) drawn[0].e.scrollIntoView({ block: 'center' });
+  }
+  // where each ringed thing is on screen now, for the live view
+  for (const d of drawn) {
+    const b = d.e.getBoundingClientRect();
+    out[d.o].rect = { x: b.left, y: b.top, w: b.width, h: b.height };
   }
   let live = true;
   const place = () => {
@@ -737,7 +789,7 @@ function ring(steps, look) {
   window.__kaniRings = stop;
   document.documentElement.append(host);
   place();
-  return { steps: out };
+  return { steps: out, vw: innerWidth, vh: innerHeight };
 }
 
 function open(file, h) {

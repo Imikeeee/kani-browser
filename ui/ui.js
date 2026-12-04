@@ -4200,6 +4200,13 @@ const talk = []; // { who: 'me' | 'claude', text, notes: [] }
 let talking = false;
 let talkDraw = () => {};
 let talkFill = { used: 0, room: 0 }; // how much of Claude's context the conversation takes
+// the mark on the two "Pop out live view" buttons: a window lifted out of its frame
+const liveIcon = () => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 16 16');
+  s.innerHTML = '<path d="M6.5 3.5h-3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3"/><rect x="8.5" y="2.5" width="5" height="4" rx=".8"/>';
+  return s;
+};
 // What Claude has done in the tabs lately (open, scroll, read…), newest first, for the "Your browser" strip.
 const hands = [];
 let handsDraw = () => {};
@@ -5088,6 +5095,7 @@ function buildClaude(root) {
         { class: 'head' },
         h('span', null, 'Your browser'),
         h('span', { class: 'state' }, !on ? 'Claude only reads and points' : live ? 'Claude is using it' : hands.length ? 'Last used ' + ago(hands[0].at) : 'Claude can open, click and type'),
+        h('button', { class: 'opt live', title: 'Pop out live view: a small window that stays on top and shows the tab Claude is working in', onclick: () => api.send('agent:pip') }, liveIcon(), 'Live view'),
         h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop Claude opening, clicking and typing in tabs (Pause does this from any app)' : 'Let Claude open, click and type in tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
       ),
       ...hands.map((x) =>
@@ -5373,6 +5381,8 @@ function buildClaude(root) {
         { class: 'mc-sum' },
         h('span', { class: 'dot ' + (running.length ? 'live' : 'off') }),
         h('b', null, sum.length ? sum.join(' · ') : 'No agents running'),
+        // the live view: a small window over everything that shows the tab a model works in (main.js agentPip)
+        h('button', { class: 'opt live', title: 'A small window that stays on top and shows the tab a model is working in, with its cursor', onclick: () => api.send('agent:pip') }, liveIcon(), 'Pop out live view'),
         running.length ? h('button', { class: 'opt stop', title: 'Stop every model at once and turn Browser access off (Pause or Scroll Lock does this from any app)', onclick: () => api.send('claude:halt') }, 'Stop all') : '',
       ),
       h(

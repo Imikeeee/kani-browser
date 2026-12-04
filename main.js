@@ -83,7 +83,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -4088,6 +4088,7 @@ function dropWindow(w) {
     }
   }
   wins.delete(w);
+  if (!wins.size) agentPipClose(); // the live view never keeps Kani open on its own
   if (w.private && ![...wins].some((x) => x.ses === w.ses)) w.ses.clearStorageData().catch(() => {});
   here = null;
   const next = [...wins].find((x) => !x.win.isDestroyed());
@@ -4909,6 +4910,8 @@ function setupIpc() {
   // The Claude panel (chat.js): what Sean writes goes to Claude, what Claude says goes back to the window he wrote in.
   // the Stop on the Claude task pill (ui.js taskDraw): the same as Pause
   on('claude:halt', () => claudeHalt());
+  // Pop out live view (AI Dashboard): the floating window that shows the tab a model works in
+  on('agent:pip', () => agentPipOpen());
   // Allow folder on the panel's line for a save Claude was turned away from: that folder joins Downloads\Claude
   on('claude:savedir', (dir) => {
     dir = String(dir || '');
@@ -5010,12 +5013,7 @@ function setupIpc() {
       return { ok: true, nudged: !!r.expired };
     }
     if (op.do === 'stop') {
-      claude.stop(key);
-      // an Allow bar it left on a page is answered no, and its cursor goes
-      for (const t of tabs.values())
-        if (key && t.task === key && !t.app && !t.view.webContents.isDestroyed())
-          t.view.webContents.executeJavaScriptInIsolatedWorld(1999, [{ code: "window.__kaniBar && window.__kaniBar('no'); window.__kaniCur && window.__kaniCur.host.remove(); window.__kaniCur = null" }]).catch(() => {});
-      push();
+      taskStop(key);
       return { ok: true };
     }
     if (op.do === 'focus') {
@@ -5795,6 +5793,51 @@ function shotRun() {
           console.log('PICS close his:', c2.error || 'CLOSED (wrong)');
         } catch (e) {
           console.log('PICS failed', e);
+        }
+      }, 3000);
+    }
+    // --do=agentpip: the live view on tools/hands-test.html in a tab of Claude's own. Prints every act it is told
+    // (state, label, where), and pictures the view while a field is typed into (<out>-pip.png), zoomed in on a
+    // press with Follow (<out>-pip-zoom.png) and a beat after, thinking (<out>-pip-think.png). --pipbg=1 works in
+    // a tab that is not on screen (drawn by DevTools).
+    else if (act === 'agentpip') {
+      const hooks = claudeHooks();
+      const tell = hooks.act;
+      hooks.act = (ev) => (console.log('AGENTPIP act', JSON.stringify(ev)), tell(ev));
+      const C = (ask) => claude.test(hooks, ask);
+      const pic = async (name) => agentPip && fs.writeFileSync(SHOT.replace(/\.png$/, `-${name}.png`), (await agentPip.win.webContents.capturePage()).toPNG());
+      const js = (code) => agentPip.win.webContents.executeJavaScript(code, true);
+      const nap = (ms) => new Promise((ok) => setTimeout(ok, ms));
+      setTimeout(async () => {
+        try {
+          const own = activeId;
+          const r = await C({ do: 'open', url: pathToFileURL(path.join(__dirname, 'tools', 'hands-test.html')).href, newTab: true });
+          const num = (re) => (r.controls.items.find((x) => re.test(x.name)) || {}).n;
+          if (arg('pipbg')) activate_(own);
+          agentPipOpen();
+          await nap(1500);
+          console.log('AGENTPIP open: tab', agentPip && agentPip.tabId, 'of', r.id, 'bounds', JSON.stringify(agentPip && agentPip.win.getBounds()), 'top', agentPip && agentPip.win.isAlwaysOnTop());
+          await C({ do: 'look', tab: r.id });
+          const typing = C({ do: 'type', tab: r.id, n: num(/full name/i), text: 'Sean K' });
+          await nap(700);
+          await pic('pip');
+          await typing;
+          await js("document.querySelector('#in').click(); document.querySelector('#in').click(); document.querySelector('#in').click()");
+          const press = C({ do: 'click', tab: r.id, n: num(/remote/i) });
+          await nap(900);
+          await pic('pip-zoom');
+          await press;
+          await nap(900);
+          await pic('pip-think');
+          console.log('AGENTPIP view:', await js("JSON.stringify({ body: document.body.className, label: document.querySelector('#label').textContent, place: document.querySelector('#place').textContent, fit: document.querySelector('#fit').textContent, pic: [document.querySelector('#pic').width, document.querySelector('#pic').height], cur: document.querySelector('#cur').style.transform, ring: document.querySelector('#ring').style.cssText, world: document.querySelector('#world').style.cssText })"));
+          await js("document.querySelector('#jump').click()");
+          await nap(300);
+          console.log('AGENTPIP jump: on tab', activeId, 'want', r.id);
+          await js("document.querySelector('#close').click()");
+          await nap(300);
+          console.log('AGENTPIP closed:', !agentPip);
+        } catch (e) {
+          console.log('AGENTPIP failed:', String((e && e.stack) || e));
         }
       }, 3000);
     }
@@ -6771,6 +6814,8 @@ function claudeHooks() {
       each((w) => w.win.webContents.send('chat', { t: 'wait', id: Number(id), group: (t && t.task) || '', text: String(text || '').slice(0, 300) }));
     },
     told: (group, ids) => each((w) => w.win.webContents.send('chat', { t: 'told', group, ids, via: 'live' })),
+    // what a model is doing in a tab this moment, for the live view
+    act: (ev) => agentAct(ev),
     changed: () => push(),
     seen: (id) => {
       const t = tabs.get(id);
@@ -6796,6 +6841,193 @@ function claudeHalt() {
   // a note in every window, so Pause always visibly did something (Sean 11-27: with Claude idle it seemed dead);
   // sent straight to the UI, not through cmd(), which would pull the keyboard into Kani
   each((w) => w.win.webContents.send('cmd', 'say', 'Claude stopped. Your browser is Off for Claude until you turn it On in the Claude panel.'));
+}
+// The live view (12-03): a small window that floats over everything and shows the tab a model is working in, a few
+// pictures a second, with a cursor and a ring laid over them where the model looks, presses and types (what
+// claude.js says through act). Opened from the AI Dashboard. It only ever shows tabs Claude itself may see (never
+// private, Mail or off-limits ones), is never given the keyboard when it opens, and remembers where it was put.
+let agentPip = null; // { win, tabId, timer, busy, again, lastAct, jpg, look, meta, want, dbg }
+let agentTab = 0; // the tab a model last acted in
+const agentLast = new Map(); // tab id -> the last thing said about it, so a view opened later starts in the right state
+let agentHooks = null;
+const agentTabOf = (id) => (Number(id) ? (agentHooks || (agentHooks = claudeHooks())).tab(Number(id)) : null);
+function agentAct(ev) {
+  const live = ev.state !== 'thinking' && ev.state !== 'idle';
+  if (ev.tabId) {
+    agentLast.set(ev.tabId, ev);
+    if (live) agentTab = ev.tabId;
+    for (const id of agentLast.keys()) if (!tabs.has(id)) agentLast.delete(id);
+  }
+  const p = agentPip;
+  if (!p || p.win.isDestroyed()) return;
+  // it goes with the model to another tab once the one shown has been quiet a while (two models at work do not
+  // flip it back and forth)
+  if (ev.tabId && ev.tabId !== p.tabId && live && (!agentTabOf(p.tabId) || Date.now() - p.lastAct > 4000)) agentPipShow(ev.tabId);
+  if (ev.tabId !== p.tabId) return;
+  if (live) p.lastAct = Date.now();
+  p.win.webContents.send('pip', { t: 'act', ...ev });
+  agentPipTick();
+}
+function agentPipShow(id) {
+  const p = agentPip;
+  if (!p || p.tabId === id) return;
+  agentPipLetGo();
+  Object.assign(p, { tabId: id, jpg: null, meta: '', lastAct: Date.now() });
+  const ev = agentLast.get(id);
+  if (!p.win.isDestroyed()) p.win.webContents.send('pip', { t: 'act', ...(ev || { tabId: id, state: 'idle', label: '', x: null, y: null, rect: null }), fresh: true });
+  agentPipTick();
+}
+// a tab that is not on screen is drawn by DevTools (as Claude's look does); held for as long as the view shows it
+function agentPipLetGo() {
+  const p = agentPip;
+  if (!p || !p.dbg) return;
+  try {
+    if (!p.dbg.isDestroyed() && p.dbg.debugger.isAttached()) p.dbg.debugger.detach();
+  } catch {}
+  p.dbg = null;
+}
+async function agentPipBehind(p, wc) {
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3'), (p.dbg = wc);
+    const r = await inTime(wc.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 70 }), 2500);
+    return r && r.data ? Buffer.from(r.data, 'base64') : null;
+  } catch {
+    return null;
+  }
+}
+// One picture of the tab, then the next when it is due: about 5 a second while the model acts, 2 while it thinks,
+// under 1 when nothing has happened for a while, none while the view is hidden. A picture the same as the last is
+// not sent again.
+async function agentPipTick() {
+  const p = agentPip;
+  if (!p || p.win.isDestroyed()) return;
+  clearTimeout(p.timer);
+  if (p.busy) return void (p.again = true);
+  p.busy = true;
+  let wait = 1500;
+  try {
+    const say = (m) => !p.win.isDestroyed() && p.win.webContents.send('pip', m);
+    const { a, b, c } = shownTones();
+    // the look or its material changed while the view is open: its ground follows, as Kani's own window does
+    const glassy = !!(win && !win.isDestroyed() && win.__clear);
+    if (glassy !== p.glass && process.platform === 'win32') p.win.setBackgroundMaterial((p.glass = glassy) ? 'acrylic' : 'none');
+    const look = JSON.stringify({ a, b, c: c || b, glass: !!p.glass });
+    if (look !== p.look) p.win.setBackgroundColor(p.glass ? '#00000000' : a), say({ t: 'look', ...JSON.parse((p.look = look)) });
+    const t = agentTabOf(p.tabId);
+    const raw = tabs.get(p.tabId);
+    const off = !t && raw ? offLimits(raw.url) : '';
+    const meta = JSON.stringify(t ? { id: t.id, title: t.title, url: t.url, shown: t.visible, mine: t.claude, task: t.task } : { id: 0, why: !p.tabId ? 'none' : off ? 'off' : raw ? 'kept' : 'gone', off });
+    if (meta !== p.meta) say({ t: 'tab', ...JSON.parse((p.meta = meta)) });
+    if (t && (SHOT || (p.win.isVisible() && !p.win.isMinimized()))) {
+      const quiet = Date.now() - p.lastAct;
+      wait = quiet < 2500 ? 180 : quiet < 12000 ? 450 : 1500;
+      let jpg = null;
+      if (t.visible) {
+        let img = await inTime(t.wc.capturePage(), 1500);
+        if (img && !img.isEmpty()) {
+          if (img.getSize().width > p.want) img = img.resize({ width: p.want, quality: 'good' });
+          jpg = img.toJPEG(74);
+        }
+      } else if (t.claude && !raw.lazy) {
+        wait = Math.max(wait, 400);
+        jpg = await agentPipBehind(p, t.wc);
+      }
+      if (agentPip === p && p.tabId === t.id && jpg && jpg.length && !(p.jpg && p.jpg.equals(jpg))) say({ t: 'frame', jpg: (p.jpg = jpg) });
+    }
+  } catch {}
+  p.busy = false;
+  if (agentPip !== p || p.win.isDestroyed()) return;
+  if (p.again) return (p.again = false), agentPipTick();
+  p.timer = setTimeout(agentPipTick, wait);
+}
+function agentPipClose() {
+  if (agentPip && !agentPip.win.isDestroyed()) agentPip.win.destroy();
+}
+function agentPipOpen() {
+  // the tab a model last acted in, else the newest of its own tabs, else the tab he is on
+  let id = agentTabOf(agentTab) ? agentTab : 0;
+  if (!id) {
+    let best = -1;
+    for (const [tid, t] of tabs) if (t.claude && (t.seen || 0) > best && agentTabOf(tid)) (id = tid), (best = t.seen || 0);
+  }
+  if (!id && agentTabOf(activeId)) id = activeId;
+  if (agentPip && !agentPip.win.isDestroyed()) {
+    if (id) agentPipShow(id);
+    if (!SHOT) agentPip.win.showInactive(), agentPip.win.moveTop();
+    return;
+  }
+  const { a } = shownTones();
+  const glassy = !!(win && !win.isDestroyed() && win.__clear);
+  const was = !SHOT && onScreen(settings.agentPip) ? settings.agentPip : null;
+  const area = screen.getDisplayMatching(win && !win.isDestroyed() ? win.getBounds() : { x: 0, y: 0, width: 1, height: 1 }).workArea;
+  const w = new BrowserWindow({
+    width: was ? was.width : 560, height: was ? was.height : 392,
+    ...(SHOT ? { x: ONSCREEN ? (+ONSCREEN.split(',')[0] || 40) + 60 : -7000, y: ONSCREEN ? (+ONSCREEN.split(',')[1] || 40) + 60 : -7000, focusable: false } : was ? { x: was.x, y: was.y } : { x: area.x + area.width - 560 - 24, y: area.y + area.height - 392 - 24 }),
+    minWidth: 400, minHeight: 240, show: false, frame: false, resizable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true,
+    title: 'Kani live view', icon: path.join(__dirname, 'build', 'icon.png'),
+    ...(glassy ? { backgroundColor: '#00000000', backgroundMaterial: 'acrylic' } : { backgroundColor: a }),
+    webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), preload: path.join(__dirname, 'agent-pip-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  const p = (agentPip = { win: w, tabId: 0, timer: 0, busy: false, again: false, lastAct: Date.now(), jpg: null, look: '', meta: '', want: 1120, dbg: null, glass: glassy });
+  w.setAlwaysOnTop(true, 'floating');
+  w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  let keep = 0;
+  const kept = () => {
+    clearTimeout(keep);
+    keep = setTimeout(() => !w.isDestroyed() && ((settings.agentPip = w.getBounds()), saveState()), 500);
+  };
+  w.on('moved', kept);
+  w.on('resize', kept);
+  w.on('closed', () => {
+    clearTimeout(p.timer);
+    clearTimeout(keep);
+    if (agentPip === p) agentPipLetGo(), (agentPip = null);
+  });
+  w.webContents.once('did-finish-load', () => {
+    if (w.isDestroyed()) return;
+    if (!SHOT) w.showInactive();
+    else if (ONSCREEN) w.showInactive();
+    if (id) agentPipShow(id);
+    else agentPipTick();
+  });
+  w.loadFile(path.join(__dirname, 'ui', 'agent-pip.html'));
+}
+// What the live view's own buttons ask for. Only that window is listened to.
+ipcMain.on('pip:do', (e, op) => {
+  const p = agentPip;
+  if (!p || p.win.isDestroyed() || e.sender !== p.win.webContents || !op) return;
+  if (op.do === 'close') return agentPipClose();
+  // how wide a picture it can use (its own width in real pixels, times how far it is zoomed in)
+  if (op.do === 'want') {
+    const want = Math.max(480, Math.min(2200, Math.round(Number(op.w) || 0)));
+    if (Math.abs(want - p.want) > 40) (p.want = want), (p.jpg = null), agentPipTick();
+    return;
+  }
+  const t = tabs.get(p.tabId);
+  if (op.do === 'jump') {
+    if (!t || !agentTabOf(p.tabId)) return;
+    enter(t.w);
+    if (t.w.win.isMinimized()) t.w.win.restore();
+    activate_(p.tabId);
+    t.w.win.show();
+    t.w.win.focus();
+    return;
+  }
+  // Stop: the task whose tab is shown, when it is one of a task's; else every model, as Pause does
+  if (op.do === 'stop') {
+    if (t && t.task) taskStop(t.task);
+    else claudeHalt();
+    agentPipClose();
+  }
+});
+// One task is stopped: its next step is turned away, an Allow bar it left on a page is answered no, its cursor goes.
+function taskStop(key) {
+  claude.stop(key);
+  for (const t of tabs.values())
+    if (key && t.task === key && !t.app && !t.view.webContents.isDestroyed())
+      t.view.webContents.executeJavaScriptInIsolatedWorld(1999, [{ code: "window.__kaniBar && window.__kaniBar('no'); window.__kaniCur && window.__kaniCur.host.remove(); window.__kaniCur = null" }]).catch(() => {});
+  push();
 }
 if (!SHOT) {
   // After the window's first picture: Claude's door (claude.js and its local server) is not part of drawing it.

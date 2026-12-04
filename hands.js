@@ -169,6 +169,8 @@ function locate(n) {
     y,
     w: innerWidth,
     h: innerHeight,
+    // the thing's own box on screen, for the live view's ring round it (main.js agentPip)
+    rect: { x: r.left, y: r.top, w: r.width, h: r.height },
     label,
     tag,
     field,

@@ -1,0 +1,88 @@
+/* The live view: a small floating window that shows the tab a model is working in (main.js agentPip). The look's
+   own tones and nothing else: ground, ink, accent. The accent is the model: its cursor, its ring, its Stop. */
+:root { --a: #141615; --b: #e8ece9; --c: #aefb00; --inv: 1; --ease: cubic-bezier(.3, .7, .2, 1); }
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; user-select: none; background: transparent; }
+body { display: flex; flex-direction: column; background: var(--a); color: var(--b); font: 12.5px/1 'Segoe UI Variable Text', 'Segoe UI', sans-serif; }
+/* Clear: the window is Windows' own glass, the page a wash of the ground over it, dense enough for the ink (wash.js) */
+html.glass body { background: color-mix(in oklch, var(--a) var(--wash, 86%), transparent); }
+
+/* The top 5px are left to Windows, so the top edge resizes the window; below them the words are the handle. */
+header { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 5px 6px 0 0; }
+.who { -webkit-app-region: drag; flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding-left: 12px; }
+.ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--c); }
+html.glass header .ico { color: var(--b); }
+svg { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.say { min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.say b { font-weight: 600; font-size: 13px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
+.say i { font-style: normal; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; color: color-mix(in oklch, var(--b) 62%, transparent); }
+html.glass .say i { color: color-mix(in oklch, var(--b) 80%, transparent); }
+body.idle header .ico { color: color-mix(in oklch, var(--b) 55%, transparent); }
+
+button { -webkit-app-region: no-drag; flex: none; height: 26px; min-width: 26px; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 7px; background: none; color: var(--b); font: inherit; cursor: pointer; transition: background .12s; }
+button:hover { background: color-mix(in oklch, var(--b) 12%, transparent); }
+button:active { background: color-mix(in oklch, var(--b) 18%, transparent); }
+button:focus-visible { outline: 2px solid color-mix(in oklch, var(--b) 70%, transparent); outline-offset: -2px; }
+button:disabled { opacity: .35; cursor: default; background: none; }
+button svg { width: 15px; height: 15px; }
+button span { display: none; }
+.zoom { -webkit-app-region: no-drag; flex: none; display: flex; align-items: center; border-radius: 8px; background: color-mix(in oklch, var(--b) 7%, transparent); }
+.zoom button { font-size: 15px; padding: 0; width: 26px; }
+#fit { width: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tog.on { background: color-mix(in oklch, var(--b) 16%, transparent); }
+.stop { padding: 0 11px; margin: 0 2px; background: var(--c); color: var(--a); font-weight: 650; }
+.stop:hover, .stop:active { background: color-mix(in oklch, var(--c) 86%, var(--b)); }
+/* room for the words once the window is wide enough to hold them */
+@media (min-width: 640px) {
+  #follow span, #jump span { display: inline; }
+  #follow, #jump { padding: 0 10px 0 8px; }
+}
+
+#stage { position: relative; flex: 1; min-height: 0; margin: 4px 6px 6px; overflow: hidden; border-radius: 7px; background: color-mix(in oklch, var(--b) 6%, transparent); cursor: default; }
+#stage.pan { cursor: grab; }
+#stage.panning { cursor: grabbing; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .45s var(--ease); will-change: transform; }
+#stage.still #world, #stage.panning #world { transition: none; }
+#pic { display: block; width: 100%; height: 100%; border-radius: calc(4px * var(--inv)); }
+body.blank #world { visibility: hidden; }
+body.stale #pic { opacity: .55; }
+
+/* looking: one soft line of the accent passes down the page, once for each look (agent-pip.js starts it again) */
+#scan { position: absolute; left: 0; right: 0; top: 0; height: 22%; opacity: 0; pointer-events: none; background: linear-gradient(to bottom, transparent, color-mix(in oklch, var(--c) 16%, transparent) 92%, color-mix(in oklch, var(--c) 70%, transparent) 100%); }
+#scan.go { animation: scan 1.3s cubic-bezier(.45, 0, .55, 1) 1; }
+@keyframes scan { 0% { transform: translateY(-100%); opacity: 0; } 12% { opacity: 1; } 88% { opacity: 1; } 100% { transform: translateY(355%); opacity: 0; } }
+
+/* the ring round what the model looks at, presses or types into; it travels from the last thing to the next */
+#ring { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; pointer-events: none; border: calc(2px * var(--inv)) solid var(--c); border-radius: calc(7px * var(--inv)); box-shadow: 0 0 0 calc(1px * var(--inv)) color-mix(in oklch, var(--a) 70%, transparent), inset 0 0 0 calc(1px * var(--inv)) color-mix(in oklch, var(--a) 70%, transparent); background: color-mix(in oklch, var(--c) 10%, transparent); transition: left .45s var(--ease), top .45s var(--ease), width .45s var(--ease), height .45s var(--ease), opacity .3s; }
+#ring.on { opacity: 1; }
+#ring.jump { transition: opacity .3s; }
+
+/* the cursor: Kani's own arrow in the accent (the one the page shows), with what it is doing beside it. It keeps its
+   size however far the picture is zoomed. */
+#cur { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; pointer-events: none; transition: transform .5s var(--ease), opacity .4s; will-change: transform; }
+#cur.on { opacity: 1; }
+#cur.jump { transition: opacity .4s; }
+#cur > * { position: absolute; transform-origin: 0 0; transform: scale(var(--inv)); }
+#cur .arrow { left: 0; top: 0; width: 22px; height: 24px; fill: var(--c); stroke: var(--a); filter: drop-shadow(0 2px 3px rgb(0 0 0 / .35)); }
+#cur .tag { left: calc(18px * var(--inv)); top: calc(20px * var(--inv)); display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 5px; border-radius: 6px; background: var(--c); color: var(--a); font-weight: 600; font-size: 11px; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / .3); }
+#cur .tag .ico { color: var(--a); width: 14px; height: 14px; }
+#cur .tag svg { width: 14px; height: 14px; }
+/* near the right or bottom edge the words go to the other side of the arrow */
+#cur.left .tag { left: auto; right: calc(6px * var(--inv)); transform-origin: 100% 0; }
+#cur.up .tag { top: auto; bottom: calc(6px * var(--inv)); transform-origin: 0 100%; }
+#cur.left.up .tag { transform-origin: 100% 100%; }
+.ripple { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border: 2px solid var(--c); border-radius: 50%; pointer-events: none; animation: ripple .6s ease-out forwards; }
+.ripple.b { animation-delay: .12s; opacity: 0; }
+@keyframes ripple { from { transform: scale(calc(.4 * var(--inv))); opacity: 1; } to { transform: scale(calc(1.9 * var(--inv))); opacity: 0; } }
+/* typing: the field it types into is filled a little more than a thing it only looks at */
+body.typing #ring.on { background: color-mix(in oklch, var(--c) 20%, transparent); }
+
+#empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 13px; line-height: 1.45; color: color-mix(in oklch, var(--b) 72%, transparent); }
+html.glass #empty { color: var(--b); }
+body:not(.blank) #empty { display: none; }
+#note { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 6px 9px; border-radius: 6px; background: var(--a); color: var(--b); font-size: 12px; line-height: 1.3; box-shadow: 0 2px 10px rgb(0 0 0 / .3); }
+
+@media (prefers-reduced-motion: reduce) {
+  #world, #ring, #cur { transition: opacity .2s; }
+  #scan.go { animation: none; }
+}

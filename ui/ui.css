@@ -927,6 +927,9 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 .claude .hands .state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .claude .hands.live .state { color: var(--c); }
 .claude .hands .head .opt { height: 22px; padding: 0 8px; font-size: 11px; flex: none; }
+/* Pop out live view (here and in the Tasks bar): a quiet button with its mark, never the accent (that is On and Stop) */
+.claude .opt.live { gap: 6px; }
+.claude .opt.live svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .claude .hands .did { display: flex; gap: 8px; width: 100%; padding: 4px 0 4px 8px; margin-top: 2px; border: 0; border-left: 2px solid transparent; background: none; color: var(--b2); font: inherit; text-align: left; cursor: pointer; }
 .claude .hands .did:hover { color: var(--b); }
 .claude .hands .did.now { border-left-color: var(--c); color: var(--b); }
