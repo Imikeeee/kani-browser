@@ -38,6 +38,7 @@ fi
 
 cat > "$BIN_DIR/kani" <<EOF
 #!/usr/bin/env bash
+export PATH="$BIN_DIR:\$PATH"
 unset ELECTRON_RUN_AS_NODE
 exec "$ELECTRON_BIN" "$DIR" --ozone-platform-hint=auto --disable-features=Vulkan "\$@"
 EOF

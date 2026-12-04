@@ -4089,7 +4089,10 @@ function createWindow(init = {}) {
     if (!W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.remove('fs');window.dispatchEvent(new Event('resize'))").catch(() => {});
     layoutViews();
   });
-  W.once('ready-to-show', () => {
+  let shownOnce = false;
+  const revealWindow = () => {
+    if (shownOnce || W.isDestroyed()) return;
+    shownOnce = true;
     mark('ready-to-show');
     setImmediate(painted);
     if (SHOT) {
@@ -4108,7 +4111,10 @@ function createWindow(init = {}) {
     }
     if (init.max) W.maximize();
     W.show();
-  });
+  };
+  W.once('ready-to-show', revealWindow);
+  // Fallback for Linux/NVIDIA Wayland setups where ready-to-show never fires (reported by @Imikeeee).
+  setTimeout(revealWindow, 2500);
   W.webContents.on('before-input-event', (e, input) => (enter(w), onKey(e, input)));
   W.webContents.on('will-navigate', (e) => e.preventDefault());
   W.on('system-context-menu', (e) => {
