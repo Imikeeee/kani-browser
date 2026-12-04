@@ -1507,6 +1507,7 @@ function actions() {
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
   add('Give Claude a task', 'Ctrl+Shift+E', () => openBar('claude'), { stay: true });
   add('AI tasks: every agent, with Steer, Pause and Stop', '', () => taskPanel(), { stay: true });
+  add('Agent Board: live multiplayer canvas for parallel agents', 'kani://board', () => api.send('tab:new', 'kani-board://live/'));
   add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
   add('History', 'Ctrl+H', () => openSheet('history'), { stay: true });
