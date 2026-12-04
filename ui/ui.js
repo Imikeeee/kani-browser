@@ -365,6 +365,9 @@ function coverOff(why) {
   // Once the pages are back, their kept pictures go: under a see-through page (Planet) they would show as a ghost.
   setTimeout(() => covers.size || document.body.classList.remove('covered'), 200);
 }
+// A page of our own that lives outside this file (the AI setup wizard) can ask for the same cover: native pages
+// always sit above the UI, so they must hide while it draws over them.
+window.KaniCover = { on: (why) => coverOn(why), off: (why) => coverOff(why) };
 
 /* ---------- geometry ---------- */
 

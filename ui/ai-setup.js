@@ -82,9 +82,19 @@
   let overlay = null;
   let st = { step: 0, preset: null, draft: {}, models: [], test: null, providers: [], active: '', loading: false, err: '', busy: '' };
 
+  // Native page views sit above this window's own page, so the pages are hidden (and frozen into pictures) while
+  // the wizard is open. ui.js owns that; if it is not there yet, the raw channel still hides them.
+  const cover = (on) => {
+    try {
+      if (window.KaniCover) window.KaniCover[on ? 'on' : 'off']('ai-setup');
+      else api.send('ui:cover', on);
+    } catch {}
+  };
+
   const close = () => {
     if (overlay) overlay.remove();
     overlay = null;
+    cover(false);
     document.removeEventListener('keydown', esc, true);
   };
   const esc = (e) => {
@@ -99,6 +109,7 @@
     if (overlay) close();
     overlay = el('div', { id: 'kai', role: 'dialog', 'aria-label': 'Connect an AI' });
     document.body.append(overlay);
+    cover(true);
     document.addEventListener('keydown', esc, true);
     await refresh();
     if (opts.provider) await edit(opts.provider);
