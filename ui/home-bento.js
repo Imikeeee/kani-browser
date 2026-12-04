@@ -448,7 +448,14 @@
         g.fresh = url;
         g.draw(true);
       };
-      g.rename = (item, name) => { item.name = name; set(get()); draw(); };
+      g.rename = (item, name) => {
+        const list = get();
+        const hit = list.find((x) => same(x.url, item.url));
+        if (hit) hit.name = name;
+        else item.name = name;
+        set(list);
+        draw();
+      };
       g.undoPill = () => (g.undo ? h('button', { class: 'gs-undo', title: 'Put it back where it was', onclick: g.putBack }, h('span', null, 'Removed ' + (g.undo.item.name || 'site')), h('b', null, 'Undo')) : null);
       return g;
     };
@@ -813,7 +820,8 @@
       return { w: wrap.clientWidth, h: Math.max(wrap.clientHeight, Math.round(d.y + d.h) + 16) };
     };
     // The move that puts a block's corner on the grid with all of it inside home.
-    const settleAt = (want, b, rm) => ({ x: onGrid(b.x + want.x, b.w, rm.w) - b.x, y: onGrid(b.y + want.y, b.h, rm.h) - b.y });
+    // A block not moved sideways stays in its own centred column (snapping it to the grid would pull it off centre).
+    const settleAt = (want, b, rm) => ({ x: want.x ? onGrid(b.x + want.x, b.w, rm.w) - b.x : 0, y: onGrid(b.y + want.y, b.h, rm.h) - b.y });
     const shift = (k, p) => {
       const v = p && (p.x || p.y) ? p.x + 'px ' + p.y + 'px' : '';
       BLOCKS[k].el.style.translate = v;
@@ -836,8 +844,10 @@
       v.el.style.width = f.w ? f.w + 'px' : '';
       v.el.style.height = f.h ? f.h + 'px' : '';
       v.el.style.maxWidth = f.w ? 'calc(100% - 24px)' : '';
-      v.el.style.left = (rm ? onGrid(f.x, v.el.offsetWidth, rm.w) : f.x) + 'px';
-      v.el.style.top = (rm ? onGrid(f.y, v.el.offsetHeight, rm.h) : f.y) + 'px';
+      // kept inside home but not re-snapped: drags already land on the grid, and Tidy's even gaps must stay even
+      const inside = (v0, size, room) => Math.max(0, Math.min(Math.round(v0), Math.floor(room - size)));
+      v.el.style.left = (rm ? inside(f.x, v.el.offsetWidth, rm.w) : f.x) + 'px';
+      v.el.style.top = (rm ? inside(f.y, v.el.offsetHeight, rm.h) : f.y) + 'px';
     };
     // Everything back inside home after it changed size (what is stored is kept: a wider home gets it back).
     const fit = () => {
@@ -875,7 +885,8 @@
       requestAnimationFrame(tick);
       const move = (ev) => onMove(ev.clientX - x0, ev.clientY - y0);
       const up = () => {
-        for (const n of ['pointermove', 'pointerup', 'pointercancel']) el.removeEventListener(n, n === 'pointermove' ? move : up);
+        if (!dragging) return;
+        for (const n of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) el.removeEventListener(n, n === 'pointermove' ? move : up);
         dragging = false;
         showGuides(false, false);
         wrap.classList.remove('dragging');
@@ -886,6 +897,7 @@
       el.addEventListener('pointermove', move);
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
+      el.addEventListener('lostpointercapture', up);
     };
     const grabBlock = (k) => (e) => {
       const b = baseBox(k);
@@ -1012,7 +1024,13 @@
               spellcheck: 'false',
               title: 'Rename',
               'aria-label': 'Fence name',
-              oninput: (e) => ((f.name = e.target.value.trim() || 'Fence'), (e.target.size = Math.max(3, e.target.value.length)), save('renamed a fence', 'name:' + f.id)),
+              oninput: (e) => {
+                f.name = e.target.value.trim() || 'Fence';
+                e.target.size = Math.max(3, e.target.value.length);
+                const tab = el.querySelector(':scope > .gs-tab');
+                if (tab) tab.lastChild.textContent = f.name;
+                save('renamed a fence', 'name:' + f.id);
+              },
               onkeydown: (e) => (e.stopPropagation(), e.key === 'Enter' && e.target.blur()),
               oncontextmenu: (e) => e.stopPropagation(),
             })
@@ -1025,15 +1043,17 @@
         g.fresh = '';
         el.replaceChildren(
           ...[
-            h('div', { class: 'gs-fence-head', onpointerdown: grab }, editing ? h('i', { class: 'gs-grip', 'aria-hidden': 'true' }) : null, name, add, x),
+            h('div', { class: 'gs-fence-head', onpointerdown: grab }, name, add, x),
             h('div', { class: 'gs-fence-body' }, ...(tiles.length ? tiles : [h('span', { class: 'gs-empty' }, 'Add a site with +')]), g.undoPill()),
             ...(editing ? ['n', 's', 'e', 'w', 'nw', 'ne', 'sw'].map((d) => h('i', { class: 'gs-fence-edge ' + d, 'aria-hidden': 'true', onpointerdown: size(d) })) : []),
             editing ? h('i', { class: 'gs-fence-size', title: 'Drag to resize · double-click fits it to its tiles', onpointerdown: size('se'), ondblclick: fitTiles }) : null,
+            // the same tab on the top edge as Clock + Search and the dock (the head still drags too)
+            editing ? h('span', { class: 'gs-tab', title: 'Drag to move ' + f.name, onpointerdown: grab }, h('i', { class: 'gs-grip', 'aria-hidden': 'true' }), f.name) : null,
           ].filter(Boolean),
         );
         placeFence(f);
       };
-      fenceEls.set(f.id, { el, draw });
+      fenceEls.set(f.id, { el, draw, tileFit });
       wrap.append(el);
       draw();
       return el;
@@ -1198,46 +1218,77 @@
       if (dx) pop.style.translate = 'calc(-50% + ' + Math.round(dx) + 'px) 0';
       pop.style.maxHeight = Math.max(140, Math.round(Math.min(wr.bottom, window.innerHeight) - 12 - r.top)) + 'px';
     };
-    // One-click Tidy: keeps each fence's current size, centres Clock + Search and the dock,
-    // and lines all fences up in a clean centred non-overlapping row under the search bar. Undo (Ctrl+Z) brings the old layout back.
+    // One-click Tidy: Clock + Search and the dock back in their centred places, every fence closed snugly round its
+    // tiles (an empty one as small as its name), the fences in rows under the search block with one gap between all
+    // of them, each row as tall as its tallest fence and centred on the search bar. The dock steps down (and the
+    // search block up, if it must) so nothing touches. Undo (Ctrl+Z) brings the old layout back.
     const tidy = () => {
+      closeAdder();
       const rm = room();
-      L.pos = {};
-      relay();
-      const gap = 24;
-      const maxRow = Math.max(360, rm.w - 96);
+      const GAP = GRID; // between fences, side by side and row to row
+      const CLEAR = 2 * GRID; // from the search block's frame to the fences' tabs
+      const upGrid = (v) => Math.ceil(v / GRID) * GRID;
+      // 1. snug sizes, measured at the left edge (a fence near the right edge would wrap its tiles narrower there),
+      //    with nothing gliding while it is measured
+      const boxes = L.fences.map((f) => {
+        delete f.w;
+        delete f.h;
+        const v = fenceEls.get(f.id);
+        if (!v) return { f, w: FENCE_MIN, h: FENCE_MINH };
+        const el = v.el;
+        const was = el.style.left;
+        el.classList.add('sizing');
+        Object.assign(el.style, { left: '0px', width: '', height: '', maxWidth: '' });
+        const t = v.tileFit();
+        if (t) f.w = Math.max(FENCE_MIN, t.width(t.cols));
+        if (f.w) el.style.width = f.w + 'px';
+        const box = { f, w: Math.ceil(el.offsetWidth), h: Math.ceil(el.offsetHeight) };
+        el.style.left = was;
+        void el.offsetWidth; // the old place is where it glides from
+        el.classList.remove('sizing');
+        return box;
+      });
+      // 2. rows: as many as fit across home, keeping clear of its sides
+      const maxRow = Math.max(FENCE_MIN, rm.w - 2 * GAP);
       const rows = [];
-      let row = [];
-      let rowW = 0;
-      for (const f of L.fences) {
-        const el = fenceEls.get(f.id) && fenceEls.get(f.id).el;
-        const w = el ? Math.max(FENCE_MIN, Math.ceil(el.offsetWidth)) : FENCE_MIN;
-        const h = el ? Math.ceil(el.offsetHeight) : 132;
-        if (row.length && rowW + gap + w > maxRow) {
-          rows.push({ items: row, w: rowW });
-          row = [];
-          rowW = 0;
-        }
-        row.push({ f, w, h });
-        rowW += (row.length > 1 ? gap : 0) + w;
+      for (const b of boxes) {
+        const r = rows[rows.length - 1];
+        if (r && r.w + GAP + b.w <= maxRow) (r.items.push(b), (r.w += GAP + b.w), (r.h = Math.max(r.h, b.h)));
+        else rows.push({ items: [b], w: b.w, h: b.h });
       }
-      if (row.length) rows.push({ items: row, w: rowW });
-      const slotR = slot.getBoundingClientRect();
-      const wrapR = wrap.getBoundingClientRect();
-      let y = Math.round(slotR.bottom - wrapR.top + 36);
-      if (!Number.isFinite(y) || y < 120) y = Math.round(rm.h * 0.54);
+      const rowsH = rows.reduce((s, r) => s + r.h, 0) + Math.max(0, rows.length - 1) * GAP;
+      // 3. room for them between the search block and the dock: lift the search block first (not under the edit
+      //    bar), then step the dock down
+      const c = baseBox('center');
+      const d = baseBox('dock');
+      const FRAME = 8; // the drag frame stands this far out from a block
+      const TOP = 72; // clear of the edit bar
+      const need = rows.length ? CLEAR + rowsH + CLEAR : 0;
+      const short = Math.max(0, need - (d.y - FRAME - (c.y + c.h + FRAME)));
+      L.pos = {};
+      if (short) {
+        const lift = Math.min(upGrid(short), Math.max(0, Math.floor((c.y - FRAME - TOP) / GRID) * GRID));
+        if (lift) L.pos.center = settleAt({ x: 0, y: -lift }, c, rm);
+        const centerUp = L.pos.center ? -L.pos.center.y : 0;
+        if (short > centerUp) L.pos.dock = settleAt({ x: 0, y: upGrid(short - centerUp) }, d, rm);
+      }
+      // 4. the rows, from a clean gap under the search block's frame, centred on the search bar
+      const cBottom = c.y + c.h + (L.pos.center ? L.pos.center.y : 0) + FRAME;
+      const s = slot.getBoundingClientRect();
+      const wr = wrap.getBoundingClientRect();
+      const axis = s.width ? s.left - wr.left + wrap.scrollLeft + s.width / 2 : c.x + c.w / 2;
+      let y = upGrid(cBottom + CLEAR);
       for (const r of rows) {
-        let x = Math.max(24, Math.round((rm.w - r.w) / 2));
-        let maxH = 0;
-        for (const it of r.items) {
-          it.f.x = x;
-          it.f.y = y;
-          x += it.w + gap;
-          if (it.h > maxH) maxH = it.h;
+        let x = Math.round(Math.max(GAP, Math.min(axis - r.w / 2, rm.w - GAP - r.w)));
+        for (const b of r.items) {
+          b.f.x = x;
+          b.f.y = y;
+          if (b.h < r.h) b.f.h = r.h;
+          x += b.w + GAP;
         }
-        y += maxH + gap;
+        y += r.h + GAP;
       }
-      save('tidied layout');
+      save('tidied the layout');
       relay();
       drawBar();
     };
@@ -1279,7 +1330,7 @@
       if (on) {
         editEls = [h('div', { class: 'gs-grid', 'aria-hidden': 'true' }), barEl];
         for (const k in BLOCKS) {
-          BLOCKS[k].frame = h('div', { class: 'gs-grab', title: 'Drag to move ' + BLOCKS[k].label, onpointerdown: grabBlock(k) }, h('span', null, h('i', { class: 'gs-grip', 'aria-hidden': 'true' }), BLOCKS[k].label));
+          BLOCKS[k].frame = h('div', { class: 'gs-grab', title: 'Drag to move ' + BLOCKS[k].label, onpointerdown: grabBlock(k) }, h('span', { class: 'gs-tab' }, h('i',{ class: 'gs-grip', 'aria-hidden': 'true' }), BLOCKS[k].label));
           editEls.push(BLOCKS[k].frame);
           shift(k, L.pos[k]);
         }

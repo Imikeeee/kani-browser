@@ -1717,7 +1717,12 @@ async function openBar(m) {
   taskPickShut();
   $('#hint').replaceChildren(...(m === 'claude' ? ['Enter starts it', 'Pause or Stop ends it', 'Esc to close'] : tile ? ['Enter adds it as a tile', 'Ctrl+Enter in a tab of its own', 'Esc to close'] : ['Enter to open', 'Ctrl+Enter in a new tab', 'Shift+Enter beside this page', 'Esc to close']).map((s) => h('span', null, s)));
   if (m === 'claude') $('#hint').append(taskWhereBtn, taskPickBtn), taskWhereDraw(), pickLoad().then(taskPickDraw);
-  if (ui === 'bar' && bar.mode === m) return q.select();
+  if (ui === 'bar' && bar.mode === m) {
+    // Ctrl+T / + from a new tab's home: main has just made a fresh tab under it, so the bar is for that one.
+    if (m === 'new') bar.blank = blankActive(), bar.none = !active();
+    q.focus();
+    return q.select();
+  }
   if (ui) await closeUi(true);
   ui = 'bar';
   if (compactOn()) stripShow();
@@ -6921,8 +6926,8 @@ api.on('found', (r) => {
 $('#back').onclick = () => api.send('nav:back');
 $('#fwd').onclick = () => api.send('nav:forward');
 $('#reload').onclick = () => api.send('nav:reload');
-// + makes a new tab; on a new tab you have not used, it closes that tab again.
-$('#plus').onclick = () => (blankActive() ? api.send('tab:close', S.activeId) : api.send('tab:new'));
+// + always makes a fresh new tab (as Ctrl+T does), even from a new tab you have not used.
+$('#plus').onclick = () => api.send('tab:new');
 $('#b-untile').onclick = () => api.send('tab:untile-all');
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');

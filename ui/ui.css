@@ -1142,8 +1142,8 @@ body.clear .gs-models { background: color-mix(in oklch, var(--a) 94%, transparen
 body.gstudio:where(:has(#bar.new:not([hidden]):hover, #bar.new:not([hidden]) #q:focus:not(:placeholder-shown))) .gs-keys { opacity: 1; }
 
 /* bottom: the dock */
-.gs-dockrow { grid-column: 1 / -1; grid-row: 2; display: flex; justify-content: center; min-width: 0; }
-.gs-dock { display: flex; align-items: center; gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 8px 10px; border-radius: 20px; transition: opacity .2s; }
+.gs-dockrow { grid-column: 1 / -1; grid-row: 2; display: flex; justify-content: center; min-width: 0; pointer-events: none; }
+.gs-dock { pointer-events: auto; display: flex; align-items: center; gap: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 8px 10px; border-radius: 20px; transition: opacity .2s; }
 .gs-app { position: relative; flex: none; width: calc(var(--gs-ico, 38px) + 36px); display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px 6px; border-radius: 13px; cursor: pointer; transition: background .12s, transform .15s, width .18s; }
 .gs-app:hover, .gs-app:focus-visible { background: color-mix(in oklch, var(--b) 9%, transparent); transform: translateY(-2px); outline: none; }
 .gs-ico { width: var(--gs-ico, 38px); height: var(--gs-ico, 38px); border-radius: calc(var(--gs-ico, 38px) * .29); transition: width .18s, height .18s; display: grid; place-items: center; overflow: hidden; background: color-mix(in oklch, var(--b) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--b) 8%, transparent); }
@@ -1262,15 +1262,17 @@ body.clear .gs.flow .gs-aura { opacity: .75; }
    rules match anything while .edit is off except the fences and Up next themselves. */
 .gs-grid { position: absolute; inset: 0; z-index: 0; pointer-events: none; background-image: radial-gradient(circle, color-mix(in oklch, var(--b) 18%, transparent) 1px, transparent 1.6px); background-size: 24px 24px; background-position: -12px -12px; animation: gs-fade .3s ease both; }
 @keyframes gs-fade { from { opacity: 0; } }
-.gs-grab { position: absolute; z-index: 2; border-radius: 18px; border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); background: color-mix(in oklch, var(--b) 3%, transparent); cursor: grab; touch-action: none; animation: gs-fade .2s ease both; }
-.gs-grab:hover { border-color: color-mix(in oklch, var(--c) 45%, transparent); background: color-mix(in oklch, var(--c) 4%, transparent); }
-.gs-grab.lifted { border-color: color-mix(in oklch, var(--c) 62%, transparent); background: color-mix(in oklch, var(--c) 6%, transparent); box-shadow: 0 18px 32px -20px rgb(0 0 0 / .6); }
-/* its handle: a few dots on the top edge; the block's name comes out beside them under the pointer */
-.gs-grab > span { position: absolute; left: 50%; top: 0; translate: -50% -50%; display: flex; align-items: center; gap: 0; height: 18px; padding: 0 8px; border-radius: 99px; font-size: 0; font-weight: 600; white-space: nowrap; color: var(--b2); background: var(--a2); border: 1px solid color-mix(in oklch, var(--b) 14%, transparent); transition: font-size .15s ease, gap .15s ease, color .15s, border-color .15s; }
-.gs-grab:hover > span, .gs-grab.lifted > span { font-size: 10.5px; gap: 6px; color: var(--b); border-color: color-mix(in oklch, var(--c) 45%, transparent); }
-body.clear .gs-grab > span { background: color-mix(in oklch, var(--a) 93%, transparent); }
+/* Every block that moves (Clock + Search, the dock, each fence) wears the same outline and the same tab. */
+.gs { --gs-edge: color-mix(in oklch, var(--b) 14%, transparent); --gs-edge-hover: color-mix(in oklch, var(--c) 45%, transparent); --gs-edge-lift: color-mix(in oklch, var(--c) 62%, transparent); --gs-lift-shadow: 0 18px 32px -20px rgb(0 0 0 / .6); }
+.gs-grab { position: absolute; z-index: 2; border-radius: 18px; border: 1px solid var(--gs-edge); background: color-mix(in oklch, var(--b) 3%, transparent); cursor: grab; touch-action: none; animation: gs-fade .2s ease both; }
+.gs-grab:hover { border-color: var(--gs-edge-hover); background: color-mix(in oklch, var(--c) 4%, transparent); }
+.gs-grab.lifted { border-color: var(--gs-edge-lift); background: color-mix(in oklch, var(--c) 6%, transparent); box-shadow: var(--gs-lift-shadow); }
+/* the tab: a few dots on the top edge; the block's name comes out beside them under the pointer */
+.gs-tab { position: absolute; left: 50%; top: 0; translate: -50% -50%; z-index: 2; display: flex; align-items: center; gap: 0; height: 18px; min-width: 30px; justify-content: center; padding: 0 8px; border-radius: 99px; font-size: 0; font-weight: 600; white-space: nowrap; color: var(--b2); background: var(--a2); border: 1px solid var(--gs-edge); cursor: grab; touch-action: none; transition: font-size .15s ease, gap .15s ease, color .15s, border-color .15s; }
+.gs-grab:hover > .gs-tab, .gs-grab.lifted > .gs-tab, .gs.edit .gs-fence:hover > .gs-tab, .gs.edit .gs-fence.lifted > .gs-tab { font-size: 10.5px; gap: 6px; color: var(--b); border-color: var(--gs-edge-hover); }
+body.clear .gs-tab { background: color-mix(in oklch, var(--a) 93%, transparent); }
 .gs-grip { flex: none; width: 12px; height: 8px; background-image: radial-gradient(circle, currentColor 1px, transparent 1.3px); background-size: 4px 4px; }
-.gs.dragging, .gs.dragging .gs-grab, .gs.dragging .gs-fence-head { cursor: grabbing; }
+.gs.dragging, .gs.dragging .gs-grab, .gs.dragging .gs-tab, .gs.dragging .gs-fence-head { cursor: grabbing; }
 .gs.edit .gs-center, .gs.edit .gs-dockrow { transition: translate .14s cubic-bezier(.2, .8, .2, 1); }
 .gs.edit .gs-grab { transition: translate .14s cubic-bezier(.2, .8, .2, 1), border-color .15s, background .15s, box-shadow .15s; }
 .gs.edit > .gs-fence.sizing { transition: border-color .15s, box-shadow .15s; } /* a side in the hand: nothing glides, the far side stays put */
@@ -1327,12 +1329,10 @@ body.clear .gs-wall { opacity: .62; } /* Clear: the desktop still shows through 
 /* Fences: named boxes of shortcuts, put anywhere on home (kani_home_layout). Same tiles as the dock. */
 .gs > .gs-fence { position: absolute; z-index: 3; }
 .gs-fence { min-width: 168px; max-width: min(calc((var(--gs-ico, 38px) + 40px) * 4 + 26px), calc(100% - 24px)); display: flex; flex-direction: column; gap: 6px; padding: 9px 12px 12px; border-radius: 16px; transition: opacity .2s; }
-.gs.edit .gs-fence { border-color: color-mix(in oklch, var(--b) 14%, transparent); }
-.gs.edit .gs-fence:hover { border-color: color-mix(in oklch, var(--c) 45%, transparent); }
-.gs.edit .gs-fence.lifted { border-color: color-mix(in oklch, var(--c) 62%, transparent); box-shadow: 0 18px 32px -20px rgb(0 0 0 / .6), inset 0 1px 0 color-mix(in oklch, var(--b) 9%, transparent); }
+.gs.edit .gs-fence { border-color: var(--gs-edge); }
+.gs.edit .gs-fence:hover { border-color: var(--gs-edge-hover); }
+.gs.edit .gs-fence.lifted { border-color: var(--gs-edge-lift); box-shadow: var(--gs-lift-shadow), inset 0 1px 0 color-mix(in oklch, var(--b) 9%, transparent); }
 .gs-fence-head { display: flex; align-items: center; gap: 6px; min-height: 26px; color: var(--b2); }
-.gs-fence-head .gs-grip { opacity: .45; transition: opacity .15s; }
-.gs-fence:hover .gs-fence-head .gs-grip { opacity: .9; }
 .gs.edit .gs-fence-head { cursor: grab; touch-action: none; }
 .gs-fence-name { min-width: 0; margin-right: auto; padding: 2px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 12.5px; font-weight: 650; letter-spacing: .01em; color: var(--b); }
 input.gs-fence-name { max-width: 170px; border-radius: 7px; background: transparent; border: 1px solid transparent; user-select: text; cursor: text; transition: background .12s, border-color .12s; }
@@ -1378,7 +1378,7 @@ input.gs-fence-name:focus { outline: none; background: color-mix(in oklch, var(-
 .gs-ev i::before { margin-right: 8px; color: var(--b2); }
 .gs-ev i { flex: none; margin-right: auto; font-style: normal; font-size: 11.5px; color: var(--b2); font-variant-numeric: tabular-nums; }
 .gs-ev.now i, .gs-ev:first-of-type i { color: var(--c); }
-@media (prefers-reduced-motion: reduce) { .gs-grid, .gs-grab, .gs-editbar { animation: none; } .gs.edit .gs-center, .gs.edit .gs-dockrow, .gs.edit .gs-grab, .gs.edit > .gs-fence, .gs-app, .gs-ico, .gs-grab > span, .gs-fence-size { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .gs-grid, .gs-grab, .gs-editbar { animation: none; } .gs.edit .gs-center, .gs.edit .gs-dockrow, .gs.edit .gs-grab, .gs.edit > .gs-fence, .gs-app, .gs-ico, .gs-tab, .gs-fence-size { transition: none; } }
 
 /* A narrower stage: the rails go under the bar, the dock stays at the bottom. home-bento.js sets .mid (1100px and
    under) and .slim (760px and under) from the stage's own width, not the window's: a panel docked beside home (the AI

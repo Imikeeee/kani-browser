@@ -2465,13 +2465,13 @@ function closeTab(id) {
 }
 
 // Ctrl+T and the + button: a new tab is a tab of its own in the strip, showing home with the bar ready. Closing it
-// closes only itself. (Already on an unused new tab: that one is used again.)
+// closes only itself. Always a fresh tab, as in Chrome, even when the tab you are on is an unused new tab.
 function newTab() {
   const t = tabs.get(activeId);
   // In tiles, the new page joins them: the bar opens over the tiles and what you open becomes a tile beside the
   // one you are on (Ctrl+Enter still gives it a tab of its own).
   if (t && t.group && t.url && shownIds().length < MAX_TILES) return cmd('bar', 'newtile');
-  if (t && (t.url || t.app)) createTab('', { at: order.indexOf(activeId) + 1 });
+  if (t) createTab('', { at: order.indexOf(activeId) + 1 });
   cmd('bar', 'new');
 }
 // Ctrl+M on the Mail tab, and the like: back to the tab you were on before.
