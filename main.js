@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, globalShortcut, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage, webFrameMain } = require('electron');
+const { app, BrowserWindow, WebContentsView, Tray, globalShortcut, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage, webFrameMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -94,6 +94,7 @@ const SEARCH = {
 const MAX_TILES = 4;
 
 let win;
+let tray = null;
 const tabs = new Map();
 let order = [];
 let activeId = null;
@@ -6768,7 +6769,10 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('window-all-closed', () => app.quit());
+// The tray keeps Kani running when its last window is closed; Quit Kani is in its menu.
+app.on('window-all-closed', () => {
+  if (!tray) app.quit();
+});
 
 // Claude's door (claude.js): which tabs it may see, and the line on a tab while it looks.
 // Sites where money, passwords or his government records live: Claude may not see, open or touch them until Sean
@@ -7201,6 +7205,32 @@ app.whenReady().then(() => {
       } catch {}
     }, 8000);
 });
+// Kani in the tray: closing the window leaves it here, and Open Kani (or a click) brings it back.
+app.whenReady().then(() => {
+  try {
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png'));
+    tray = new Tray(icon.resize({ width: 22, height: 22 }));
+    tray.setToolTip('Kani');
+    const openKani = () => {
+      ensureMain();
+      const w = [...wins].find((x) => !x.win.isDestroyed());
+      if (!w) return;
+      if (w.win.isMinimized()) w.win.restore();
+      w.win.show();
+      w.win.focus();
+    };
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Open Kani', click: openKani },
+        { label: 'New tab', click: () => (openKani(), createTab('')) },
+        { type: 'separator' },
+        { label: 'Quit Kani', click: () => app.quit() },
+      ]),
+    );
+    tray.on('click', openKani);
+  } catch {}
+});
+app.on('will-quit', () => tray && tray.destroy());
 app.on('will-quit', () => chat.stop());
 // --do=chat: made-up T3 projects and chats too
 function shotT3(op) {
