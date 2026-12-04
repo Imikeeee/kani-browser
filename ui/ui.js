@@ -365,6 +365,9 @@ function coverOff(why) {
   // Once the pages are back, their kept pictures go: under a see-through page (Planet) they would show as a ghost.
   setTimeout(() => covers.size || document.body.classList.remove('covered'), 200);
 }
+// A page of our own that lives outside this file (the AI setup wizard) can ask for the same cover: native pages
+// always sit above the UI, so they must hide while it draws over them.
+window.KaniCover = { on: (why) => coverOn(why), off: (why) => coverOff(why) };
 
 /* ---------- geometry ---------- */
 
@@ -1511,7 +1514,7 @@ function actions() {
     add('Untile all', '', () => api.send('tab:untile-all'));
   }
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
-  add('Give Claude a task', 'Ctrl+Shift+E', () => openBar('claude'), { stay: true });
+  add('Give the AI a task', 'Ctrl+Shift+E', () => openBar('claude'), { stay: true });
   add('AI tasks: every agent, with Steer, Pause and Stop', '', () => taskPanel(), { stay: true });
   add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
@@ -1569,7 +1572,7 @@ async function fill() {
   // Give Claude a task: what is typed is the task
   if (bar.mode === 'claude') {
     const who = pickKnown && pickFit(pickKnown, S.settings.claudeTask || S.settings.claude);
-    bar.items = text ? [{ kind: 'Give ' + (who ? pickName(who)[1] : 'Claude'), title: text, sub: 'it works in tabs of its own while you watch', run: () => claudeTask(text) }] : [];
+    bar.items = text ? [{ kind: 'Give ' + (who ? pickName(who)[1] : 'the AI'), title: text, sub: 'it works in tabs of its own while you watch', run: () => claudeTask(text) }] : [];
     bar.sel = 0;
     return drawList();
   }
@@ -1724,7 +1727,7 @@ async function openBar(m) {
   const tile = m === 'newtile';
   if (tile) m = 'new';
   bar.tile = tile;
-  q.placeholder = m === 'claude' ? 'What should Claude do? It works in tabs of its own while you watch' : m === 'new' && document.body.classList.contains('gstudio') ? 'Search or type an address' : 'Search, type an address, or > for every command';
+  q.placeholder = m === 'claude' ? 'What should the AI do? It works in tabs of its own while you watch' : m === 'new' && document.body.classList.contains('gstudio') ? 'Search or type an address' : 'Search, type an address, or > for every command';
   taskPickShut();
   $('#hint').replaceChildren(...(m === 'claude' ? ['Enter starts it', 'Pause or Stop ends it', 'Esc to close'] : tile ? ['Enter adds it as a tile', 'Ctrl+Enter in a tab of its own', 'Esc to close'] : ['Enter to open', 'Ctrl+Enter in a new tab', 'Shift+Enter beside this page', 'Esc to close']).map((s) => h('span', null, s)));
   if (m === 'claude') $('#hint').append(taskWhereBtn, taskPickBtn), taskWhereDraw(), pickLoad().then(taskPickDraw);
@@ -2149,8 +2152,13 @@ async function showHome(quiet) {
 // so home picks the account and the model at once.
 async function homeModels() {
   const known = await pickLoad();
-  if (!known || !known.accounts) return null;
-  return known.accounts.flatMap((a) => (a.models || []).map((m) => ({ acct: a.id, acctName: a.name, claude: !!a.claude, id: m.id, name: m.name })));
+  if (!known || !known.accounts) return [{ acct: '', id: '', name: 'Connect an AI', noai: true }];
+  // The last-resort Claude account is not a real choice when Claude Code is not installed: leave it out so a fresh
+  // profile shows "Connect an AI" instead of models it cannot run.
+  const list = known.accounts
+    .filter((a) => !a.fallback)
+    .flatMap((a) => (a.models || []).map((m) => ({ acct: a.id, acctName: a.name, claude: !!a.claude, ai: !!a.ai, id: m.id, name: m.name })));
+  return list.length ? list : [{ acct: '', id: '', name: 'Connect an AI', noai: true }];
 }
 // Glass Studio's Ask AI / Run in AI tab: what is typed in the bar goes to the AI sidebar (Ctrl+E), or as a task, on
 // the model picked on home. The pick is remembered the way the panel's own picker remembers it.
@@ -2159,6 +2167,13 @@ async function homeModels() {
 async function homeAsk(mode, pick) {
   const text = (ui === 'bar' ? q.value : '').trim();
   const known = await pickLoad();
+  // Nothing connected (no provider, and no real Claude/T3 account): the button opens the wizard instead.
+  const real = known && known.accounts ? known.accounts.filter((a) => !a.fallback) : [];
+  if (!real.length || (pick && pick.noai)) {
+    if (window.KaniAI) window.KaniAI.open();
+    else say('Connect an AI first: Settings, then AI.');
+    return;
+  }
   if (known && pick && pick.model) {
     const key = mode === 'task' ? 'claudeTask' : 'claude';
     const p = pickFit(known, { ...(S.settings[key] || S.settings.claude || {}), ...pick });
@@ -2252,7 +2267,7 @@ async function openSite(card, url, e) {
 // Bookmarks, History, Downloads, Mail, Claude and Look each remember where you last put them. Docked, the panel
 // sits beside the pages (they make room for it), stays open while you browse, and its inner edge drags to resize
 // it. One panel can be docked on each side, so two stay open at once (Claude on the right, Look on the left).
-const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', jobs: 'Applications', mail: 'Mail', claude: 'Claude', look: 'Look' };
+const PLACEABLE = { marks: 'Bookmarks', history: 'History', downloads: 'Downloads', jobs: 'Applications', mail: 'Mail', claude: 'AI', look: 'Look' };
 const dockEls = { left: h('aside', { class: 'dock', 'data-side': 'left', hidden: '' }), right: h('aside', { class: 'dock', 'data-side': 'right', hidden: '' }) };
 const dockGrips = { left: h('div', { class: 'dockgrip', 'data-side': 'left', title: 'Drag to resize', hidden: '' }), right: h('div', { class: 'dockgrip', 'data-side': 'right', title: 'Drag to resize', hidden: '' }) };
 document.body.append(dockEls.left, dockEls.right, dockGrips.left, dockGrips.right);
@@ -4261,6 +4276,28 @@ let stageMsg = () => {};
 api.on('stage', (m) => stageMsg(m));
 document.addEventListener('visibilitychange', () => !document.hidden && tasksDraw());
 api.on('chat', (ev) => {
+  // A task run by a connected AI provider (ai.js): its answer and steps land on the task it belongs to.
+  if (ev.t === 'task') {
+    const t = tasksAll().find((x) => x.group && x.group.key === ev.group);
+    if (!t) return;
+    if (ev.k === 'text') {
+      t.said = (t.said || '') + (ev.s || '');
+      t.busy = true;
+    } else if (ev.k === 'tool') {
+      t.steps.push({ at: Date.now(), n: -Date.now() - Math.random(), verb: ev.s || 'Working', what: '', how: '', error: '' });
+    } else if (ev.k === 'done') {
+      t.busy = false;
+      t.end = t.end || 'done';
+      t.endAt = Date.now();
+    } else if (ev.k === 'error') {
+      t.busy = false;
+      t.end = 'failed';
+      t.endAt = Date.now();
+      t.said = (t.said ? t.said + '\n\n' : '') + (ev.s || 'Something went wrong.');
+    }
+    taskSave();
+    return taskDraw();
+  }
   if (ev.t === 'hands') {
     const i = hands.findIndex((x) => x.n === ev.n);
     if (i >= 0) hands[i] = { ...hands[i], ...ev, at: Date.now() };
@@ -4376,6 +4413,21 @@ function taskStep(ev) {
 // att: what mediaTray's take() gave (pictures and videos saved in the profile), or nothing
 async function claudeTask(text, att) {
   const files = att && att.note ? '\n\n' + att.note : '';
+  // A connected AI provider runs the task itself with the same Kani tools (ai.js): no T3, no Claude Code.
+  const prov = S.settings.aiTaskProvider || S.settings.aiProvider;
+  if (prov) {
+    const color = taskColour();
+    const label = String(S.settings.aiTaskModel || S.settings.aiModel || 'AI').replace(/^.*\//, '').slice(0, 20);
+    const group = { key: 't' + Date.now().toString(36).slice(-5), label: label + ' · ' + text.split(/\s+/).slice(0, 4).join(' '), color, mode: taskWhere() };
+    api.send('claude:group', group);
+    const t = (task = taskShown = { thread: '', project: '', text, att: att && att.names.length ? att.names : undefined, by: null, group, busy: true, said: '', end: '', at: Date.now(), steps: [], tab: 0 });
+    tasksAll().unshift(t);
+    taskDraw();
+    taskPanel();
+    const r = await api.invoke('ai:task', { text: text + files, group: group.key, provider: prov });
+    if (!r || r.error) Object.assign(t, { busy: false, end: 'failed', endAt: Date.now(), said: (r && r.error) || 'Could not start.' }), taskSave(), taskDraw();
+    return;
+  }
   if (!t3Projects.length) t3Projects = (await api.invoke('t3', { do: 'projects' })) || [];
   const p = pageProj();
   if (!p) return (await openSheet('claude'), say('Kani chats is not a T3 project here, so the task went to the panel instead.'), claudeAsk(text + files));
@@ -4385,7 +4437,7 @@ async function claudeTask(text, att) {
   const by = pickKnown ? pickFit(pickKnown, S.settings.claudeTask || S.settings.claude) : null;
   // its own group (or window): a key, the model and a few words of the task, a colour no other group has now
   const color = taskColour();
-  const short = by ? shortModel(pickName(by)[1]) : 'Claude';
+  const short = by ? shortModel(pickName(by)[1]) : 'AI';
   const group = { key: 't' + Date.now().toString(36).slice(-5), label: short + ' · ' + text.split(/\s+/).slice(0, 4).join(' '), color, mode: taskWhere() };
   api.send('claude:group', group);
   const note =
@@ -4416,6 +4468,17 @@ function claudeOpen() {
   if (claudeView === 'tasks' && isOpen('claude')) return claudeShow('page');
   claudeView = 'page';
   openSheet('claude');
+}
+// The AI menu's "Ask about this page": open the panel and actually ask about it. The page's title, address and words
+// travel with the message (main.js, aiPageContext), so a provider that does not call read still sees where he came from.
+async function askThisPage() {
+  const known = await pickLoad();
+  const real = known && known.accounts ? known.accounts.filter((a) => !a.fallback) : [];
+  if (!real.length) return window.KaniAI && window.KaniAI.open();
+  claudeView = 'page';
+  if (isOpen('claude')) claudeShow('page');
+  else await openSheet('claude');
+  setTimeout(() => claudeAsk('What is on this page? Summarise it briefly and name the main things I can do here.'), 80);
 }
 // Each task is asked after on its own (one timer for all of them stopped the older task's when a new one started).
 async function taskCheck(t) {
@@ -4581,17 +4644,17 @@ function claudeGlow() {
   const b = $('#b-claude');
   const on = talking || tasksAll().some(working) || hands.some((x) => x.live);
   b.classList.toggle('glow', on);
-  b.title = on ? 'Claude is working. Click for its tasks, or to stop it' : 'Claude: ask about this page, give a task, see tasks, turn it on or off';
+  b.title = on ? 'The AI is working. Click for its tasks, or to stop it' : 'AI: ask about this page, give a task, see tasks, turn it on or off';
 }
 function claudeMenu() {
   const run = tasksAll().filter(working).length;
   const on = S.settings.claudeHands !== false;
   menu([
-    ['Ask about this page', () => claudeOpen(), 'Ctrl+E'],
+    ['Ask about this page', () => askThisPage(), 'Ctrl+E'],
     ['Give a task…', () => openBar('claude'), 'Ctrl+Shift+E'],
     ['Tasks', () => taskPanel(), run ? run + ' working' : tasksAll().length ? '' : 'none yet'],
     '-',
-    ['Your browser for Claude', () => api.send('settings:set', { claudeHands: !on }), on ? 'On' : 'Off'],
+    ['Your browser for the AI', () => api.send('settings:set', { claudeHands: !on }), on ? 'On' : 'Off'],
     run || talking || hands.some((x) => x.live) ? ['Stop every model now', () => api.send('claude:halt'), 'Pause'] : null,
   ]);
 }
@@ -4606,15 +4669,15 @@ function taskDraw() {
   const now = task.steps[task.steps.length - 1];
   const doing = taskPaused(task) ? 'Paused: ' + task.text : working(task) ? (task.wait ? 'Needs you: ' + task.wait : now ? now.verb + ' ' + now.what : 'Starting: ' + task.text) : task.end === 'failed' ? task.said : task.end === 'stopped' ? 'Stopped: ' + task.text : 'Done: ' + (task.said.replace(/\s+/g, ' ') || task.text);
   el.className = working(task) ? 'busy' : task.end === 'failed' ? 'bad' : 'done';
-  el.title = working(task) ? 'Claude is doing: ' + task.text + '\nClick to watch it' : 'Click to see the task';
+  el.title = working(task) ? 'The AI is doing: ' + task.text + '\nClick to watch it' : 'Click to see the task';
   el.onclick = () => ((taskShown = task), taskPanel());
-  const end = h('button', { class: 'end', title: working(task) ? 'Stop Claude (Pause does this from any app)' : 'Close' }, working(task) ? 'Stop' : '×');
+  const end = h('button', { class: 'end', title: working(task) ? 'Stop the AI (Pause does this from any app)' : 'Close' }, working(task) ? 'Stop' : '×');
   end.onclick = (e) => {
     e.stopPropagation();
     if (working(task)) api.send('claude:halt');
     else (task = null), taskDraw();
   };
-  el.replaceChildren(h('span', { class: 'dot' }), h('span', { class: 'who' }, 'Claude'), h('span', { class: 'doing' }, doing), end);
+  el.replaceChildren(h('span', { class: 'dot' }), h('span', { class: 'who' }, 'AI'), h('span', { class: 'doing' }, doing), end);
 }
 let t3Poll = 0;
 let t3Projects = []; // T3's projects, kept so the list shows at once the next time
@@ -4643,6 +4706,10 @@ const pickModel = (known, id) => {
   return null;
 };
 let pickKnown = null; // chat:opts, once
+window.addEventListener('kani-ai-changed', () => {
+  pickKnown = null;
+  if (homeEl && !homeEl.hidden) showHome(true);
+});
 const pickLoad = async () => pickKnown || (pickKnown = (await api.invoke('chat:opts')) || null);
 const pickName = (by) => {
   const a = pickAcct(pickKnown, by && by.acct);
@@ -5036,14 +5103,14 @@ function buildClaude(root) {
     if (!log.isConnected && ui !== 'claude' && !isDocked('claude')) return;
     const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     log.replaceChildren(
-      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project && !isPageProj(t3Projects.find((p) => p.id === where.project)) ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'Claude sees the tab you are on when you ask about it, rings the thing to press, and can open pages, click and type in tabs of its own while you watch. Pause stops it from anywhere.' + (pageProj() ? ' Every page chat is kept in T3 under Kani chats.' : ''))]),
+      ...(talk.length ? [] : [h('p', { class: 'hint' }, where.project && !isPageProj(t3Projects.find((p) => p.id === where.project)) ? 'A chat here is a T3 chat: it shows in T3 under this project, and you can carry on there or here.' : 'The AI sees the tab you are on when you ask about it, rings the thing to press, and can open pages, click and type in tabs of its own while you watch. Pause stops it from anywhere.' + (pageProj() ? ' Every page chat is kept in T3 under Kani chats.' : ''))]),
       ...talk.map((m, i) =>
         m.who === 'work' ? laneWork(m, i === talk.length - 1) : m.who === 'helper' ? laneHelper(m) : m.who === 'event' ? h('p', { class: 'note lane-event' }, m.text) :
         h(
           'div',
           { class: 'say ' + m.who },
           m.who === 'claude' && m.notes.length ? h('p', { class: 'note' }, m.notes.join(', ') + (talking && i === talk.length - 1 && !m.text ? '…' : '')) : '',
-          h('p', { class: 'name' }, m.who === 'me' ? 'You' : 'Claude'),
+          h('p', { class: 'name' }, m.who === 'me' ? 'You' : 'AI'),
           m.files && m.files.length ? h('div', { class: 'tray' }, ...m.files.map((f) => h('div', { class: 'chip', title: f.name }, thumbOf(f)))) : '',
           m.text ? h('div', { class: 'md' }, ...mdNodes(m.who === 'me' ? cleanSent({ ...m, files: m.files || m.pics }) : m.text)) : talking && i === talk.length - 1 && !m.notes.length && !(m.pics && m.pics.length) ? h('p', { class: 'note' }, 'Thinking…') : '',
           lanePics(m.pics),
@@ -5065,7 +5132,7 @@ function buildClaude(root) {
     fill.hidden = !used || !!where.project;
     if (used) {
       fill.textContent = (used >= 1000 ? Math.round(used / 1000) + 'k' : used) + ' · ' + Math.max(1, Math.round((used / room) * 100)) + '%';
-      fill.title = `The conversation takes ${used.toLocaleString()} of ${room.toLocaleString()} tokens Claude can hold. New starts empty.`;
+      fill.title = `The conversation takes ${used.toLocaleString()} of ${room.toLocaleString()} tokens the AI can hold. New starts empty.`;
     }
   };
   const fill = h('span', { class: 'fill', hidden: '' });
@@ -5090,7 +5157,10 @@ function buildClaude(root) {
   const modelName = (id) => (pickModel(known, id) || {}).name || id;
   // This page's chats stay on Claude (Kani chats' lock is Claude Code's own); Antigravity and Codex run tasks there.
   const pageNow = () => !where.project || !!(pageProj() && pageProj().id === where.project);
-  const eff = () => (pageNow() && !(pickAcct(known, now.acct) || {}).claude ? pickFit(known, now, true) : now);
+  const eff = () => {
+    const here_ = pickAcct(known, now.acct) || {};
+    return pageNow() && !here_.claude && !here_.ai ? pickFit(known, now, true) : now;
+  };
   // The limit that has run out for this account and model, if one has. A limit named after a model counts only for it.
   const outOf = (acct, model) => {
     const u = (left || []).find((x) => x.id === acct);
@@ -5138,7 +5208,7 @@ function buildClaude(root) {
     rail.replaceChildren(
       ...known.accounts.map((a) => {
         const gone = outOf(a.id, now.model);
-        const tasksOnly = !a.claude && pageNow();
+        const tasksOnly = !a.claude && !a.ai && pageNow();
         return h('button', { class: (a.id === now.acct ? 'on' : '') + (gone ? ' out' : '') + (tasksOnly ? ' off' : ''), title: tasksOnly ? a.name + ' runs tasks (Ctrl+Shift+E); chats about this page stay on Claude for now' : gone ? `${a.name}: none left for ${modelName(now.model)}` : a.name, onclick: () => setPick('acct', a.id) }, monogram(a.name));
       }),
     );
@@ -5149,7 +5219,7 @@ function buildClaude(root) {
       h('div', { class: 'head' }, 'Reasoning', h('i', null, modelName(now.model))),
       ...EFFORT.filter(([v]) => levels.includes(v)).map(([v, label]) => h('button', { class: 'pm' + (v === now.effort ? ' on' : ''), onclick: () => setPick('effort', v) }, h('span', null, label), v === 'medium' ? h('i', null, 'Default') : '', v === now.effort ? ico('check') : '')),
       levels.length ? '' : h('p', { class: 'note' }, 'This model has no reasoning levels.'),
-      !nowAcct.claude && pageNow() ? h('p', { class: 'note' }, nowAcct.name + ' runs your tasks (Ctrl+Shift+E). Chats about this page stay on ' + modelName(eff().model) + ' for now.') : '',
+      !nowAcct.claude && !nowAcct.ai && pageNow() ? h('p', { class: 'note' }, nowAcct.name + ' runs your tasks (Ctrl+Shift+E). Chats about this page stay on ' + modelName(eff().model) + ' for now.') : '',
     );
     leftBox.replaceChildren(
       ...known.accounts.map((a) => {
@@ -5222,9 +5292,9 @@ function buildClaude(root) {
         'div',
         { class: 'head' },
         h('span', null, 'Your browser'),
-        h('span', { class: 'state' }, !on ? 'Claude only reads and points' : live ? 'Claude is using it' : hands.length ? 'Last used ' + ago(hands[0].at) : 'Claude can open, click and type'),
-        h('button', { class: 'opt live', title: 'Pop out live view: a small window that stays on top and shows the tab Claude is working in', onclick: () => api.send('agent:pip') }, liveIcon(), 'Live view'),
-        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop Claude opening, clicking and typing in tabs (Pause does this from any app)' : 'Let Claude open, click and type in tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
+        h('span', { class: 'state' }, !on ? 'The AI only reads and points' : live ? 'The AI is using it' : hands.length ? 'Last used ' + ago(hands[0].at) : 'The AI can open, click and type'),
+        h('button', { class: 'opt live', title: 'Pop out live view: a small window that stays on top and shows the tab the AI is working in', onclick: () => api.send('agent:pip') }, liveIcon(), 'Live view'),
+        h('button', { class: 'opt' + (on ? ' sel' : ''), title: on ? 'Stop the AI opening, clicking and typing in tabs (Pause does this from any app)' : 'Let the AI open, click and type in tabs', onclick: () => api.send('settings:set', { claudeHands: !on }) }, on ? 'On' : 'Off'),
       ),
       ...hands.map((x) =>
         h(
@@ -5783,7 +5853,7 @@ function buildLook() {
     ['Tile a tab beside this one', 'Shift+click it'], ['Open a link behind this tab', 'Middle click'],
     ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+N'],
     ['Look and settings (this panel)', 'Ctrl+,', 'look'], ['Mail', 'Ctrl+M', 'mail'], ['Bookmarks', 'Ctrl+B'], ['Bookmark this page', 'Ctrl+D'], ['History, search what you read', 'Ctrl+H'],
-    ['Downloads', 'Ctrl+J'], ['Applications', 'Ctrl+Shift+J'], ['AI Dashboard, ask Claude about this page', 'Ctrl+E', 'claude'], ['Give Claude a task', 'Ctrl+Shift+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
+    ['Downloads', 'Ctrl+J'], ['Applications', 'Ctrl+Shift+J'], ['AI Dashboard, ask the AI about this page', 'Ctrl+E', 'claude'], ['Give the AI a task', 'Ctrl+Shift+E'], ['Proton Pass', 'Ctrl+Shift+X'], ['Emoji, typed where you are typing', 'Ctrl+.'],
     ['Find on page', 'Ctrl+F', 'find'], ['Reload', 'Ctrl+R', 'reload'], ['Back', 'Alt+Left', 'back'], ['Forward', 'Alt+Right', 'forward'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
     ['Whole screen', 'F11'], ['Compact: the tab bar out of sight', 'Ctrl+Shift+S', 'compact'], ['Desktop and phone side by side', 'Ctrl+Shift+M', 'twin'],
     ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
@@ -6340,6 +6410,30 @@ function listsBox(set) {
 // The two halves of the panel. Look: the surface, the colour pad with Roll under it, the look's colours by name, and
 // behind Adjust the sliders that tune a look without changing it; the looks to pick from beside (wide) or under it.
 // Settings: [key, name, rows] for each group. A row is a name, one plain line, and its control; hairlines between.
+// Settings > AI: the providers connected to the panel, which one is in use, and the way back to the wizard.
+function drawAISettings(box) {
+  const paint = (list, active) => {
+    const buttons = (p) => [
+      h('button', { class: 'opt' + (active === p.id ? ' sel' : ''), title: active === p.id ? 'The panel and tasks use this AI' : 'Use this AI in the panel and for tasks', onclick: async () => { await api.invoke('ai:active', { provider: p.id, model: p.model || (p.models || [])[0] || '' }); drawAISettings(box); window.dispatchEvent(new CustomEvent('kani-ai-changed')); } }, active === p.id ? 'In use' : 'Use'),
+      h('button', { class: 'opt', title: 'Change its address, key or model', onclick: () => window.KaniAI && window.KaniAI.open({ provider: p.id }) }, 'Edit'),
+      h('button', { class: 'opt', title: 'Forget this AI and its key', onclick: async () => { await api.invoke('ai:remove', p.id); drawAISettings(box); window.dispatchEvent(new CustomEvent('kani-ai-changed')); } }, 'Remove'),
+    ];
+    box.replaceChildren(
+      h('div', { class: 'srow' }, h('div', { class: 'stxt' }, h('b', null, 'Connect an AI'), h('span', null, 'The panel and its tasks can use DeepSeek, OpenRouter, Groq, a local model, OpenCode, or any OpenAI-compatible endpoint. Keys stay on this PC.')), h('div', { class: 'sctl' }, h('button', { class: 'opt', title: 'Walk through connecting an AI', onclick: () => window.KaniAI && window.KaniAI.open() }, 'Connect…'))),
+      ...(list.length
+        ? list.map((p) =>
+            h('div', { class: 'srow' }, h('div', { class: 'stxt' }, h('b', null, p.name), h('span', null, (p.kind === 'opencode' ? 'OpenCode' : p.baseUrl || 'OpenAI-compatible') + (p.model ? ' · ' + p.model : ''))), h('div', { class: 'sctl' }, ...buttons(p))),
+          )
+        : [h('div', { class: 'srow' }, h('div', { class: 'stxt' }, h('b', null, 'No AI connected yet'), h('span', null, 'The panel still uses Claude Code. Connect one to pick it in the model list under the message box.')))]),
+    );
+  };
+  api
+    .invoke('ai:providers')
+    .then((r) => paint((r && r.providers) || [], (r && r.active) || ''))
+    .catch(() => paint([], ''));
+}
+window.addEventListener('kani-ai-changed', () => document.querySelectorAll('.ai-box').forEach(drawAISettings));
+
 function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl) {
   const row = (name, note, ...ctl) => h('div', { class: 'srow' }, h('div', { class: 'stxt' }, h('b', null, name), note && h('span', null, note)), h('div', { class: 'sctl' }, ctl));
   const btn = (label, onclick, title) => h('button', { class: 'opt', title, onclick }, label);
@@ -6562,6 +6656,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         h('div', { class: 'sctl' }, h('button', { class: 'opt', title: 'A named set of tabs and sign-ins of its own', onclick: () => api.send('ws:do', { op: 'new' }) }, 'New container…'))),
       h('div', { class: 'sblock' }, containerBox),
     ]],
+    ['ai', 'AI', [(() => { const b = h('div', { class: 'sblock ai-box' }); drawAISettings(b); return b; })()]],
     ['shields', 'Shields', [
       row('Shields', 'Blocks trackers and ads, strips tracking from addresses, moves pages to https, and trims what sites can learn about this PC.', seg('shields', [[true, 'On'], [false, 'Off']])),
       h('div', { class: 'sblock' }, ...listsBox(set)),
@@ -6789,16 +6884,16 @@ function buildAbout() {
       ['Ad and tracker blocking', 'The shield shows what it blocked on this site and can pause it there.', ''],
       ['Locked pages', 'Every page runs in its own box. Camera, microphone, location and notifications are refused unless you allow them. No telemetry, no sync.', ''],
     ]],
-    ['Claude', [
-      ['Ask about this page', 'Claude reads and looks at the page, rings what to press, and can open pages, click and type in tabs of its own.', 'Ctrl+E', go(() => claudeOpen())],
-      ['Give a task', 'Say what to do and pick the model and reasoning (Claude, or Gemini through Antigravity). It works in tabs of its own while you watch its cursor.', 'Ctrl+Shift+E', go(() => openBar('claude'))],
+    ['AI', [
+      ['Ask about this page', 'The AI reads and looks at the page, rings what to press, and can open pages, click and type in tabs of its own.', 'Ctrl+E', go(() => claudeOpen())],
+      ['Give a task', 'Say what to do and pick the model and reasoning (a connected AI such as DeepSeek or OpenCode, or Claude through T3). It works in tabs of its own while you watch its cursor.', 'Ctrl+Shift+E', go(() => openBar('claude'))],
       ['Tab group or own window', 'Each task’s tabs sit together under a label with the model and task, in their own colour, or in a Kani window of their own.', 'In the task bar'],
       ['Tasks', 'Start a task and watch every agent: its steps, a live picture of its tab, and its own Steer, Pause, Stop and Focus.', '', go(() => taskPanel())],
       ['Hub', 'Every task and page chat in one list: open one to read it, steer it, pause or stop it, or open it full page.', '', go(async () => (await taskPanel(), claudeShow('docs')))],
       ['It asks first', 'Before anything that sends, posts, buys or deletes, and before using one of your own tabs. It never types a password; sign-ins are yours.', ''],
-      ['Stop everything', 'Pause or Scroll Lock, from any app, stops every model at once. Your browser On and Off sits in the Claude panel.', 'Pause'],
+      ['Stop everything', 'Pause or Scroll Lock, from any app, stops every model at once. Your browser On and Off sits in the AI panel.', 'Pause'],
       ['Off-limits sites', 'Banks, payments, crypto and password sites stay closed until you press Allow on the panel line.', ''],
-      ['Pictures', 'Claude can list a page’s pictures and save them at full size into Downloads\\Claude.', ''],
+      ['Pictures', 'The AI can list a page’s pictures and save them at full size into Downloads\\Claude.', ''],
     ]],
     ['Mail', [
       ['One inbox', 'Every account together, each with its nickname and colour.', 'Ctrl+M', go(() => openMail())],
@@ -6813,7 +6908,7 @@ function buildAbout() {
       ['Websites take the colours', 'Pages are tinted to the look; the site menu switches a site to Off, Tint or Reader.', ''],
       ['Panels', 'Float, dock left or right, or fill the window. Drag a panel’s top to an edge to dock it.', ''],
       ['Sounds', 'Off, Quiet, Normal or Loud.', ''],
-      ['Claude panel text', 'Bigger and smaller with Ctrl and the wheel while the pointer is in the panel.', 'Ctrl + and −'],
+      ['AI panel text', 'Bigger and smaller with Ctrl and the wheel while the pointer is in the panel.', 'Ctrl + and −'],
     ]],
   ];
   const box = h('input', { class: 'filter', placeholder: 'Find a feature or a key', spellcheck: 'false' });
@@ -7365,6 +7460,18 @@ new ResizeObserver(() => {
 }).observe(stage);
 
 api.send('ui:ready');
+
+// First start with no AI connected: offer the wizard once (it has "Keep Claude Code" and "Skip for now").
+setTimeout(() => {
+  if (!S || S.settings.aiFirstRun || !window.KaniAI) return;
+  api
+    .invoke('ai:providers')
+    .then((r) => {
+      api.send('settings:set', { aiFirstRun: true });
+      if (r && !(r.providers || []).length) window.KaniAI.open();
+    })
+    .catch(() => {});
+}, 2500);
 
 /* ---------- sounds for everything you touch ---------- */
 
@@ -8059,7 +8166,7 @@ function claudeZoom(by) {
   S.settings.claudeZoom = z;
   showClaudeZoom();
   api.send('settings:set', { claudeZoom: z });
-  say('Claude ' + Math.round(z * 100) + '%');
+  say('AI ' + Math.round(z * 100) + '%');
 }
 window.addEventListener('wheel', (e) => {
   if (!e.ctrlKey || !e.target.closest || !e.target.closest('.claude')) return;
