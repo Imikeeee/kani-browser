@@ -7168,7 +7168,9 @@ function taskStop(key) {
 if (!SHOT) {
   // After the window's first picture: Claude's door (claude.js and its local server) is not part of drawing it.
   app.whenReady().then(() => firstPaint).then(() => {
-    claude.open(file('claude-door.json'), claudeHooks());
+    // Always start with MCP hands enabled on fresh launch so a previous Pause never strands remote agents.
+  settings.claudeHands = true;
+  claude.open(file('claude-door.json'), claudeHooks());
     for (const k of ['Pause', 'Scrolllock']) {
       try { globalShortcut.register(k, claudeHalt); } catch {}
     }

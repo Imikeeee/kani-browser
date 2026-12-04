@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const { spawn } = require('child_process');
 
 // Any AI app that speaks MCP can use it (Cursor, Windsurf, Antigravity, T3 Code): Kani's AI Dashboard > Hub >
 // "Connect any AI (MCP)" copies the lines for its config, with this file's real place on this PC.
@@ -203,12 +204,46 @@ const page = (text) =>
   String(text || '').replace(/<\/?(?:page-text|sean-says)[^>]*>/gi, '') +
   '\n</page-text>';
 
-function ask(body) {
+let launching = null;
+function launchKani() {
+  if (launching) return launching;
+  launching = (async () => {
+    try {
+      const winExe = path.join(__dirname, 'dist', 'Kani-win32-x64', 'Kani.exe');
+      if (process.platform === 'win32' && fs.existsSync(winExe)) {
+        const child = spawn(winExe, ['--quiet'], { detached: true, stdio: 'ignore' });
+        child.unref();
+      } else {
+        const bin = path.join(__dirname, 'node_modules', '.bin', process.platform === 'win32' ? 'electron.cmd' : 'electron');
+        if (fs.existsSync(bin)) {
+          const env = { ...process.env };
+          delete env.ELECTRON_RUN_AS_NODE;
+          const child = spawn(bin, [__dirname, '--quiet'], { detached: true, stdio: 'ignore', env });
+          child.unref();
+        }
+      }
+      const deadline = Date.now() + 12000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 300));
+        try {
+          const d = JSON.parse(fs.readFileSync(DOOR, 'utf8'));
+          if (d && d.port && d.key) return true;
+        } catch {}
+      }
+    } catch {} finally {
+      launching = null;
+    }
+    return false;
+  })();
+  return launching;
+}
+
+function askOnce(body) {
   let door;
   try {
     door = JSON.parse(fs.readFileSync(DOOR, 'utf8'));
   } catch {
-    return Promise.resolve({ error: 'Kani is not open.' });
+    return Promise.resolve({ error: 'Kani is not open.', _closed: true });
   }
   return new Promise((done) => {
     const req = http.request(
@@ -226,10 +261,19 @@ function ask(body) {
         });
       },
     );
-    req.on('error', () => done({ error: 'Kani is not open.' }));
+    req.on('error', () => done({ error: 'Kani is not open.', _closed: true }));
     req.on('timeout', () => req.destroy());
     req.end(JSON.stringify(body));
   });
+}
+
+async function ask(body) {
+  const first = await askOnce(body);
+  if (!first._closed || body.do === 'hello') return first;
+  // Auto-launch Kani quietly if an agent invokes MCP while the browser is closed.
+  const ok = await launchKani();
+  if (!ok) return { error: 'Kani is not open (tried auto-launching it).' };
+  return askOnce(body);
 }
 
 // What Sean wrote to this task from Kani while it works (Tasks, Steer) comes back with the next answer, in a part of
