@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, Tray, globalShortcut, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage, webFrameMain } = require('electron');
+const { app, BrowserWindow, WebContentsView, Tray, Notification, globalShortcut, ipcMain, nativeTheme, Menu, clipboard, session, desktopCapturer, net, dialog, shell, screen, protocol, nativeImage, webFrameMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -94,7 +94,7 @@ else process.on('uncaughtException', (err) => {
   crashLogging = false;
 });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -1570,6 +1570,51 @@ ipcMain.on('page:peek', (e, r) => {
     if (near(p.link, 10) || near(p.box, 12) || near(gap, 4)) p.out = 0;
     else if (++p.out >= 5 && !arg('peekhold')) peekHide();
   }, 100);
+});
+
+let notifs = [];
+let notifSeq = 1;
+function pushNotif(n) {
+  if (!n || !n.who) return;
+  const host = String(n.host || hostOf(n.url) || '').toLowerCase();
+  if (host && (settings.notifMuted || []).includes(host)) return;
+  const item = {
+    id: notifSeq++,
+    site: String(n.site || host || 'Kani').slice(0, 40),
+    host,
+    project: String(n.project || host || '').slice(0, 80),
+    who: String(n.who || '').slice(0, 100),
+    body: String(n.body || '').slice(0, 260),
+    url: isWeb(n.url) ? n.url : '',
+    tabId: Number.isFinite(n.tabId) ? n.tabId : 0,
+    at: Date.now(),
+    unread: true,
+  };
+  notifs.unshift(item);
+  if (notifs.length > 60) notifs.length = 60;
+  const unread = notifs.filter((x) => x.unread).length;
+  const mode = settings.notifMode || 'bell';
+  each((w) => w.win.webContents.send('cmd', 'notif', { item, unread, mode }));
+  if (mode === 'desktop' && Notification.isSupported()) {
+    try {
+      const osn = new Notification({ title: `${item.who} (${item.site})`, body: item.body || item.project });
+      osn.on('click', () => {
+        if (item.tabId && tabs.has(item.tabId)) activate_(item.tabId);
+        else if (item.url) createTab(item.url);
+      });
+      osn.show();
+    } catch {}
+  }
+}
+ipcMain.on('page:notify', (e, d) => {
+  if (!d || typeof d !== 'object') return;
+  const tabEntry = [...tabs.entries()].find(([, t]) => t.view && !t.view.webContents.isDestroyed() && t.view.webContents === e.sender);
+  const tabId = tabEntry ? tabEntry[0] : 0;
+  const t = tabEntry ? tabEntry[1] : null;
+  if (t && t.w && t.w.private) return;
+  const url = (t && t.url) || d.url || '';
+  const host = hostOf(url) || String(d.host || '');
+  pushNotif({ site: host.split('.')[0] || 'Web', host, project: (t && t.title) || host, who: d.title || host, body: d.body || '', url, tabId });
 });
 
 let syncScroll = false;
@@ -4993,6 +5038,33 @@ function setupIpc() {
       undo: jobGone ? jobGone.j.company : '',
       here: !!k && !jobs.some((j) => j.key === k),
     };
+  });
+  handle('notifs:list', () => ({ items: notifs, unread: notifs.filter((x) => x.unread).length }));
+  on('notifs:do', (m = {}) => {
+    if (m.op === 'read') {
+      const it = notifs.find((x) => x.id === m.id);
+      if (it) it.unread = false;
+    } else if (m.op === 'read-all') {
+      notifs.forEach((x) => (x.unread = false));
+    } else if (m.op === 'dismiss') {
+      notifs = notifs.filter((x) => x.id !== m.id);
+    } else if (m.op === 'clear') {
+      notifs = [];
+    } else if (m.op === 'mute' && m.host) {
+      const h = String(m.host).toLowerCase();
+      settings.notifMuted = [...new Set([...(settings.notifMuted || []), h])];
+      notifs = notifs.filter((x) => x.host !== h);
+      saveSettings();
+    } else if (m.op === 'open') {
+      const it = notifs.find((x) => x.id === m.id);
+      if (it) {
+        it.unread = false;
+        if (it.tabId && tabs.has(it.tabId)) activate_(it.tabId);
+        else if (it.url) createTab(it.url);
+      }
+    }
+    const unread = notifs.filter((x) => x.unread).length;
+    each((w) => w.win.webContents.send('cmd', 'notif', { unread, refresh: true }));
   });
   on('jobs:do', ({ id, act, text } = {}) => {
     const j = jobs.find((x) => x.id === id);

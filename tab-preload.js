@@ -588,4 +588,24 @@ if (window.top === window) {
     e.preventDefault();
     target.scrollBy({ left: dx * scrollSpeed, top: dy * scrollSpeed, behavior: 'auto' });
   }, { passive: false });
+
+  // Capture web Notification() calls from signed-in sites into Kani's Notification Center.
+  try {
+    contextBridge.exposeInMainWorld('__kaniNotify', (title, body) => {
+      ipcRenderer.send('page:notify', { title: String(title || '').slice(0, 120), body: String(body || '').slice(0, 260), url: location.href, host: location.hostname });
+    });
+    webFrame.executeJavaScript(`(() => {
+      if (window.__kaniNotifHooked || !window.Notification) return;
+      window.__kaniNotifHooked = true;
+      const Orig = window.Notification;
+      function KaniNotification(title, opts) {
+        try { window.__kaniNotify && window.__kaniNotify(title, opts && opts.body); } catch {}
+        return new Orig(title, opts);
+      }
+      KaniNotification.prototype = Orig.prototype;
+      Object.defineProperty(KaniNotification, 'permission', { get: () => Orig.permission });
+      KaniNotification.requestPermission = Orig.requestPermission.bind(Orig);
+      window.Notification = KaniNotification;
+    })()`).catch(() => {});
+  } catch {}
 }

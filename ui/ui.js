@@ -37,6 +37,7 @@ const hostOf = (u) => {
 let lookTab = 'look'; // Look (how Kani looks) or Settings (how it behaves): one at a time, never side by side
 let lookGo = null; // switches the Look panel last built to one of the two (its .el is that panel's body)
 const ICONS = {
+  bell: '<path d="M12.2 10.5c-.6-.7-1-1.5-1-3.1a3.2 3.2 0 1 0-6.4 0c0 1.6-.4 2.4-1 3.1-.3.3-.1.9.4.9h7.6c.5 0 .7-.6.4-.9z"/><path d="M6.6 13a1.6 1.6 0 0 0 2.8 0"/>',
   gear: '<path d="M6.9 3.4 7.1 1.8h1.8l.2 1.6 1.3.6 1.4-1 1.2 1.2-1 1.4.6 1.3 1.6.2v1.8l-1.6.2-.6 1.3 1 1.4-1.2 1.2-1.4-1-1.3.6-.2 1.6H7.1l-.2-1.6-1.3-.6-1.4 1L3 11.8l1-1.4-.6-1.3-1.6-.2V7.1l1.6-.2.6-1.3-1-1.4L4.2 3l1.4 1z"/><circle cx="8" cy="8" r="2"/>',
   back: '<path d="M10 3 5 8l5 5"/>',
   fwd: '<path d="m6 3 5 5-5 5"/>',
@@ -2370,7 +2371,7 @@ for (const grip of Object.values(dockGrips)) {
 
 /* ---------- sheets ---------- */
 
-const SHEET_BTN = { about: 'b-about', claude: 'b-claude', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', jobs: 'b-jobs', shield: 'b-shield', look: 'b-look' };
+const SHEET_BTN = { about: 'b-about', claude: 'b-claude', mail: 'b-mail', marks: 'b-marks', downloads: 'b-down', jobs: 'b-jobs', shield: 'b-shield', look: 'b-look', notifs: 'b-notifs' };
 // Points the sheet's transform origin at its toolbar button; false when that button isn't on screen.
 function fromButton(kind) {
   const b = document.getElementById(kind === 'look' && lookTab === 'settings' ? 'b-settings' : SHEET_BTN[kind] || '');
@@ -2417,8 +2418,9 @@ async function openSheet(kind, arg) {
   if (PLACEABLE[kind]) await buildPanel(kind, sheet, arg);
   else if (kind === 'about') buildAbout();
   else if (kind === 'shield') await buildShield();
+  else if (kind === 'notifs') await buildNotifs();
   else buildLook();
-  if (kind === 'shield' || ((kind === 'downloads' || kind === 'jobs') && placeOf(kind) === 'float')) sheet.removeAttribute('style');
+  if (kind === 'shield' || kind === 'notifs' || ((kind === 'downloads' || kind === 'jobs') && placeOf(kind) === 'float')) sheet.removeAttribute('style');
   else placeSheet();
   // Home stays fully in view and usable under the panel (the loop pad, the shelves); Esc or the button closes it.
   scrim.classList.toggle('through', homeUnder);
@@ -6979,6 +6981,7 @@ $('#b-marks').onclick = () => openSheet('marks');
 $('#b-claude').onclick = () => claudeMenu();
 $('#b-look').onclick = () => openLook('look');
 $('#b-settings').onclick = () => openLook('settings');
+$('#b-notifs').onclick = () => openSheet('notifs');
 // The emoji button keeps the cursor where it was (no focus taken), so a pick lands in the field you were in.
 $('#b-emoji').onpointerdown = (e) => e.preventDefault();
 $('#b-emoji').onclick = (e) => {
@@ -7047,6 +7050,7 @@ api.on('cmd', (name, a) => {
     shrink: () => growLink(a, true),
     sound: () => Sound.play(a),
     say: () => say(a),
+    notif: () => onNotifEvent(a),
     zoomkey: () => (inClaude() ? claudeZoom(a) : api.send('ui:zoom', a)),
     again: () => api.send('ui:ready'),
     // Compact: main watches the pointer over the pages. near: at the strip's edge; out: off the window.
@@ -7886,6 +7890,7 @@ const TOOL_ITEMS = [
   ['b-look', 'Look'],
   ['b-shield', 'Shields'],
   ['b-pass', 'Proton Pass'],
+  ['b-notifs', 'Notifications'],
   ['b-settings', 'Settings'],
   ['b-claude', 'AI Dashboard'],
 ];
@@ -7924,4 +7929,111 @@ if (toolsEl) {
     if (hidden.size) items.push(['Show all toolbar icons', () => save(new Set())]);
     return items;
   });
+}
+
+/* ---------- Notification Center (Bell Icon) ---------- */
+let ntFilter = 'All';
+let ntToastTimer = 0;
+const ntToast = h('div', { id: 'nt-toast', hidden: '' });
+document.body.append(ntToast);
+
+function setBellCount(n) {
+  const b = $('#b-notifs');
+  if (!b) return;
+  let dot = $('.nt-dot', b);
+  if (!n) {
+    if (dot) dot.remove();
+    return;
+  }
+  if (!dot) {
+    dot = h('span', { class: 'nt-dot' });
+    b.append(dot);
+  }
+  dot.textContent = n > 99 ? '99+' : String(n);
+}
+
+function onNotifEvent(ev) {
+  if (!ev) return;
+  if (typeof ev.unread === 'number') setBellCount(ev.unread);
+  if (ui === 'notifs') buildNotifs();
+  if (ev.item && ev.mode === 'toast') {
+    const it = ev.item;
+    ntToast.replaceChildren(
+      h('div', { class: 'nt-fav' }, (it.site || 'K').slice(0, 2)),
+      h('div', null, h('div', { class: 'nt-top' }, h('b', null, it.who), h('span', null, it.site)), h('div', { class: 'nt-body' }, it.body || it.project)),
+      h('button', { class: 'opt quiet', style: 'height:22px;padding:0 6px', onclick: (e) => (e.stopPropagation(), (ntToast.hidden = true)) }, '✕'),
+    );
+    ntToast.onclick = () => {
+      ntToast.hidden = true;
+      api.send('notifs:do', { op: 'open', id: it.id });
+    };
+    ntToast.hidden = false;
+    clearTimeout(ntToastTimer);
+    ntToastTimer = setTimeout(() => (ntToast.hidden = true), 4200);
+  }
+}
+
+async function buildNotifs() {
+  const res = await api.invoke('notifs:list').catch(() => ({ items: [], unread: 0 }));
+  const items = res.items || [];
+  setBellCount(res.unread || 0);
+  const mode = (S && S.settings && S.settings.notifMode) || 'bell';
+  const modeSeg = h('div', { class: 'seg' }, ...[['bell', 'Bell only'], ['toast', 'Toast'], ['desktop', 'Desktop']].map(([k, label]) =>
+    h('button', {
+      class: 'opt' + (mode === k ? ' sel' : ''),
+      onclick: () => {
+        if (S && S.settings) S.settings.notifMode = k;
+        api.send('settings:set', { notifMode: k });
+        buildNotifs();
+      },
+    }, label),
+  ));
+  const sites = ['All', ...new Set(items.map((x) => x.site))];
+  if (!sites.includes(ntFilter)) ntFilter = 'All';
+  const filters = h('div', { class: 'nt-filters' }, ...sites.map((s) =>
+    h('button', { class: ntFilter === s ? 'on' : '', onclick: () => ((ntFilter = s), buildNotifs()) }, s),
+  ));
+  const list = ntFilter === 'All' ? items : items.filter((x) => x.site === ntFilter);
+  const feed = h(
+    'div',
+    { class: 'nt-feed' },
+    ...(list.length
+      ? list.map((x) =>
+          h(
+            'div',
+            { class: 'nt-row' + (x.unread ? ' unread' : ''), onclick: () => (closeUi(), api.send('notifs:do', { op: 'open', id: x.id })) },
+            h('div', { class: 'nt-fav' }, (x.site || 'K').slice(0, 2)),
+            h(
+              'div',
+              null,
+              h('div', { class: 'nt-top' }, h('b', null, x.who), h('span', null, ago(x.at))),
+              h('div', { class: 'nt-ctx' }, x.site + (x.project && x.project !== x.site ? ' · ' + x.project : '')),
+              x.body ? h('div', { class: 'nt-body' }, x.body) : '',
+              h(
+                'div',
+                { class: 'nt-acts' },
+                h('button', { onclick: (e) => (e.stopPropagation(), api.send('notifs:do', { op: 'dismiss', id: x.id })) }, 'Dismiss'),
+                x.host ? h('button', { onclick: (e) => (e.stopPropagation(), api.send('notifs:do', { op: 'mute', host: x.host })) }, 'Mute ' + x.site) : '',
+              ),
+            ),
+          ),
+        )
+      : [h('div', { style: 'padding:28px 16px;text-align:center;color:var(--b2);font-size:13px' }, 'All caught up. Notifications from signed-in sites will appear here.')]),
+  );
+  sheet.replaceChildren(
+    h(
+      'header',
+      null,
+      h('h1', null, 'Notifications'),
+      h(
+        'div',
+        { style: 'display:flex;gap:6px' },
+        items.some((x) => x.unread) ? h('button', { class: 'opt quiet', style: 'height:26px;padding:0 8px;font-size:12px', onclick: () => api.send('notifs:do', { op: 'read-all' }) }, 'Mark all read') : '',
+        items.length ? h('button', { class: 'opt quiet', style: 'height:26px;padding:0 8px;font-size:12px', onclick: () => api.send('notifs:do', { op: 'clear' }) }, 'Clear') : '',
+      ),
+    ),
+    h('div', { class: 'nt-mode' }, h('span', null, 'Delivery'), modeSeg),
+    sites.length > 1 ? filters : '',
+    feed,
+  );
 }
