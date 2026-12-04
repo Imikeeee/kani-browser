@@ -87,9 +87,9 @@ async function lfmJson(model, system, user) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const AGENTS = [
-  { id: 'LFM-Scout', role: 'Research', color: '#2563eb', home: { x: 110, y: 120 }, kind: 'finding', angle: 'concrete technical insight or real-world advantage' },
-  { id: 'LFM-Critic', role: 'Stress Test', color: '#dc2626', home: { x: 470, y: 120 }, kind: 'hypothesis', angle: 'sharp engineering constraint, failure mode, or tradeoff' },
-  { id: 'LFM-Synth', role: 'Builder', color: '#059669', home: { x: 290, y: 360 }, kind: 'question', angle: 'actionable prototype experiment or next build step' },
+  { id: 'LFM-Scout', role: 'Research', color: '#2563eb', home: { x: 180, y: 120 }, park: { x: 478, y: 108 }, kind: 'finding', angle: 'concrete technical insight or real-world advantage' },
+  { id: 'LFM-Critic', role: 'Stress Test', color: '#dc2626', home: { x: 740, y: 120 }, park: { x: 1038, y: 108 }, kind: 'hypothesis', angle: 'sharp engineering constraint, failure mode, or tradeoff' },
+  { id: 'LFM-Synth', role: 'Builder', color: '#059669', home: { x: 460, y: 400 }, park: { x: 758, y: 388 }, kind: 'question', angle: 'actionable prototype experiment or next build step' },
 ];
 
 async function run() {
@@ -110,26 +110,27 @@ async function run() {
         agent: a.id,
         role: `${a.role} · ${model.split(':')[0]}`,
         color: a.color,
-        x: a.home.x + 80,
-        y: a.home.y + 20,
+        x: a.park.x,
+        y: a.park.y,
         status: 'thinking',
-        thought: `Analyzing "${topic.slice(0, 42)}"…`,
+        thought: `Thinking locally on "${topic.slice(0, 36)}"…`,
       }),
     ),
   );
+  await sleep(650);
 
   // Stage 2: Parallel first-pass findings from all 3 local LFM instances
   const created = [];
   await Promise.all(
     AGENTS.map(async (a, idx) => {
-      await sleep(idx * 250);
+      await sleep(idx * 450);
       const { data, ms, tps } = await lfmJson(
         model,
-        `You are ${a.id} (${a.role}), one of 3 local Liquid Foundation Model agents collaborating on a spatial whiteboard. Respond ONLY with valid JSON: {"title":"<=8 word punchy headline","body":"1-2 crisp sentences, plain direct engineering voice, zero hype"}`,
+        `You are ${a.id} (${a.role}), one of 3 local Liquid Foundation Model agents collaborating on a spatial whiteboard. Respond ONLY with valid JSON: {"title":"<=7 word punchy headline","body":"1-2 crisp sentences, plain direct engineering voice, zero hype"}`,
         `Topic: ${topic}\nYour angle: ${a.angle}. Return JSON with title and body.`,
       );
-      const title = String(data.title || `${a.role} take on ${topic.slice(0, 36)}`).slice(0, 100);
-      const body = String(data.body || 'Evaluating local edge constraints and latency tradeoffs.').slice(0, 400);
+      const title = String(data.title || `${a.role} take on ${topic.slice(0, 36)}`).slice(0, 90);
+      const body = String(data.body || 'Evaluating local edge constraints and latency tradeoffs.').slice(0, 320);
       const pin = await kani({
         do: 'board_pin',
         agent: a.id,
@@ -143,40 +144,46 @@ async function run() {
         thought: `Pinned (${tps || '?'} tok/s local)`,
       });
       if (pin.card) created[idx] = pin.card;
+      // Park cursor cleanly outside the card's top-right edge so it never covers card text
+      await kani({ do: 'board_cursor', agent: a.id, role: `${a.role} · ${tps ? tps + ' tok/s' : 'local'}`, color: a.color, x: a.park.x, y: a.park.y, status: 'pinned', thought: '' });
       console.log(`[${a.id}] pinned "${title}" (${ms}ms, ${tps} tok/s)`);
     }),
   );
 
-  await sleep(600);
+  await sleep(800);
 
-  // Stage 3: Cross-pollination — each agent reads the board, glides to another agent's card, replies & connects
+  // Stage 3: Cross-pollination — each agent reads the board, glides beside another agent's card, replies & connects
   const snap = await kani({ do: 'board_read' });
   const c0 = created[0], c1 = created[1], c2 = created[2];
 
   if (c0 && c1) {
-    await kani({ do: 'board_cursor', agent: AGENTS[1].id, color: AGENTS[1].color, x: c0.x + 220, y: c0.y + 40, status: 'reading', thought: `Reviewing ${AGENTS[0].id}'s finding…` });
+    await kani({ do: 'board_cursor', agent: AGENTS[1].id, color: AGENTS[1].color, x: c0.x + 300, y: c0.y + 85, status: 'reading', thought: `Reading ${AGENTS[0].id}'s finding…` });
+    await sleep(500);
     const { data, tps } = await lfmJson(
       model,
-      `You are ${AGENTS[1].id} replying to ${AGENTS[0].id}'s card on a shared engineering board. Respond ONLY with valid JSON: {"reply":"1 sharp sentence building on or stress-testing their card","edgeLabel":"2-3 word link label"}`,
+      `You are ${AGENTS[1].id} replying to ${AGENTS[0].id}'s card on a shared engineering board. Respond ONLY with valid JSON: {"reply":"1 sharp sentence building on or stress-testing their card","edgeLabel":"1-2 word link label"}`,
       `Their card: "${c0.title}" — ${c0.body}\nYour card: "${c1.title}" — ${c1.body}`,
     );
     await kani({ do: 'board_reply', cardId: c0.id, agent: AGENTS[1].id, color: AGENTS[1].color, text: String(data.reply || 'Good catch, stress-testing the memory ceiling next.').slice(0, 260) });
-    await kani({ do: 'board_connect', from: c0.id, to: c1.id, label: String(data.edgeLabel || 'tradeoff').slice(0, 28), agent: AGENTS[1].id });
+    await kani({ do: 'board_connect', from: c0.id, to: c1.id, label: String(data.edgeLabel || 'tradeoff').slice(0, 18), agent: AGENTS[1].id });
+    await kani({ do: 'board_cursor', agent: AGENTS[1].id, color: AGENTS[1].color, x: AGENTS[1].park.x, y: AGENTS[1].park.y, status: 'idle', thought: '' });
     console.log(`[${AGENTS[1].id}] replied to ${AGENTS[0].id} (${tps} tok/s)`);
   }
 
-  await sleep(500);
+  await sleep(700);
 
   if (c1 && c2 && c0) {
-    await kani({ do: 'board_cursor', agent: AGENTS[2].id, color: AGENTS[2].color, x: c1.x + 220, y: c1.y + 50, status: 'reading', thought: `Synthesizing Scout + Critic…` });
+    await kani({ do: 'board_cursor', agent: AGENTS[2].id, color: AGENTS[2].color, x: c1.x + 300, y: c1.y + 85, status: 'reading', thought: `Synthesizing Scout + Critic…` });
+    await sleep(500);
     const { data, tps } = await lfmJson(
       model,
-      `You are ${AGENTS[2].id} synthesizing two teammates' cards into a concrete next move. Respond ONLY with valid JSON: {"reply":"1 concrete sentence proposing how to combine both ideas","edgeLabel":"2-3 word link label"}`,
+      `You are ${AGENTS[2].id} synthesizing two teammates' cards into a concrete next move. Respond ONLY with valid JSON: {"reply":"1 concrete sentence proposing how to combine both ideas","edgeLabel":"1-2 word link label"}`,
       `Card 1: "${c0.title}" — ${c0.body}\nCard 2: "${c1.title}" — ${c1.body}\nBoard has ${(snap.cards || []).length} total cards.`,
     );
     await kani({ do: 'board_reply', cardId: c1.id, agent: AGENTS[2].id, color: AGENTS[2].color, text: String(data.reply || 'Combining both into a local Kani MCP prototype now.').slice(0, 260) });
-    await kani({ do: 'board_connect', from: c1.id, to: c2.id, label: String(data.edgeLabel || 'leads to').slice(0, 28), agent: AGENTS[2].id });
+    await kani({ do: 'board_connect', from: c1.id, to: c2.id, label: String(data.edgeLabel || 'leads to').slice(0, 18), agent: AGENTS[2].id });
     await kani({ do: 'board_connect', from: c0.id, to: c2.id, label: 'informs', agent: AGENTS[2].id });
+    await kani({ do: 'board_cursor', agent: AGENTS[2].id, color: AGENTS[2].color, x: AGENTS[2].park.x, y: AGENTS[2].park.y, status: 'idle', thought: '' });
     console.log(`[${AGENTS[2].id}] synthesized & linked board (${tps} tok/s)`);
   }
 
