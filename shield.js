@@ -54,6 +54,9 @@ const ownSite = (d) => {
 };
 
 const SCRIPTED = /^(youtube.com|youtube-nocookie.com|twitch.tv)$/;
+// YouTube BotGuard / PO-token attestation and playback heartbeats: blocking these causes
+// "Something went wrong. Refresh or try again later." ~30-80s into video playback (isolated by @Imikeeee).
+const YT_PLAYBACK = /^https:\/\/(jnn-pa\.googleapis\.com\/|[^/]*youtube\.com\/(api\/stats\/(playback|watchtime|qoe)|youtubei\/v1\/att\/|generate_204))/i;
 
 // The commonest ad boxes, closed up from a page's first moment (tab-preload.js puts this sheet in before anything is
 // drawn; main.js page:hide says where). The engine's own lists hide far more, but only once it has been asked about
@@ -251,7 +254,7 @@ async function build(file) {
     try {
       // first, so a page that is let through for its address (a sign-in) is still noted as its tab's page
       const top = topOf(d);
-      through = !!(allow(d.url) || ownSite(d) || (d.webContents ? skip(d.webContents) || paused(d.webContents, top) : !!top && paused(null, top)));
+      through = !!(allow(d.url) || YT_PLAYBACK.test(d.url) || ownSite(d) || (d.webContents ? skip(d.webContents) || paused(d.webContents, top) : !!top && paused(null, top)));
     } catch {}
     return through ? cb({}) : before(d, cb);
   };
