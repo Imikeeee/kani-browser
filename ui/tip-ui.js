@@ -16,9 +16,3 @@ function set(o) {
   const r = t.getBoundingClientRect();
   return { w: r.width, h: r.height };
 }
-// Where the hint sits in a full-screen hint page (Linux/Wayland, where a window cannot choose its own place).
-function setAt(x, y) {
-  const t = document.getElementById('t');
-  t.style.left = Math.round(x) + 'px';
-  t.style.top = Math.round(y) + 'px';
-}
