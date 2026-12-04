@@ -7099,6 +7099,7 @@ api.on('state', (s) => {
   // A colour being dragged on Look's pad is saved when it is let go: until then it lies over what main knows.
   if (padLive) Object.assign(S.settings, padLive);
   chromeSync();
+  applyHiddenTools();
   Sound.setLevel(S.settings.sound);
   showClaudeZoom();
   if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw(), tasksDraw();
@@ -7855,3 +7856,57 @@ window.addEventListener('wheel', (e) => {
   e.preventDefault();
   claudeZoom(e.deltaY < 0 ? 0.25 : -0.25);
 }, { passive: false, capture: true });
+
+/* ---------- right-click toolbar icon customization ---------- */
+const TOOL_ITEMS = [
+  ['b-about', 'What Kani does'],
+  ['b-bug', 'Report a bug'],
+  ['b-over', 'Overview'],
+  ['b-mail', 'Mail'],
+  ['b-emoji', 'Emoji'],
+  ['b-marks', 'Bookmarks'],
+  ['b-down', 'Downloads'],
+  ['b-jobs', 'Applications'],
+  ['b-site', 'Site look'],
+  ['b-look', 'Look'],
+  ['b-shield', 'Shields'],
+  ['b-pass', 'Proton Pass'],
+  ['b-settings', 'Settings'],
+  ['b-claude', 'AI Dashboard'],
+];
+function applyHiddenTools() {
+  const hidden = new Set((S && S.settings && S.settings.hiddenTools) || []);
+  for (const [id] of TOOL_ITEMS) {
+    const el = $('#' + id);
+    if (el) el.classList.toggle('tool-off', hidden.has(id));
+  }
+}
+const toolsEl = $('#tools');
+if (toolsEl) {
+  onMenu(toolsEl, (e) => {
+    const hidden = new Set((S && S.settings && S.settings.hiddenTools) || []);
+    const save = (next) => {
+      const list = [...next];
+      if (S && S.settings) S.settings.hiddenTools = list;
+      applyHiddenTools();
+      api.send('settings:set', { hiddenTools: list });
+    };
+    const btn = e.target && e.target.closest ? e.target.closest('button[id]') : null;
+    const hit = btn && TOOL_ITEMS.find(([id]) => id === btn.id);
+    const items = [];
+    if (hit) {
+      items.push([`Hide "${hit[1]}"`, () => { hidden.add(hit[0]); save(hidden); }]);
+      items.push('-');
+    }
+    items.push(['Toolbar icons', TOOL_ITEMS.map(([id, label]) => [
+      (hidden.has(id) ? '    ' : '✓  ') + label,
+      () => {
+        if (hidden.has(id)) hidden.delete(id);
+        else hidden.add(id);
+        save(hidden);
+      },
+    ])]);
+    if (hidden.size) items.push(['Show all toolbar icons', () => save(new Set())]);
+    return items;
+  });
+}

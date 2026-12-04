@@ -2449,3 +2449,4 @@ html.compact.strip-up #strip { transform: none; opacity: 1; pointer-events: auto
 .look .keys .kbd { margin: 0; padding-right: 0; border-radius: 0; justify-self: stretch; color: var(--b); }
 .look .keys .kbd:hover, .look .keys .kbd:focus-visible { background: none; color: var(--c); }
 .look .keys .kbd.grab { background: none; }
+#tools .tool-off { display: none !important; }
