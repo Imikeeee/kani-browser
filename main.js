@@ -28,7 +28,6 @@ const claude = lazy('./claude.js');
 const t3 = lazy('./t3.js');
 const usage = lazy('./usage.js');
 const md = lazy('./md.js');
-const board = require('./board.js');
 const localServers = lazy('./local-servers.js');
 
 app.setName('Kani');
@@ -37,7 +36,6 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'kani-mail', privileges: { standard: true, secure: true } },
   { scheme: 'kani-img', privileges: { standard: true, secure: true } },
   { scheme: 'kani-md', privileges: { standard: true, secure: true, supportFetchAPI: true } },
-  { scheme: 'kani-board', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 // Thin scrollbars that sit over the page and widen when you point at them, instead of the wide grey Windows ones.
 // On Linux (Wayland/Hyprland, e.g. Omarchy), opt into native Ozone/Wayland automatically.
@@ -388,7 +386,7 @@ function trashDo({ id, act } = {}) {
 
 /* ---------- urls ---------- */
 
-const { isWeb, isFile, isMd, isBoard, NEVER, appLink, mayNavigate, signIn, antiBot, shopping, payment } = require('./url-rules.js');
+const { isWeb, isFile, isMd, NEVER, appLink, mayNavigate, signIn, antiBot, shopping, payment } = require('./url-rules.js');
 const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
 
 // Google's sign-in refuses embedded browsers, so there Kani says it is Firefox, to the server and to the page.
@@ -497,14 +495,13 @@ function resolveInput(text) {
   const s = String(text || '').trim().replace(/^"(.*)"$/, '$1');
   if (!s) return null;
   if (isApp(appUrl(s))) return appUrl(s);
-  if (/^kani:\/\/(board|canvas)\/?$/i.test(s)) return 'kani-board://live/';
   if (/^[a-z]:[\\/]/i.test(s) || /^\\\\/.test(s)) {
     const i = s.indexOf('#');
     const u = i < 0 ? pathToFileURL(s).href : pathToFileURL(s.slice(0, i)).href + s.slice(i);
     return md.isMdFileUrl(u) ? md.fromFileUrl(u) : u;
   }
   if (isFile(s)) return md.isMdFileUrl(s) ? md.fromFileUrl(s) : s;
-  if (isMd(s) || isBoard(s)) return s;
+  if (isMd(s)) return s;
   if (/^https?:\/\//i.test(s)) return isWeb(s) ? s : null;
   if (/^localhost(:\d+)?(\/|$)/i.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
   const fileName = /^[^\s/:\\]+\.(html?|pdf|txt|md|json|js|css|png|jpe?g|gif|svg|webp|mp4|mp3|wav)$/i.test(s);
@@ -2290,7 +2287,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   });
   on('before-input-event', (e, input) => onKey(e, input, t));
   // Pages may only go to web addresses. No file:, no custom app launchers.
-  const local = (target) => (isFile(target) && isFile(wc.getURL())) || (isMd(target) && isMd(wc.getURL())) || (isBoard(target) && isBoard(wc.getURL()));
+  const local = (target) => (isFile(target) && isFile(wc.getURL())) || (isMd(target) && isMd(wc.getURL()));
   const guard = (e, target) => mayNavigate(target) || local(target) || e.preventDefault();
   on('will-navigate', guard);
   on('will-redirect', guard);
@@ -6713,11 +6710,6 @@ app.whenReady().then(async () => {
   } catch {}
   protocol.handle('kani-mail', serveMail);
   protocol.handle('kani-md', (req) => md.serve(req, () => settings.custom || null));
-  board.init(app.getPath('userData'));
-  protocol.handle('kani-board', (req) => board.serve(req, {
-    getLook: () => (uiLook && uiLook.tones) || null,
-    openUrl: (url) => createTab(url, { activate: true }),
-  }));
   // kani-img: a picture from a T3 chat for the Claude panel's lane, only ones t3.js handed out (never any file)
   protocol.handle('kani-img', (req) => {
     const f = t3.picFile(new URL(req.url).pathname.slice(1));
@@ -6878,7 +6870,7 @@ function claudeHooks() {
       const cur = tabs.get(activeId);
       // Claude's own tabs sit together, after the last of them (or at the end), and carry its mark in the strip;
       // a task's tabs after the last of that task's
-      if (inNew || !cur || cur.app || isBoard(cur.url) || g) {
+      if (inNew || !cur || cur.app || g) {
         const mine = (x) => (g ? tabs.get(x).task === g.key : tabs.get(x).claude && !tabs.get(x).task);
         let last = order.reduce((at, x, i) => (mine(x) ? i : at), -1);
         if (last < 0 && g && g.mode === 'here') last = order.indexOf(activeId); // This window: beside the tab he is on

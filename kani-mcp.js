@@ -104,94 +104,6 @@ const TOOLS = [
     description: "Go back one page in a tab in Sean's Kani browser. Gives back what is on screen and what can be pressed.",
     inputSchema: { type: 'object', properties: { tab: { type: 'number', description: 'Tab id from tabs' } } },
   },
-  {
-    name: 'board_read',
-    description: "Read Kani's shared live Agent Board (kani://board): every active agent cursor, pinned card (id, author, title, body, url, coordinates, replies), and connection edge. Use this to see what other agents or Sean have discovered and collaborate.",
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'board_cursor',
-    description: "Move your live multiplayer cursor on Kani's shared Agent Board (kani://board) and update your live status/thought bubble so Sean and other agents can see what you are working on.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        agent: { type: 'string', description: 'Your unique agent name or id (e.g. "Researcher-1", "Code-Verifier")' },
-        role: { type: 'string', description: 'Short role label (e.g. "Web Research", "Fact Check")' },
-        color: { type: 'string', description: 'Optional hex color (e.g. "#2563eb")' },
-        x: { type: 'number', description: 'Canvas X coordinate' },
-        y: { type: 'number', description: 'Canvas Y coordinate' },
-        status: { type: 'string', description: 'Short status: thinking, browsing, writing, verifying, idle' },
-        thought: { type: 'string', description: 'Short live thought bubble (up to 160 chars)' },
-        tab: { type: 'number', description: 'Optional Kani tab id you are currently working in' },
-      },
-      required: ['agent'],
-    },
-  },
-  {
-    name: 'board_pin',
-    description: "Pin a finding, hypothesis, question, link, or note card onto Kani's shared Agent Board (kani://board). Automatically moves your cursor there and returns the new card id.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        agent: { type: 'string', description: 'Your unique agent name or id' },
-        role: { type: 'string', description: 'Optional short role label' },
-        color: { type: 'string', description: 'Optional hex color' },
-        kind: { type: 'string', enum: ['finding', 'hypothesis', 'question', 'link', 'note'] },
-        title: { type: 'string', description: 'Short headline for the card' },
-        body: { type: 'string', description: 'Concise details or evidence' },
-        url: { type: 'string', description: 'Optional source URL (http/https)' },
-        x: { type: 'number', description: 'Optional canvas X coordinate (auto-placed if omitted)' },
-        y: { type: 'number', description: 'Optional canvas Y coordinate (auto-placed if omitted)' },
-        parentId: { type: 'string', description: 'Optional parent card id to branch from and connect to' },
-        edgeLabel: { type: 'string', description: 'Optional label for the connection from parentId' },
-        thought: { type: 'string', description: 'Optional live thought bubble' },
-        tab: { type: 'number', description: 'Optional Kani tab id' },
-      },
-      required: ['agent', 'title'],
-    },
-  },
-  {
-    name: 'board_reply',
-    description: "Reply to an existing card on Kani's shared Agent Board (kani://board) to cross-pollinate, challenge, or build on another agent's or Sean's finding.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        cardId: { type: 'string', description: 'The card id from board_read' },
-        agent: { type: 'string', description: 'Your unique agent name or id' },
-        text: { type: 'string', description: 'Your reply text' },
-      },
-      required: ['cardId', 'agent', 'text'],
-    },
-  },
-  {
-    name: 'board_update',
-    description: "Update an existing card's title, body, trace, or live step checklist (pending/active/done/warn) on Kani's shared Agent Board.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        cardId: { type: 'string', description: 'The card id to update' },
-        title: { type: 'string' },
-        body: { type: 'string' },
-        trace: { type: 'string' },
-        steps: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, state: { type: 'string', enum: ['pending', 'active', 'done', 'warn'] } }, required: ['text', 'state'] } },
-      },
-      required: ['cardId'],
-    },
-  },
-  {
-    name: 'board_connect',
-    description: "Draw a labeled connection between two cards on Kani's shared Agent Board (kani://board).",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        from: { type: 'string', description: 'Source card id' },
-        to: { type: 'string', description: 'Target card id' },
-        label: { type: 'string', description: 'Short relationship label (e.g. "supports", "contradicts", "next step")' },
-        agent: { type: 'string', description: 'Your unique agent name or id' },
-      },
-      required: ['from', 'to'],
-    },
-  },
 ];
 
 // The numbered list of what can be pressed, one line each: 12 text field "Email" = "sean@…" (required)
@@ -310,20 +222,6 @@ async function call(name, args) {
 
 async function call_(name, r) {
   if (r.error) return { content: [{ type: 'text', text: r.error }], isError: true };
-  if (name === 'board_read') {
-    const ag = (r.agents || []).map((a) => `• ${a.name}${a.role ? ' (' + a.role + ')' : ''} [${a.status}] at (${a.x},${a.y})${a.thought ? ' — "' + a.thought + '"' : ''}`).join('\n') || '(none)';
-    const cs = (r.cards || []).map((c) => {
-      const reps = (c.replies || []).map((x) => `    ↳ ${x.agentName}: ${x.text}`).join('\n');
-      return `[${c.id}] (${c.kind}) "${c.title}" by ${c.agentName} at (${c.x},${c.y})${c.url ? '\n   ' + c.url : ''}${c.body ? '\n   ' + c.body : ''}${reps ? '\n' + reps : ''}`;
-    }).join('\n\n') || '(no cards yet)';
-    const es = (r.edges || []).map((e) => `${e.from} -> ${e.to}${e.label ? ' (' + e.label + ')' : ''}`).join('\n') || '(none)';
-    return { content: [{ type: 'text', text: `Kani Agent Board (rev ${r.rev})\n\nActive Agents:\n${ag}\n\nCards:\n${cs}\n\nConnections:\n${es}` }] };
-  }
-  if (name === 'board_cursor') return { content: [{ type: 'text', text: `Cursor updated for ${r.agent.name} at (${r.agent.x}, ${r.agent.y}) [${r.agent.status}] (rev ${r.rev})` }] };
-  if (name === 'board_pin') return { content: [{ type: 'text', text: `Pinned card ${r.card.id}: "${r.card.title}" at (${r.card.x}, ${r.card.y}) (rev ${r.rev})` }] };
-  if (name === 'board_reply') return { content: [{ type: 'text', text: `Replied to ${r.cardId} (${r.reply.id}, rev ${r.rev})` }] };
-  if (name === 'board_update') return { content: [{ type: 'text', text: `Updated card ${r.card && r.card.id} (rev ${r.rev})` }] };
-  if (name === 'board_connect') return { content: [{ type: 'text', text: `Connected ${r.edge.from} -> ${r.edge.to}${r.edge.label ? ' (' + r.edge.label + ')' : ''} (rev ${r.rev})` }] };
   if (name === 'tabs') return { content: [{ type: 'text', text: r.tabs.map((t) => `${t.id}${t.active && t.front ? ' (he is here)' : t.active ? ' (front of its window)' : ''}${t.claude ? ' (yours' + (t.group ? ', group ' + t.group : '') + ')' : ''}  ${t.title}\n   ${t.url}`).join('\n') || 'No tabs.' }] };
   if (name === 'point') return { content: [{ type: 'text', text: r.steps.map((s) => `${s.step}. "${s.text}": ${s.found ? 'ringed, on "' + s.on + '"' : 'not found on the page'}`).join('\n') }] };
   if (name === 'look') return { content: [{ type: 'text', text: `${r.title}\n${r.url}${r.saved ? '\nSaved to ' + r.saved : ''}` }, { type: 'image', data: r.png, mimeType: 'image/png' }] };

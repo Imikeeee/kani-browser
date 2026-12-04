@@ -1461,7 +1461,7 @@ const holdBlank = () => (blankHold = Date.now());
 
 // "sd.html" is a file name, not a site: a bare name ending in a file type is never taken as an address.
 const FILE_NAME = /^[^\s/:\\]+\.(html?|pdf|txt|md|json|js|css|png|jpe?g|gif|svg|webp|mp4|mp3|wav)$/i;
-const looksLikeUrl = (s) => /^kani(-board|-md)?:\/\//i.test(s) || /^"?([a-z]:[\\/]|\\\\|file:\/\/)/i.test(s) || /^https?:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || (!/\s/.test(s) && !FILE_NAME.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s));
+const looksLikeUrl = (s) => /^kani(-md)?:\/\//i.test(s) || /^"?([a-z]:[\\/]|\\\\|file:\/\/)/i.test(s) || /^https?:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || (!/\s/.test(s) && !FILE_NAME.test(s) && /^[^\s/:]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(s));
 const ENGINES = { ddg: 'DuckDuckGo', google: 'Google', brave: 'Brave', kagi: 'Kagi' };
 
 function goTo(text, mods) {
@@ -1507,7 +1507,6 @@ function actions() {
   if (t) add(t.marked ? 'Remove bookmark' : 'Bookmark this page', 'Ctrl+D', () => api.send('marks:toggle'));
   add('Give Claude a task', 'Ctrl+Shift+E', () => openBar('claude'), { stay: true });
   add('AI tasks: every agent, with Steer, Pause and Stop', '', () => taskPanel(), { stay: true });
-  add('Agent Board: live multiplayer canvas for parallel agents', 'kani://board', () => api.send('tab:new', 'kani-board://live/'));
   add('Mail', '', () => openMail());
   add('Bookmarks', 'Ctrl+B', () => openSheet('marks'), { stay: true });
   add('History', 'Ctrl+H', () => openSheet('history'), { stay: true });
