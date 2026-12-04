@@ -202,9 +202,9 @@
       const a = byId.get(e.from);
       const b = byId.get(e.to);
       if (!a || !b) continue;
-      const x1 = a.x + 143, y1 = a.y + 70;
-      const x2 = b.x + 143, y2 = b.y + 70;
-      const dx = (x2 - x1) * 0.45;
+      const x1 = a.x + 158, y1 = a.y + 82;
+      const x2 = b.x + 158, y2 = b.y + 82;
+      const dx = (x2 - x1) * 0.4;
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('class', 'edge-path');
       path.setAttribute('d', `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
@@ -212,12 +212,20 @@
       if (e.label) {
         const mx = (x1 + x2) / 2;
         const my = (y1 + y2) / 2;
+        const w = Math.max(44, e.label.length * 6.8 + 14);
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('class', 'edge-pill');
+        rect.setAttribute('x', mx - w / 2);
+        rect.setAttribute('y', my - 10);
+        rect.setAttribute('width', w);
+        rect.setAttribute('height', 20);
+        rect.setAttribute('rx', 2);
         const t = document.createElementNS(ns, 'text');
         t.setAttribute('class', 'edge-label');
         t.setAttribute('x', mx);
-        t.setAttribute('y', my - 4);
+        t.setAttribute('y', my);
         t.textContent = e.label;
-        edgesSvg.append(t);
+        edgesSvg.append(rect, t);
       }
     }
   }
@@ -256,6 +264,13 @@
         body.className = 'c-body';
         body.textContent = c.body;
         el.append(body);
+      }
+      if (c.trace) {
+        const tr = document.createElement('div');
+        tr.className = 'c-trace';
+        tr.title = c.trace;
+        tr.textContent = c.trace;
+        el.append(tr);
       }
 
       if (c.url || (c.replies && c.replies.length)) {
@@ -310,8 +325,11 @@
         cursorVisual.set(a.id, v);
       }
       const tag = v.el.querySelector('.acursor-tag');
-      tag.style.background = a.color;
-      tag.textContent = a.name;
+      tag.textContent = '';
+      const dot = document.createElement('span');
+      dot.className = 'acursor-dot';
+      dot.style.background = a.color;
+      tag.append(dot, document.createTextNode(a.name));
       if (a.role) {
         const rl = document.createElement('span');
         rl.className = 'acursor-role';

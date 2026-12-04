@@ -148,6 +148,7 @@ function pinCard(opts = {}) {
     title: title || body.slice(0, 60),
     body,
     url,
+    trace: clampStr(opts.trace, 180),
     x: pos.x,
     y: pos.y,
     parentId,
