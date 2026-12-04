@@ -4767,7 +4767,7 @@ function aiContextTab() {
   const t = tabs.get(activeId);
   if (t && !t.app) return t;
   if (t && t.app) {
-    for (const id of mru) {
+    for (const id of [...mru, ...order]) {
       const x = tabs.get(id);
       if (x && !x.app && /^https?:/i.test(x.url || '')) return x;
     }
@@ -7363,7 +7363,8 @@ function claudeHooks() {
       // in that window's most-recently-used list.
       if (!id && t && t.app) {
         const list = w && w !== here && Array.isArray(w.mru) ? w.mru : mru;
-        for (const x of list) {
+        const ord = w && w !== here && Array.isArray(w.order) ? w.order : order;
+        for (const x of [...list, ...ord]) {
           const y = tabs.get(x);
           if (y && !y.app && /^https?:/i.test(y.url || '')) {
             n = x;
