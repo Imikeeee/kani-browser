@@ -4404,7 +4404,15 @@ function createWindow(init = {}) {
     readGlass();
   });
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, () => readGlass());
-  for (const ev of ['blur', 'move', 'resize', 'minimize']) W.on(ev, () => tip.hide());
+  for (const ev of ['move', 'resize', 'minimize']) W.on(ev, () => tip.hide());
+  // Showing the hint's own window blurs this one on Wayland, though the pointer is still over the browser. Keep the
+  // hint then; when the pointer has left (a click on another app), put it away as before.
+  W.on('blur', () => {
+    const p = screen.getCursorScreenPoint();
+    const b = W.getContentBounds();
+    if (p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height) return;
+    tip.hide();
+  });
   W.on('enter-full-screen', () => {
     enter(w);
     if (htmlFullscreen && !W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.add('fs')").catch(() => {});
