@@ -5024,10 +5024,9 @@ function setupIpc() {
     // A new look: the glass Clear read was the last look's, and its bars show the look's plain colour until it is read again.
     if (l && l.tones && JSON.stringify(l.tones) !== was) ((glass = glassMap = null), glassGen++, applyLook(), retint());
   });
-  // A hover hint for something in the UI: where the thing is comes in window points, the hint goes on the screen.
+  // A hover hint for something in the UI: where the thing is comes in the UI's own points; tip.js maps it.
   on('tip:show', async (o) => {
     if (!o || typeof o.text !== 'string' || (!win.isFocused() && !SHOT)) return;
-    const b = win.getContentBounds();
     let img = null;
     if (o.tabId) {
       const t = tabs.get(+o.tabId);
@@ -5053,7 +5052,7 @@ function setupIpc() {
       else if (mb) lines[0] += ' · ' + mb + ' MB';
       o.text = lines.join('\n');
     }
-    tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook, img, settings.tipWhere);
+    tip.show(win, o.text, { x: +o.x || 0, y: +o.y || 0, w: +o.w || 0, h: +o.h || 0 }, uiLook, img, settings.tipWhere);
   });
   on('tip:hide', () => tip.hide());
   on('site:lookmenu', (at) => lookMenu(at));
