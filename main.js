@@ -1510,14 +1510,25 @@ ipcMain.on('page:peek', (e, r) => {
   // the card around it: a frame in the look's colours with the site's name, and a soft shadow (pages draw over
   // Kani's own UI, so the frame is a small view of its own, under the page)
   const M = 14;
-  const frame = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, ...(HIDDEN ? { offscreen: true } : {}) } });
+  const frame = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'peek-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, ...(HIDDEN ? { offscreen: true } : {}) } });
   frame.setBackgroundColor('#00000000');
+  // The card's own × closes it. The frame draws with JavaScript off, so the × is a link to #close and its
+  // navigation is what main listens for.
+  const frameClose = (e, url) => {
+    try {
+      if (new URL(url).hash === '#close') (e && e.preventDefault && e.preventDefault(), setTimeout(peekHide, 0));
+    } catch {}
+  };
+  frame.webContents.on('will-navigate', frameClose);
+  frame.webContents.on('did-navigate-in-page', frameClose);
   const host = hostOf(r.url);
   const html = '<!doctype html><meta charset=utf-8><style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:12px Bahnschrift,Segoe UI,sans-serif}' +
     '.c{position:absolute;inset:' + M + 'px;border-radius:12px;background:' + safe(tn.a, '#1b1b1f') + ';box-shadow:0 0 0 1px color-mix(in oklch,' + safe(tn.b, '#fff') + ' 16%,transparent),0 18px 40px -12px rgb(0 0 0/.55)}' +
-    '.h{display:flex;gap:8px;align-items:center;height:' + HEAD + 'px;padding:0 12px;color:' + safe(tn.b, '#f2f2f2') + ';white-space:nowrap;overflow:hidden}' +
-    '.h b{font-weight:600}.h i{font-style:normal;opacity:.6;margin-left:auto}.h u{width:6px;height:6px;border-radius:50%;background:' + safe(tn.c, '#8ab4ff') + '}</style>' +
-    '<div class=c><div class=h><u></u><b>' + esc(host) + '</b><i>' + esc(settings.linkPeekHold === true ? 'Hold ' + (settings.linkPeekKey || 'Shift') + ' · click the link to open' : 'Preview · click the link to open') + '</i></div></div>';
+    '.h{display:flex;gap:8px;align-items:center;height:' + HEAD + 'px;padding:0 9px 0 12px;color:' + safe(tn.b, '#f2f2f2') + ';white-space:nowrap;overflow:hidden}' +
+    '.h b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis}.h i{font-style:normal;opacity:.6;margin-left:auto;overflow:hidden;text-overflow:ellipsis}.h u{flex:none;width:6px;height:6px;border-radius:50%;background:' + safe(tn.c, '#8ab4ff') + '}' +
+    '.h a.x{flex:none;display:grid;place-items:center;width:20px;height:20px;margin-left:2px;border-radius:5px;color:inherit;text-decoration:none;font-size:15px;line-height:1;opacity:.65}' +
+    '.h a.x:hover,.h a.x:focus-visible{background:color-mix(in oklch,currentColor 14%,transparent);opacity:1;outline:none}</style>' +
+    '<div class=c><div class=h><u></u><b>' + esc(host) + '</b><i>' + esc(settings.linkPeekHold === true ? 'Hold ' + (settings.linkPeekKey || 'Shift') + ' · click the link to open' : 'Preview · click the link to open') + '</i><a class=x id=peek-close href="#close" title="Close preview" aria-label="Close preview">&#215;</a></div></div>';
   frame.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {});
   frame.setBounds({ x: box.x - M - 4, y: box.y - M - HEAD, width: W + 2 * M + 8, height: H + 2 * M + HEAD + 4 });
   view.setBounds(box);
@@ -1585,6 +1596,11 @@ ipcMain.on('page:peekoff', (e) => {
   if (!p) return;
   const t = tabs.get(p.src);
   if (t && t.view && t.view.webContents === e.sender) peekHide();
+});
+// The × in the card's header (peek-preload.js).
+ipcMain.on('peek:close', (e) => {
+  const p = peek;
+  if (p && p.frame && p.frame.webContents === e.sender) peekHide();
 });
 
 // Back: when the page before is the one whose link opened this page, this page shrinks back into that link.
