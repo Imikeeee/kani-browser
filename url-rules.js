@@ -12,10 +12,11 @@ const isWeb = (u) => {
 // local files. A web page can never send you to one.
 const isFile = (u) => /^file:\/\//i.test(String(u || ''));
 const isMd = (u) => /^kani-md:\/\//i.test(String(u || ''));
+const isBoard = (u) => /^kani-board:\/\//i.test(String(u || ''));
 
 // Links for an app on this PC (claude://, zoommtg://) go on to Chromium, which asks Kani (the openExternal
 // permission) before Windows opens them. Schemes Windows has been attacked through never do.
-const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail|kani-img|kani-md)$/i;
+const NEVER = /^(file|javascript|vbscript|data|blob|about|chrome|devtools|ms-msdt|search-ms|search|ms-officecmd|ms-word|ms-excel|ms-powerpoint|ms-cxh|ms-cxh-full|ms-appinstaller|shell|res|its|mk|hcp|kani|kani-mail|kani-img|kani-md|kani-board)$/i;
 const appLink = (u) => {
   const m = /^([a-z][a-z0-9+.-]*):/i.exec(String(u || ''));
   return !!m && !isWeb(u) && !NEVER.test(m[1]);
@@ -65,4 +66,4 @@ const payment = (u) => {
   }
 };
 
-module.exports = { isWeb, isFile, isMd, NEVER, appLink, mayNavigate, signIn, antiBot, shopping, payment };
+module.exports = { isWeb, isFile, isMd, isBoard, NEVER, appLink, mayNavigate, signIn, antiBot, shopping, payment };

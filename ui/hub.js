@@ -340,6 +340,10 @@
               renderTasks();
             } }, 'Clear done')
           : '',
+        h('button', {
+          title: 'Open the live multiplayer Agent Board (kani://board)',
+          onclick: () => api.send('tab:new', 'kani-board://live/'),
+        }, 'Agent Board'),
         onOpenTasks ? h('button', { title: 'Start a task in Tasks', onclick: () => onOpenTasks() }, '+ New task') : '',
       );
       const at = document.activeElement;

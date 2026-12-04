@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const H = require('./hands');
+const board = require('./board');
 
 let hooks = null;
 let server = null;
@@ -366,6 +367,11 @@ async function answer(ask) {
 let asks = 0;
 
 async function answer_(ask) {
+  if (ask.do === 'board_read') return board.snapshot();
+  if (ask.do === 'board_cursor') return board.updateCursor({ ...ask, agent: ask.agent || ask.client || 'Agent' });
+  if (ask.do === 'board_pin') return board.pinCard({ ...ask, agent: ask.agent || ask.client || 'Agent' });
+  if (ask.do === 'board_reply') return board.replyCard({ ...ask, agent: ask.agent || ask.client || 'Agent' });
+  if (ask.do === 'board_connect') return board.connectCards({ ...ask, agent: ask.agent || ask.client || 'Agent' });
   if (ask.do === 'tabs') return { tabs: hooks.tabs() };
   if (ask.do === 'open') {
     const id = hooks.open(ask.url, !!ask.newTab, ask.group ? String(ask.group) : '');
