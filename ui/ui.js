@@ -7816,6 +7816,7 @@ new MutationObserver((list) => {
 }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
 let tipFor = null;
 let tipT = 0;
+let tipMouse = null;
 function tipOff() {
   clearTimeout(tipT);
   if (tipFor) api.send('tip:hide');
@@ -7824,6 +7825,11 @@ function tipOff() {
 document.addEventListener('mouseover', (e) => {
   const el = e.target.closest ? e.target.closest('[data-tip]') : null;
   if (el === tipFor) return;
+  // A hint's own window can make the page report a mouseover on nothing while the pointer has not left the thing.
+  if (!el && tipFor && tipMouse) {
+    const r = tipFor.getBoundingClientRect();
+    if (tipMouse.x >= r.left - 2 && tipMouse.x <= r.right + 2 && tipMouse.y >= r.top - 2 && tipMouse.y <= r.bottom + 2) return;
+  }
   tipOff();
   if (!el || !el.dataset.tip || tabDrag) return;
   tipFor = el;
@@ -7834,8 +7840,17 @@ document.addEventListener('mouseover', (e) => {
     api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height, tabId: tabEl ? +tabEl.dataset.id : 0, mem: el === tabEl });
   }, el.closest && el.closest('#bar') ? 350 : 600);
 }, true);
-for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);
-document.documentElement.addEventListener('mouseleave', tipOff);
+// On Wayland, showing the hint's own window briefly blurs the browser window and sends a mouseleave for the UI, even
+// though the pointer is still on the thing being pointed at. Ignore a leave while the pointer is still on it.
+document.addEventListener('mousemove', (e) => (tipMouse = { x: e.clientX, y: e.clientY }), true);
+for (const ev of ['mousedown', 'keydown', 'wheel']) window.addEventListener(ev, tipOff, true);
+document.documentElement.addEventListener('mouseleave', () => {
+  if (tipFor && tipMouse) {
+    const r = tipFor.getBoundingClientRect();
+    if (tipMouse.x >= r.left - 2 && tipMouse.x <= r.right + 2 && tipMouse.y >= r.top - 2 && tipMouse.y <= r.bottom + 2) return;
+  }
+  tipOff();
+});
 
 /* ---------- the Claude panel bigger and smaller: Ctrl + / - / 0 and Ctrl with the wheel ---------- */
 
