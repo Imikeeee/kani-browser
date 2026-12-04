@@ -1,16 +1,20 @@
 // Kani's own menus. Windows draws its menus in its own grey; these are drawn by Kani in the colours of the
-// look you picked. Pages are native views that sit above the UI, so a menu is its own small window on top.
-// One window, made once and reused. It only ever receives labels and sends back which row was picked.
-const { BrowserWindow, ipcMain, screen } = require('electron');
+// look you picked. On Linux the menu is a page inside Kani's own window, so it follows the window and sits where
+// the pointer is; elsewhere it is a small window of its own, like a menu.
+// One menu, made once and reused. It only ever receives labels and sends back which row was picked.
+const { BrowserWindow, WebContentsView, ipcMain, screen } = require('electron');
 const path = require('path');
 
-let mw = null;
+let mw = null; // the small window on Windows/macOS
+let mv = null; // the in-window menu on Linux
+let mvParent = null;
 let ready = null;
 let sfx = () => {}; // main says how a menu makes a sound
-let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y} }
+let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y}, center }
 let test = false;
 let look = { a: '#141615', b: '#e8ece9', c: '#aefb00' };
 let hex = null; // the ground and ink as plain hex, when the UI has said: the menu page works out how dense its glass must be
+const overlay = process.platform === 'linux';
 // Clear, on Windows: the menu is a pane of Windows' own blurred glass (acrylic) with the look as a wash over it. Any
 // other time it is a solid box drawn by the page in a see-through window. Tried 11-30: Windows rounds the corners of
 // an acrylic window and gives it a shadow only when the window is not made see-through (transparent: false with a
@@ -19,6 +23,15 @@ let glass = false;
 
 const ROLES = { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select all' };
 const safeColour = (v) => (typeof v === 'string' && v.length < 240 && /^[#a-z0-9 ().,%+*\/\-]+$/i.test(v) ? v : null);
+
+const page = () =>
+  overlay
+    ? mv && !mv.webContents.isDestroyed()
+      ? mv.webContents
+      : null
+    : mw && !mw.isDestroyed()
+      ? mw.webContents
+      : null;
 
 function setLook(l) {
   const next = { a: safeColour(l && l.a), b: safeColour(l && l.b), c: safeColour(l && l.c) };
@@ -30,7 +43,7 @@ function setLook(l) {
 
 // The material is given to the window as it is made: one made for the other kind goes, and the next menu makes its own.
 function setGlass(on) {
-  on = !!on && process.platform === 'win32';
+  on = !!on && process.platform === 'win32' && !overlay;
   if (on === glass) return;
   glass = on;
   if (cur) close();
@@ -40,72 +53,127 @@ function setGlass(on) {
 }
 
 function make(parent) {
-  const w = (mw = new BrowserWindow({
-    parent,
-    show: false,
-    frame: false,
-    ...(glass ? { transparent: false, backgroundColor: '#00000000', backgroundMaterial: 'acrylic', hasShadow: true } : { transparent: true, hasShadow: false }),
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    skipTaskbar: true,
-    width: 240,
-    height: 120,
-    webPreferences: { preload: path.join(__dirname, 'menu-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
-  }));
-  mw.webContents.on('will-navigate', (e) => e.preventDefault());
-  mw.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mw.on('blur', () => close());
-  mw.on('closed', () => {
-    if (mw !== w) return;
-    mw = null;
-    ready = null;
-  });
-  ready = mw.loadFile(path.join(__dirname, 'ui', 'menu.html'));
-  const mine = (e) => mw && e.sender === mw.webContents;
+  if (overlay) {
+    mvParent = parent;
+    mv = new WebContentsView({
+      webPreferences: { preload: path.join(__dirname, 'menu-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    mv.setBackgroundColor('#00000000');
+    parent.contentView.addChildView(mv);
+    mv.setBounds({ x: 0, y: 0, width: 0, height: 0 });
+    mv.setVisible(false);
+    mv.webContents.on('will-navigate', (e) => e.preventDefault());
+    mv.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    mv.webContents.on('blur', () => close());
+    mv.webContents.on('destroyed', () => {
+      if (mv && mv.webContents.isDestroyed()) {
+        mv = null;
+        mvParent = null;
+      }
+    });
+    ready = mv.webContents.loadFile(path.join(__dirname, 'ui', 'menu.html'));
+  } else {
+    const w = (mw = new BrowserWindow({
+      parent,
+      show: false,
+      frame: false,
+      ...(glass ? { transparent: false, backgroundColor: '#00000000', backgroundMaterial: 'acrylic', hasShadow: true } : { transparent: true, hasShadow: false }),
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      width: 240,
+      height: 120,
+      webPreferences: { preload: path.join(__dirname, 'menu-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    }));
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.on('blur', () => close());
+    w.on('closed', () => {
+      if (mw !== w) return;
+      mw = null;
+      ready = null;
+    });
+    ready = w.loadFile(path.join(__dirname, 'ui', 'menu.html'));
+  }
   ipcMain.removeAllListeners('menu:size');
   ipcMain.removeAllListeners('menu:pick');
   ipcMain.removeAllListeners('menu:hover');
   ipcMain.removeAllListeners('menu:close');
   // The page says how big the menu came out; it is placed at the pointer, kept on the screen, then shown.
   ipcMain.on('menu:size', (e, w, h) => {
-    if (!mine(e) || !cur) return;
-    const area = screen.getDisplayNearestPoint(cur.at).workArea;
+    if (!cur || !page() || e.sender !== page()) return;
+    if (overlay) {
+      const pb = mvParent.getContentBounds();
+      const width = Math.max(120, Math.min(Math.ceil(w), Math.min(420, pb.width - 8)));
+      const height = Math.max(30, Math.min(Math.ceil(h), pb.height - 8));
+      let x, y;
+      if (cur.center) {
+        x = (pb.width - width) / 2;
+        y = (pb.height - height) / 2;
+      } else {
+        x = Math.max(4, Math.min(cur.at.x, pb.width - width - 4));
+        y = Math.max(4, Math.min(cur.at.y, pb.height - height - 4));
+      }
+      try {
+        mvParent.contentView.removeChildView(mv);
+      } catch {}
+      mvParent.contentView.addChildView(mv);
+      mv.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+      mv.setVisible(!test);
+      if (!test) mv.webContents.focus();
+      return;
+    }
+    const parent = mw && !mw.isDestroyed() ? mw.getParentWindow() : null;
+    if (!parent) return;
+    const pb = parent.getContentBounds();
+    const at = { x: Math.round(pb.x + cur.at.x), y: Math.round(pb.y + cur.at.y) };
+    const area = screen.getDisplayNearestPoint(at).workArea;
     const width = Math.max(120, Math.min(Math.ceil(w), 420));
     const height = Math.max(30, Math.min(Math.ceil(h), area.height - 16));
-    const x = Math.max(area.x + 4, Math.min(cur.at.x, area.x + area.width - width - 4));
-    const y = Math.max(area.y + 4, Math.min(cur.at.y, area.y + area.height - height - 4));
+    let x, y;
+    if (cur.center) {
+      x = area.x + Math.round((area.width - width) / 2);
+      y = area.y + Math.round((area.height - height) / 2);
+    } else {
+      x = Math.max(area.x + 4, Math.min(at.x, area.x + area.width - width - 4));
+      y = Math.max(area.y + 4, Math.min(at.y, area.y + area.height - height - 4));
+    }
     // Screenshot runs keep the menu off the screen and never take the focus.
     if (test) {
-      const p = test === 'screen' && mw.getParentWindow();
-      const pb = p && p.getContentBounds();
-      mw.setBounds(pb ? { x: pb.x + 48, y: pb.y + 56, width, height } : { x: -7000, y: -7000, width, height });
+      const p = test === 'screen' && parent;
+      mw.setBounds(p ? { x: pb.x + 48, y: pb.y + 56, width, height } : { x: -7000, y: -7000, width, height });
       if (!mw.isVisible()) mw.showInactive();
       return;
     }
-    mw.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+    mw.setBounds({ x, y, width, height });
     if (!mw.isVisible()) mw.show();
   });
   ipcMain.on('menu:pick', (e, key) => {
-    if (!mine(e) || !cur) return;
+    if (!cur || !page() || e.sender !== page()) return;
     const fn = cur.picks.get(String(key));
     sfx('menuPick');
     close(true);
     if (fn) fn();
   });
   ipcMain.on('menu:hover', (e, key) => {
-    if (!mine(e) || !cur) return;
+    if (!cur || !page() || e.sender !== page()) return;
     const fn = cur.hovers.get(String(key));
     if (fn) fn();
   });
-  ipcMain.on('menu:close', (e) => mine(e) && close());
+  ipcMain.on('menu:close', (e) => {
+    if (!cur || !page() || e.sender !== page()) return;
+    close();
+  });
 }
 
 function close(picked) {
   const was = cur;
   cur = null;
-  const parent = mw && !mw.isDestroyed() ? mw.getParentWindow() : null;
-  if (mw && !mw.isDestroyed() && mw.isVisible()) mw.hide();
+  const parent = overlay ? mvParent : mw && !mw.isDestroyed() ? mw.getParentWindow() : null;
+  if (overlay) {
+    if (mv && !mv.webContents.isDestroyed()) mv.setVisible(false);
+  } else if (mw && !mw.isDestroyed() && mw.isVisible()) mw.hide();
   if (!test && picked && parent && !parent.isDestroyed()) {
     parent.focus();
     parent.webContents.focus();
@@ -115,11 +183,24 @@ function close(picked) {
 
 // template: the same shape Electron's menus take (label, click, enabled, type: 'separator', role, submenu),
 // plus hint (small text on the right), head (a quiet line that cannot be picked) and dot (a colour mark before the label).
-// opts: at {x, y} in screen points (default: the pointer), target (webContents that cut/copy/paste act on), onClose.
+// opts: at {x, y} in window points (default: a fixed spot), center (middle of the window/display), target, onClose.
 async function popup(parent, template, opts = {}) {
   if (!parent || parent.isDestroyed()) return;
   if (cur) close();
-  if (!mw || mw.isDestroyed()) make(parent);
+  if (overlay) {
+    if (!mv || mvParent !== parent || mv.webContents.isDestroyed()) {
+      if (mv && !mv.webContents.isDestroyed()) {
+        try {
+          mvParent && mvParent.contentView.removeChildView(mv);
+          mv.webContents.close();
+        } catch {}
+      }
+      mv = null;
+      mvParent = null;
+      ready = null;
+      make(parent);
+    }
+  } else if (!mw || mw.isDestroyed()) make(parent);
   else if (mw.getParentWindow() !== parent) mw.setParentWindow(parent);
   sfx('menuOpen');
   const picks = new Map();
@@ -155,13 +236,17 @@ async function popup(parent, template, opts = {}) {
   // No line first, last, or twice in a row.
   rows = rows.filter((r, i) => !r.sep || (i > 0 && i < rows.length - 1 && !rows[i - 1].sep));
   if (!rows.length) return opts.onClose && opts.onClose(false);
-  cur = { picks, hovers, onClose: opts.onClose, at: opts.at || screen.getCursorScreenPoint() };
+  cur = { picks, hovers, onClose: opts.onClose, at: opts.at || { x: 24, y: 48 }, center: !!opts.center };
   const mine = cur;
   await ready;
-  if (cur !== mine || !mw) return;
-  mw.webContents.send('menu:show', { rows, look, glass, hex });
+  if (cur !== mine || !page()) return;
+  page().send('menu:show', { rows, look, glass: overlay ? false : glass, hex });
 }
 
-const shot = async () => (mw && mw.isVisible() ? (await mw.webContents.capturePage()).toPNG() : null);
-const open = (key) => mw && mw.webContents.executeJavaScript(`(() => { const i = flat.findIndex((f) => f.r.label.startsWith(${JSON.stringify(key)})); if (i >= 0) go(i); })()`);
+const shot = async () => {
+  if (!page()) return null;
+  const shown = overlay ? mv.getVisible() : mw.isVisible();
+  return shown ? (await page().capturePage()).toPNG() : null;
+};
+const open = (key) => page() && page().executeJavaScript(`(() => { const i = flat.findIndex((f) => f.r.label.startsWith(${JSON.stringify(key)})); if (i >= 0) go(i); })()`);
 module.exports = { popup, setLook, setGlass, close, shot, open, isOpen: () => !!cur, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };

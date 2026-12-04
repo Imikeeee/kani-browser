@@ -6550,6 +6550,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       row('Sounds', 'Made by Kani itself: tabs, tiles, panels, sent mail, and a note for every look.', seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']])),
       row('Link previews', 'Rest on a link to see its page beside it. On hover after a moment; Hold key only while the key is down.', peekMode, peekKey),
       row('Hover hints', 'Where the little hint appears when you point at a button.', seg('tipWhere', [['button', 'Under the button'], ['center', 'Middle of the monitor']])),
+      row('Right-click menus', 'Where a menu opens: next to the pointer, or in the middle of the window.', seg('menuAtCursor', [[true, 'At the pointer'], [false, 'In the middle']])),
       row('Scroll speed', 'How far each mouse wheel notch scrolls web pages.', seg('scrollSpeed', [[1, 'Normal'], [1.5, 'Fast'], [2.2, 'Faster'], [3, 'Turbo']])),
       row('Video when you switch tabs', 'A playing video follows you in a small window and goes back into its page when you return. Alt+P does it by hand.', seg('autoPip', [[true, 'Follows you'], [false, 'Stays in its tab']])),
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
