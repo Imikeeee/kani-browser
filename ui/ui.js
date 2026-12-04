@@ -6334,6 +6334,62 @@ function listsBox(set) {
 function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tonesEl) {
   const row = (name, note, ...ctl) => h('div', { class: 'srow' }, h('div', { class: 'stxt' }, h('b', null, name), note && h('span', null, note)), h('div', { class: 'sctl' }, ctl));
   const btn = (label, onclick, title) => h('button', { class: 'opt', title, onclick }, label);
+  // Link previews: resting on a link (On hover) or holding the chosen key (Hold key). Only Ctrl, Alt, Shift or
+  // Meta can be the key; the page watches it itself, so letting go closes the card.
+  const peekMode = h('div', { class: 'seg', 'aria-label': 'How link previews open' });
+  const peekKey = h('button', { class: 'opt', 'aria-label': 'The key Hold mode waits for' });
+  const peekNow = () => (S.settings.linkPeek === false ? 'off' : S.settings.linkPeekHold === true ? 'hold' : 'hover');
+  const paintPeek = () => {
+    const now = peekNow();
+    peekMode.replaceChildren(...[['hover', 'On hover'], ['hold', 'Hold key'], ['off', 'Off']].map(([v, label]) =>
+      h('button', { class: 'opt' + (now === v ? ' sel' : ''), onclick: () => {
+        S.settings.linkPeek = v !== 'off';
+        S.settings.linkPeekHold = v === 'hold';
+        set({ linkPeek: v !== 'off', linkPeekHold: v === 'hold' });
+        paintPeek();
+      } }, label)));
+    const k = S.settings.linkPeekKey || 'Shift';
+    peekKey.textContent = now === 'hold' ? 'Hold ' + k : k;
+    peekKey.title = now === 'hold' ? 'Hold ' + k + ' while resting on a link; letting go closes the preview. Click to choose another key.' : 'The key Hold mode waits for. Click to choose Ctrl, Alt, Shift or Meta.';
+    peekKey.classList.toggle('set', now === 'hold');
+  };
+  let peekGrab = () => {};
+  const grabPeek = () => {
+    if (peekKey.classList.contains('grab')) return peekGrab();
+    keyGrabEnd();
+    const say = (t) => (peekKey.textContent = t);
+    const end = () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('blur', end);
+      peekKey.classList.remove('grab');
+      keyGrabEnd = () => {};
+      peekGrab = () => {};
+      api.send('settings:set', { keyCapture: false });
+      paintPeek();
+    };
+    const away = (e) => e.target !== peekKey && end();
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') return end();
+      const key = { Control: 'Ctrl', Shift: 'Shift', Alt: 'Alt', Meta: 'Meta' }[e.key];
+      if (!key) return say('Ctrl, Alt, Shift or Meta…');
+      S.settings.linkPeekKey = key;
+      end();
+      set({ linkPeekKey: key });
+    };
+    peekGrab = end;
+    keyGrabEnd = end;
+    peekKey.classList.add('grab');
+    say('Press a key…');
+    api.send('settings:set', { keyCapture: true });
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('blur', end);
+  };
+  peekKey.addEventListener('click', grabPeek);
+  paintPeek();
   // Matte and Clear are the two he lives in; the other materials wait behind More (or show when one of them is on).
   const mats = seg('material', [['matte', 'Matte'], ['clear', 'Clear'], ['glass', 'Glass'], ['planet', 'Planet'], ['wild', 'Wild']]);
   const few = ['matte', 'clear'].includes(S.settings.material || 'matte');
@@ -6390,6 +6446,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         seg('restoreSession', [[true, 'Last session'], [false, 'Fresh home']]),
         btn('Restore now', (e) => (api.send('session:restore'), (e.currentTarget.textContent = 'Restored')), 'Brings back the tabs from last time, now')),
       row('Sounds', 'Made by Kani itself: tabs, tiles, panels, sent mail, and a note for every look.', seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']])),
+      row('Link previews', 'Rest on a link to see its page beside it. On hover after a moment; Hold key only while the key is down.', peekMode, peekKey),
       row('Scroll speed', 'How far each mouse wheel notch scrolls web pages.', seg('scrollSpeed', [[1, 'Normal'], [1.5, 'Fast'], [2.2, 'Faster'], [3, 'Turbo']])),
       row('Video when you switch tabs', 'A playing video follows you in a small window and goes back into its page when you return. Alt+P does it by hand.', seg('autoPip', [[true, 'Follows you'], [false, 'Stays in its tab']])),
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),

@@ -344,9 +344,19 @@ window.addEventListener('click', (e) => {
 }, true);
 
 // Link previews (Sean 11-29): resting on a link for half a second asks Kani to show its page in a card beside it.
-// Only the address and where the link sits are sent; Kani closes the card when the pointer leaves both.
+// Only the address and where the link sits are sent; Kani closes the card when the pointer leaves both. In Hold
+// mode (Settings > Link previews) it waits for the key chosen there: the card shows only while that key is down.
 let peekA = null;
 let peekT = 0;
+let peekCfg = { on: true, hold: false, key: 'Shift' };
+const PEEK_MOD = { Ctrl: 'ctrlKey', Alt: 'altKey', Shift: 'shiftKey', Meta: 'metaKey' };
+const peekHeld = (e) => !!(PEEK_MOD[peekCfg.key] && e[PEEK_MOD[peekCfg.key]]);
+ipcRenderer.on('page:peekcfg', (_e, c) => {
+  if (!c || typeof c !== 'object') return;
+  // Leaving Hold mode (or changing its key) takes away a card it was showing.
+  if (peekCfg.hold && (!c.hold || c.key !== peekCfg.key)) (clearTimeout(peekT), ipcRenderer.send('page:peekoff'));
+  peekCfg = { on: c.on !== false, hold: c.hold === true, key: PEEK_MOD[c.key] ? c.key : 'Shift' };
+});
 const findLink = (e) => {
   const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
   for (const n of path) {
@@ -358,28 +368,58 @@ const findLink = (e) => {
   }
   return null;
 };
+// A link worth previewing: http(s), not this same page, and (when resting without a key) one that leaves the
+// site. Hold mode is the decision by itself, so any link may be previewed while the key is down.
+const peekWant = (a, e) => {
+  if (!a || !peekCfg.on || !/^https?:/i.test(a.href) || e.buttons) return false;
+  const u = new URL(a.href);
+  if (u.origin + u.pathname + u.search === location.origin + location.pathname + location.search) return false; // the same page
+  if (peekCfg.hold) return true;
+  // Only links that leave the site (Sean 11-29): a site's own links are its menus, buttons and @mentions, and
+  // many draw their own hover card (X). Shift held while resting on a link previews it anyway.
+  const site = (h) => h.replace(/^www\./, '').split('.').slice(-2).join('.');
+  const own = site(u.hostname) === site(location.hostname);
+  const chrome = a.closest('nav, header, [role=navigation], [role=tab], [role=menuitem], [role=button]') || !a.textContent.trim();
+  return !((own || chrome) && !e.shiftKey);
+};
+const peekStart = (a) => {
+  const r = a.getBoundingClientRect();
+  if (r.width < 2 || r.height < 2) return;
+  const z = webFrame.getZoomFactor();
+  ipcRenderer.send('page:peek', { url: a.href, x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z });
+};
+const peekLater = (a, wait) => {
+  clearTimeout(peekT);
+  peekT = setTimeout(() => {
+    if (peekA !== a || !a.isConnected) return;
+    peekStart(a);
+  }, wait);
+};
 document.addEventListener('mouseover', (e) => {
   if (window !== window.top) return;
   const a = findLink(e);
   if (a === peekA) return;
   clearTimeout(peekT);
   peekA = a || null;
-  if (!a || !/^https?:/i.test(a.href) || e.buttons) return;
-  const u = new URL(a.href);
-  if (u.origin + u.pathname + u.search === location.origin + location.pathname + location.search) return; // the same page
-  // Only links that leave the site (Sean 11-29): a site's own links are its menus, buttons and @mentions, and
-  // many draw their own hover card (X). Shift held while resting on a link previews it anyway.
-  const site = (h) => h.replace(/^www\./, '').split('.').slice(-2).join('.');
-  const own = site(u.hostname) === site(location.hostname);
-  const chrome = a.closest('nav, header, [role=navigation], [role=tab], [role=menuitem], [role=button]') || !a.textContent.trim();
-  if ((own || chrome) && !e.shiftKey) return;
-  peekT = setTimeout(() => {
-    if (peekA !== a || !a.isConnected) return;
-    const r = a.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2) return;
-    const z = webFrame.getZoomFactor();
-    ipcRenderer.send('page:peek', { url: a.href, x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z });
-  }, 550);
+  if (!peekWant(a, e)) return;
+  if (peekCfg.hold && !peekHeld(e)) return;
+  peekLater(a, 550);
+}, true);
+// Hold mode: pressing the key over a link starts the same rest; letting it go takes the card away.
+document.addEventListener('keydown', (e) => {
+  if (!peekCfg.hold || !peekA || !peekA.isConnected || !peekHeld(e)) return;
+  // Shift and the like typed into a field are words, not a request to preview the link under the pointer.
+  const el = document.activeElement;
+  if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''))) return;
+  peekLater(peekA, 400);
+}, true);
+document.addEventListener('keyup', (e) => {
+  if (!peekCfg.hold) return;
+  // The key itself is the surest sign, even if the event still carries its modifier flag.
+  const up = { Control: 'Ctrl', Shift: 'Shift', Alt: 'Alt', Meta: 'Meta' }[e.key];
+  if (up !== peekCfg.key && peekHeld(e)) return;
+  clearTimeout(peekT);
+  ipcRenderer.send('page:peekoff');
 }, true);
 document.addEventListener('mousedown', () => (clearTimeout(peekT), (peekA = null)), true);
 
