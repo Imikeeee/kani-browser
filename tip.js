@@ -14,6 +14,7 @@ function make(parent) {
   tw = new BrowserWindow({
     parent, show: false, frame: false, transparent: true, focusable: false, resizable: false, minimizable: false, maximizable: false,
     skipTaskbar: true, hasShadow: false, width: 240, height: 40,
+    ...(process.platform === 'linux' ? { type: 'tooltip' } : {}),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   tw.setIgnoreMouseEvents(true);

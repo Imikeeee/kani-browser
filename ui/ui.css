@@ -2429,14 +2429,16 @@ html.compact.strip-up #strip { transform: none; opacity: 1; pointer-events: auto
 .lk-looks h4.mood { margin: 12px 0 6px; }
 
 /* Settings: one group at a time, each setting a row (its name, one plain line, its control), hairlines between */
-.lk-set { max-width: 700px; }
-.srow, .sblock { padding: 16px 0; border-top: 1px solid var(--hair); }
+.lk-set { max-width: 700px; width: 100%; min-width: 0; }
+.srow, .sblock { padding: 16px 0; border-top: 1px solid var(--hair); min-width: 0; }
 .lk-set section > :first-child { border-top: 0; padding-top: 2px; }
-.srow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; }
-.stxt { flex: 1 1 250px; min-width: 0; display: grid; gap: 3px; }
-.stxt b { font-size: 14px; font-weight: 600; }
+.srow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.stxt { flex: 1 1 180px; min-width: 0; display: grid; gap: 3px; }
+.stxt b { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .stxt span { font-size: 12.5px; line-height: 1.45; color: var(--b2); overflow-wrap: anywhere; }
-.sctl { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sctl { flex: 0 1 auto; min-width: 0; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sctl .opt { max-width: 100%; min-height: 32px; height: auto; padding: 5px 12px; white-space: normal; text-align: left; }
+.sctl .seg .opt { min-height: 28px; padding: 4px 10px; }
 .sctl:empty { display: none; }
 .sblock h3.fhead { margin: 0 0 10px; font-size: 14px; color: var(--b); }
 .look p.keyhead { margin: 2px 0 8px; min-height: 24px; font-size: 12.5px; }

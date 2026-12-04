@@ -712,7 +712,7 @@ function layoutPanes(anim) {
     el.classList.toggle('seen', !!tab.seen);
     const ps = $('.phonesay', el);
     if (ps.textContent !== (tab.phone || '')) ps.textContent = tab.phone || '';
-    ps.onclick = (e) => (e.stopPropagation(), api.send('phone:menu', id));
+    ps.onclick = (e) => (e.stopPropagation(), api.send('phone:menu', id, { x: Math.round(e.clientX), y: Math.round(e.clientY) }));
     const tiled = S.shown.length > 1 && S.shown.includes(id);
     el.classList.toggle('tiled', mode === 'over' && tiled);
     const tl = $('.tl', el);
@@ -832,7 +832,7 @@ function makeTab(t) {
     lastMid = now;
     mouseClose(t.id);
   });
-  el.addEventListener('contextmenu', () => api.send('tab:menu', t.id));
+  el.addEventListener('contextmenu', (e) => api.send('tab:menu', t.id, { x: Math.round(e.clientX), y: Math.round(e.clientY) }));
   return el;
 }
 
@@ -1795,7 +1795,7 @@ q.addEventListener('keydown', (e) => {
 /* ---------- right-click menus, renaming in place, dragging ---------- */
 
 // items: [label, fn, hint?], [label, [submenu]], [label, 'role'], '-' for a line. Falsy entries are skipped.
-async function menu(items) {
+async function menu(items, e) {
   const fns = [];
   const conv = (list) =>
     list.filter(Boolean).map((it) => {
@@ -1804,18 +1804,19 @@ async function menu(items) {
       if (Array.isArray(it[1])) return { label: it[0], submenu: conv(it[1]), enabled: it[1].length > 0 };
       return { label: it[0], id: fns.push(it[1]) - 1, enabled: !!it[1], ...(it[2] ? { hint: it[2] } : {}) };
     });
-  const id = await api.invoke('menu', conv(items));
+  const at = e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { x: Math.round(e.clientX), y: Math.round(e.clientY) } : undefined;
+  const id = await api.invoke('menu', conv(items), at);
   if (id != null && fns[id]) fns[id]();
 }
 const onMenu = (el, make) =>
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    menu(make(e));
+    menu(make(e), e);
   });
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (e.target.matches('input')) menu([['', 'cut'], ['', 'copy'], ['', 'paste'], '-', ['', 'selectAll']]);
+  if (e.target.matches('input')) menu([['', 'cut'], ['', 'copy'], ['', 'paste'], '-', ['', 'selectAll']], e);
 });
 
 // Swap a label for a text field. Enter or clicking away keeps it, Esc drops it.
@@ -6389,6 +6390,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         seg('restoreSession', [[true, 'Last session'], [false, 'Fresh home']]),
         btn('Restore now', (e) => (api.send('session:restore'), (e.currentTarget.textContent = 'Restored')), 'Brings back the tabs from last time, now')),
       row('Sounds', 'Made by Kani itself: tabs, tiles, panels, sent mail, and a note for every look.', seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']])),
+      row('Scroll speed', 'How far each mouse wheel notch scrolls web pages.', seg('scrollSpeed', [[1, 'Normal'], [1.5, 'Fast'], [2.2, 'Faster'], [3, 'Turbo']])),
       row('Video when you switch tabs', 'A playing video follows you in a small window and goes back into its page when you return. Alt+P does it by hand.', seg('autoPip', [[true, 'Follows you'], [false, 'Stays in its tab']])),
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
       row('Bookmarks', 'Bring them in again from Vivaldi.', btn('Import', () => api.send('marks:import'))),
@@ -7821,7 +7823,7 @@ document.addEventListener('mouseover', (e) => {
     const r = el.getBoundingClientRect();
     const tabEl = el.closest && el.closest('.tab[data-id]');
     api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height, tabId: tabEl ? +tabEl.dataset.id : 0, mem: el === tabEl });
-  }, 600);
+  }, el.closest && el.closest('#bar') ? 350 : 600);
 }, true);
 for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);
 document.documentElement.addEventListener('mouseleave', tipOff);

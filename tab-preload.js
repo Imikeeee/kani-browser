@@ -347,9 +347,20 @@ window.addEventListener('click', (e) => {
 // Only the address and where the link sits are sent; Kani closes the card when the pointer leaves both.
 let peekA = null;
 let peekT = 0;
+const findLink = (e) => {
+  const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+  for (const n of path) {
+    if (n instanceof Element) {
+      if (n.matches('a[href]')) return n;
+      const a = n.closest && n.closest('a[href]');
+      if (a) return a;
+    }
+  }
+  return null;
+};
 document.addEventListener('mouseover', (e) => {
   if (window !== window.top) return;
-  const a = e.target instanceof Element && e.target.closest('a[href]');
+  const a = findLink(e);
   if (a === peekA) return;
   clearTimeout(peekT);
   peekA = a || null;
@@ -365,6 +376,7 @@ document.addEventListener('mouseover', (e) => {
   peekT = setTimeout(() => {
     if (peekA !== a || !a.isConnected) return;
     const r = a.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
     const z = webFrame.getZoomFactor();
     ipcRenderer.send('page:peek', { url: a.href, x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z });
   }, 550);
@@ -529,3 +541,37 @@ document.addEventListener('click', (e) => {
   const b = e.target instanceof Element && e.target.closest('button, input[type=submit]');
   if (b && (b.type === 'submit' || /pay|place order|buy|continue|zahlen|kaufen|bestellen/i.test(b.textContent || ''))) cardOffer();
 }, true);
+
+// Custom mouse wheel scroll speed (Settings > General > Scroll speed).
+if (window.top === window) {
+  let scrollSpeed = 1;
+  ipcRenderer.on('page:scroll', (_e, speed) => {
+    scrollSpeed = Number(speed) || 1;
+  });
+  const canScroll = (el, dx, dy) => {
+    const cs = getComputedStyle(el);
+    const oy = cs.overflowY;
+    const ox = cs.overflowX;
+    const vert = dy !== 0 && (oy === 'auto' || oy === 'scroll' || oy === 'overlay') && el.scrollHeight > el.clientHeight + 1;
+    const horiz = dx !== 0 && (ox === 'auto' || ox === 'scroll' || ox === 'overlay') && el.scrollWidth > el.clientWidth + 1;
+    if (vert && ((dy > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) || (dy < 0 && el.scrollTop > 0))) return true;
+    if (horiz && ((dx > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1) || (dx < 0 && el.scrollLeft > 0))) return true;
+    return false;
+  };
+  window.addEventListener('wheel', (e) => {
+    if (scrollSpeed === 1 || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+    const dx = e.deltaX * scale;
+    const dy = e.deltaY * scale;
+    if (!dx && !dy) return;
+    let el = e.target instanceof Element ? e.target : null;
+    while (el && el !== document.documentElement && el !== document.body) {
+      if (canScroll(el, dx, dy)) break;
+      el = el.parentElement;
+    }
+    const target = el && el !== document.documentElement && el !== document.body ? el : (document.scrollingElement || document.documentElement);
+    if (!target) return;
+    e.preventDefault();
+    target.scrollBy({ left: dx * scrollSpeed, top: dy * scrollSpeed, behavior: 'auto' });
+  }, { passive: false });
+}

@@ -84,7 +84,7 @@ if (SHOT) process.on('uncaughtException', (err) => console.error('uncaught:', er
 // Outside test runs an error in one tab or handler is written to the trouble log instead of Electron's fatal box.
 else process.on('uncaughtException', (err) => { try { troubleNote('main error ' + String((err && err.stack) || err).slice(0, 600).replace(/\s+/g, ' ')); } catch {} console.error(err); });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -735,8 +735,15 @@ function editMarks(op) {
   return true;
 }
 
+// Convert window-relative {x, y} client coordinates to screen points (needed on Wayland where getCursorScreenPoint is blocked).
+const winAt = (at) => {
+  if (!win || !at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return undefined;
+  const b = win.getContentBounds();
+  return { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) };
+};
+
 // A right-click menu for the UI. The UI sends labels and gets back which one was picked; nothing else crosses.
-function uiMenu(items) {
+function uiMenu(items, at) {
   return new Promise((resolve) => {
     let done = false;
     const fin = (v) => {
@@ -755,7 +762,8 @@ function uiMenu(items) {
       });
     const tpl = conv(items, 0);
     if (!tpl.length || !win) return fin(null);
-    menu.popup(win, tpl, { target: win.webContents, onClose: () => setTimeout(() => fin(null), 120) });
+    const pt = winAt(at);
+    menu.popup(win, tpl, { target: win.webContents, ...(pt ? { at: pt } : {}), onClose: () => setTimeout(() => fin(null), 120) });
   });
 }
 
@@ -1467,10 +1475,13 @@ ipcMain.on('page:peek', (e, r) => {
     width: W,
     height: H,
   };
+  const tn = (uiLook && uiLook.tones) || { a: '#1b1b1f', b: '#f2f2f2', c: '#8ab4ff' };
+  const safe = (v, d) => (/^#[0-9a-f]{3,8}$/i.test(String(v)) ? v : d);
+  const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
   const view = new WebContentsView({ webPreferences: { session: t.view.webContents.session, ...(HIDDEN ? { offscreen: true } : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true } });
   const wc = view.webContents;
   view.setBorderRadius(10);
-  view.setBackgroundColor('#ffffff');
+  view.setBackgroundColor(safe(tn.a, '#1b1b1f'));
   wc.setAudioMuted(true);
   wc.setUserAgent(CHROME_UA());
   // the page laid out as on a wide window, drawn smaller (zoom would change every tab of that site)
@@ -1482,9 +1493,6 @@ ipcMain.on('page:peek', (e, r) => {
   const M = 14;
   const frame = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, ...(HIDDEN ? { offscreen: true } : {}) } });
   frame.setBackgroundColor('#00000000');
-  const tn = (uiLook && uiLook.tones) || { a: '#1b1b1f', b: '#f2f2f2', c: '#8ab4ff' };
-  const safe = (v, d) => (/^#[0-9a-f]{3,8}$/i.test(String(v)) ? v : d);
-  const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => '&#' + ch.charCodeAt(0) + ';');
   const host = hostOf(r.url);
   const html = '<!doctype html><meta charset=utf-8><style>html,body{margin:0;height:100%;background:transparent;overflow:hidden;font:12px Bahnschrift,Segoe UI,sans-serif}' +
     '.c{position:absolute;inset:' + M + 'px;border-radius:12px;background:' + safe(tn.a, '#1b1b1f') + ';box-shadow:0 0 0 1px color-mix(in oklch,' + safe(tn.b, '#fff') + ' 16%,transparent),0 18px 40px -12px rgb(0 0 0/.55)}' +
@@ -1516,6 +1524,15 @@ ipcMain.on('page:peek', (e, r) => {
   };
   wc.on('did-finish-load', peekCheckGate);
   wc.on('page-title-updated', peekCheckGate);
+  wc.on('did-fail-load', (_ev, code, _desc, _url, isMain) => {
+    if (!isMain || code === -3 || !peek || peek.view !== view || wc.isDestroyed()) return;
+    const h = hostOf(r.url) || 'This site';
+    const curTn = shownTones();
+    const bg = /^#[0-9a-f]{6}$/i.test(curTn.a) ? curTn.a : '#141615';
+    const fg = /^#[0-9a-f]{6}$/i.test(curTn.b) ? curTn.b : '#e8ece9';
+    const failHtml = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:${bg};color:${fg};font:13.5px/1.5 'Segoe UI Variable Text','Segoe UI',sans-serif;display:grid;place-items:center;text-align:center;padding:24px;box-sizing:border-box}b{display:block;font-size:15px;margin-bottom:6px}span{opacity:.68;font-size:12.5px}</style><div><b>Preview unavailable for ${esc(h)}</b><span>Click the link to open it in a tab.</span></div>`;
+    wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(failHtml)).catch(() => {});
+  });
   w.win.contentView.addChildView(frame);
   w.win.contentView.addChildView(view);
   wc.loadURL(r.url).catch(() => {});
@@ -1528,14 +1545,19 @@ ipcMain.on('page:peek', (e, r) => {
     const shown = st && (p.w === here ? activeId : p.w.activeId) === p.src;
     if (!shown || st.view.webContents.getURL() !== p.srcUrl || (p.w === here ? cover : p.w.cover) || (!SHOT && !p.w.win.isVisible())) return peekHide();
     const c = screen.getCursorScreenPoint();
+    if (process.platform === 'linux' && c.x === 0 && c.y === 0) return;
     const cb = p.w.win.getContentBounds();
     const x = c.x - cb.x;
     const y = c.y - cb.y;
     const near = (b, pad) => x >= b.x - pad && x <= b.x + b.width + pad && y >= b.y - pad && y <= b.y + b.height + pad;
     // the gap between the link and the card counts as inside, so the pointer can travel into the card
-    const gap = { x: Math.min(p.link.x, p.box.x), y: Math.min(p.link.y + p.link.height, p.box.y + p.box.height), width: Math.max(p.link.width, p.box.width), height: Math.abs(p.box.y - (p.link.y + p.link.height)) };
-    if (near(p.link, 6) || near(p.box, 10) || near(gap, 0)) p.out = 0;
-    else if (++p.out >= 3 && !arg('peekhold')) peekHide();
+    const gapLeft = Math.min(p.link.x, p.box.x);
+    const gapRight = Math.max(p.link.x + p.link.width, p.box.x + p.box.width);
+    const gapTop = Math.min(p.link.y + p.link.height, p.box.y + p.box.height);
+    const gapBot = Math.max(p.link.y, p.box.y);
+    const gap = { x: gapLeft, y: gapTop, width: Math.max(0, gapRight - gapLeft), height: Math.max(0, gapBot - gapTop) };
+    if (near(p.link, 10) || near(p.box, 12) || near(gap, 4)) p.out = 0;
+    else if (++p.out >= 5 && !arg('peekhold')) peekHide();
   }, 100);
 });
 
@@ -2211,6 +2233,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     sitelook.frame(wc, webFrameMain.fromId(pid, rid), lookPal());
   });
   on('dom-ready', () => wc.insertCSS(SCROLLBAR, { cssOrigin: 'user' }).catch(() => {}));
+  on('dom-ready', () => wc.send('page:scroll', settings.scrollSpeed || 1));
   on('did-stop-loading', () => {
     t.loading = false;
     push();
@@ -3052,7 +3075,7 @@ function colourItems(t) {
   ];
 }
 
-function tabMenu(id) {
+function tabMenu(id, pos) {
   const t = tabs.get(id);
   if (!t) return;
   const wc = t.view.webContents;
@@ -3112,7 +3135,8 @@ function tabMenu(id) {
     { label: 'Close tabs to the right', enabled: right.length > 0, click: () => right.forEach(closeTab) },
     { label: 'Reopen closed tab', hint: 'Ctrl+Shift+T', enabled: closed.length > 0, click: () => closed.length && reopenLast() },
   );
-  menu.popup(win, items, { onClose: () => t.colorTry !== undefined && (delete t.colorTry, push()) });
+  const pt = winAt(pos);
+  menu.popup(win, items, { ...(pt ? { at: pt } : {}), onClose: () => t.colorTry !== undefined && (delete t.colorTry, push()) });
 }
 // Ctrl+Shift+M: how the page looks on a phone, and back. name picks a device (and is remembered as yours);
 // '' goes back to full width; nothing given flips between full width and your device.
@@ -3934,7 +3958,12 @@ function pageMenu(id, p) {
     { label: 'View source', hint: 'Ctrl+U', enabled: isWeb(t.url), click: () => viewSource() },
     { label: 'Inspect', hint: 'F12', click: () => wc.inspectElement(p.x, p.y) },
   );
-  menu.popup(win, items, { target: wc });
+  const wb = win.getContentBounds();
+  const vb = t.view.getBounds();
+  const at = Number.isFinite(p.x) && Number.isFinite(p.y)
+    ? { x: Math.round(wb.x + vb.x + p.x), y: Math.round(wb.y + vb.y + p.y) }
+    : undefined;
+  menu.popup(win, items, { target: wc, ...(at ? { at } : {}) });
 }
 
 /* ---------- look ---------- */
@@ -4496,7 +4525,7 @@ function setupIpc() {
     else if (op === 'compact') setCompact(flag === undefined ? undefined : !!flag);
   });
   on('tab:activate', (id) => activate_(id));
-  on('tab:menu', (id) => tabMenu(id));
+  on('tab:menu', (id, at) => tabMenu(id, at));
   on('tab:mute', (id) => muteTab(id));
   on('tab:copy-clean', () => copyClean());
   on('tab:screenshot', () => screenshotTab());
@@ -4596,6 +4625,10 @@ function setupIpc() {
     }
     if (patch && 'workspaces' in patch) settings.workspaces = wsList();
     if (patch && 'compactMode' in patch) edgeWatch();
+    if (patch && 'scrollSpeed' in patch) {
+      const sp = Number(settings.scrollSpeed) || 1;
+      for (const t of tabs.values()) if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send('page:scroll', sp);
+    }
     applyLook();
     if (patch && patch.siteAccent) for (const t of tabs.values()) tintTab(t);
     if (patch && ('material' in patch || 'siteLook' in patch)) for (const host of new Set([...tabs.values()].filter((t) => !t.lazy && !t.app).map((t) => hostOf(t.url)))) showLook(host, lookOf('https://' + host + '/'));
@@ -4736,7 +4769,11 @@ function setupIpc() {
   on('win:close', () => win.close());
   on('tab:new', () => newTab());
   on('tab:back', () => lastTab());
-  on('phone:menu', (id) => tabs.has(id) && menu.popup(win, phoneItems(id)));
+  on('phone:menu', (id, at) => {
+    if (!tabs.has(id)) return;
+    const pt = winAt(at);
+    menu.popup(win, phoneItems(id), pt ? { at: pt } : {});
+  });
   on('tab:out', (id) => tabOut(id, screen.getCursorScreenPoint()));
 
   handle('freeze', async () => {
@@ -4852,7 +4889,7 @@ function setupIpc() {
     await Promise.all(Array.from({ length: 8 }, one));
     return { total: found.length, dupes, broken };
   });
-  handle('menu', (items) => uiMenu(items));
+  handle('menu', (items, at) => uiMenu(items, at));
   handle('mail', (op) => mailOp(op));
   handle('shield', () => {
     const t = tabs.get(activeId);
