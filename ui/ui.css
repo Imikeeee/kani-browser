@@ -349,7 +349,7 @@ input.edit { width: 100%; min-width: 120px; height: auto; padding: 1px 6px; marg
 .pane .app { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--a); container-type: inline-size; }
 .pane.app .blank { display: none; }
 .pane.card .app { pointer-events: none; }
-#sheet .scroll, .pane .app .scroll { flex: 1; overflow: hidden auto; padding: 0 28px 28px; }
+#sheet .scroll, .pane .app .scroll { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 28px 28px; }
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--a3); border-radius: 5px; border: 3px solid var(--a); }
 
@@ -868,7 +868,7 @@ body.dock-right #stage { right: calc(var(--dockw, 380px) + 16px); }
 .dock header { padding: 18px 18px 12px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .dock h1 { font-size: 24px; font-weight: 700; font-stretch: 75%; }
 .dock header p { color: var(--b2); font-size: 12px; flex-basis: 100%; order: 3; }
-.dock .scroll { flex: 1; overflow: hidden auto; padding: 0 18px 18px; }
+.dock .scroll { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 18px 18px; }
 .dock #filter { margin: 0 18px 12px; }
 .dock .board { columns: 1; padding: 0 18px 18px; }
 .dock .hist { padding: 0 18px 18px; }
