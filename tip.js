@@ -14,15 +14,14 @@ let shownDisplay = '';
 
 function make(parent, display) {
   if (overlay) {
-    const a = display.bounds;
+    const a = parent.getContentBounds();
     tw = new BrowserWindow({
-      x: a.x, y: a.y, width: a.width, height: a.height,
+      parent, width: a.width, height: a.height,
       show: false, frame: false, transparent: true, backgroundColor: '#00000000',
       focusable: false, resizable: false, minimizable: false, maximizable: false,
-      skipTaskbar: true, hasShadow: false, alwaysOnTop: true,
+      skipTaskbar: true, hasShadow: false,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
-    tw.setAlwaysOnTop(true, 'floating');
   } else {
     tw = new BrowserWindow({
       parent, show: false, frame: false, transparent: true, focusable: false, resizable: false, minimizable: false, maximizable: false,
@@ -42,43 +41,61 @@ function make(parent, display) {
   ready = tw.loadFile(path.join(__dirname, 'ui', 'tip.html'));
 }
 
-// box: the thing being pointed at, in screen points { x, y, w, h }. look: { a, b } colours. img: optional data:image URL.
+// box: the thing being pointed at, in the UI's own points { x, y, w, h }. look: { a, b } colours. img: optional data:image URL.
 // where: 'button' (under it, or above when there is no room) or 'center' (the middle of its monitor).
 async function show(parent, text, box, look, img, where) {
   if (!parent || parent.isDestroyed() || !text) return;
-  const display = screen.getDisplayNearestPoint({ x: Math.round(box.x), y: Math.round(box.y) });
-  if (overlay && (!tw || tw.isDestroyed() || shownDisplay !== display.id)) {
+  const pb = parent.getContentBounds();
+  // The overlay is a child the size of the parent, so a UI point goes into it unchanged: no screen position needed.
+  const display = overlay
+    ? screen.getDisplayMatching(parent.getBounds())
+    : screen.getDisplayNearestPoint({ x: Math.round(pb.x + box.x), y: Math.round(pb.y + box.y) });
+  if (overlay) {
+    // A child window keeps the place it was made at when the parent moves, so make a fresh one for each hint.
     if (tw && !tw.isDestroyed()) tw.destroy();
     tw = null;
     ready = null;
     shownDisplay = display.id;
     make(parent, display);
   } else if (!tw || tw.isDestroyed()) make(parent, display);
-  else if (!overlay && tw.getParentWindow() !== parent) tw.setParentWindow(parent);
+  else if (tw.getParentWindow() !== parent) tw.setParentWindow(parent);
   const mine = ++turn;
   await ready;
   if (mine !== turn || !tw || tw.isDestroyed()) return;
   const size = await tw.webContents.executeJavaScript(`set(${JSON.stringify({ text: String(text).slice(0, 400), look, img: img || null })})`).catch(() => null);
   if (mine !== turn || !size || !tw || tw.isDestroyed()) return;
-  const area = display.workArea;
   const w = Math.ceil(size.w);
   const h = Math.ceil(size.h);
-  let x, y;
-  if (where === 'center') {
-    x = area.x + Math.max(4, Math.round((area.width - w) / 2));
-    y = area.y + Math.max(4, Math.round((area.height - h) / 2));
-  } else {
-    x = Math.max(area.x + 4, Math.min(box.x + box.w / 2 - w / 2, area.x + area.width - w - 4));
-    // under it, or above when it would run off the bottom
-    y = box.y + box.h + 8 + h > area.y + area.height ? box.y - h - 8 : box.y + box.h + 8;
-  }
   if (overlay) {
-    const a = display.bounds;
-    await tw.webContents.executeJavaScript(`setAt(${Math.round(x - a.x)}, ${Math.round(y - a.y)})`).catch(() => {});
+    let x, y;
+    if (where === 'center') {
+      x = (pb.width - w) / 2;
+      y = (pb.height - h) / 2;
+    } else {
+      x = box.x + box.w / 2 - w / 2;
+      // under it, or above when it would run off the bottom
+      y = box.y + box.h + 8;
+      if (y + h > pb.height) y = box.y - h - 8;
+    }
+    x = Math.max(4, Math.min(x, pb.width - w - 4));
+    y = Math.max(4, Math.min(y, pb.height - h - 4));
+    await tw.webContents.executeJavaScript(`setAt(${Math.round(x)}, ${Math.round(y)})`).catch(() => {});
     if (test) tw.setOpacity(0);
     else if (tw.getOpacity() !== 1) tw.setOpacity(1);
     tw.showInactive();
   } else {
+    const sx = pb.x + box.x;
+    const sy = pb.y + box.y;
+    const area = display.workArea;
+    let x, y;
+    if (where === 'center') {
+      x = area.x + Math.max(4, Math.round((area.width - w) / 2));
+      y = area.y + Math.max(4, Math.round((area.height - h) / 2));
+    } else {
+      x = Math.max(area.x + 4, Math.min(sx + box.w / 2 - w / 2, area.x + area.width - w - 4));
+      // under it, or above when it would run off the bottom
+      y = sy + box.h + 8 + h > area.y + area.height ? sy - h - 8 : sy + box.h + 8;
+    }
     tw.setBounds(test ? { x: -7000, y: -7000, width: w, height: h } : { x: Math.round(x), y: Math.round(y), width: w, height: h });
     tw.showInactive();
   }
