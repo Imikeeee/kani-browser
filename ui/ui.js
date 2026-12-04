@@ -6549,6 +6549,8 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
         btn('Restore now', (e) => (api.send('session:restore'), (e.currentTarget.textContent = 'Restored')), 'Brings back the tabs from last time, now')),
       row('Sounds', 'Made by Kani itself: tabs, tiles, panels, sent mail, and a note for every look.', seg('sound', [[0, 'Off'], [25, 'Quiet'], [60, 'Normal'], [100, 'Loud']])),
       row('Link previews', 'Rest on a link to see its page beside it. On hover after a moment; Hold key only while the key is down.', peekMode, peekKey),
+      row('Hover hints', 'Where the little hint appears when you point at a button.', seg('tipWhere', [['button', 'Under the button'], ['center', 'Middle of the monitor']])),
+      row('Right-click menus', 'Where a menu opens: next to the pointer, or in the middle of the window.', seg('menuAtCursor', [[true, 'At the pointer'], [false, 'In the middle']])),
       row('Scroll speed', 'How far each mouse wheel notch scrolls web pages.', seg('scrollSpeed', [[1, 'Normal'], [1.5, 'Fast'], [2.2, 'Faster'], [3, 'Turbo']])),
       row('Video when you switch tabs', 'A playing video follows you in a small window and goes back into its page when you return. Alt+P does it by hand.', seg('autoPip', [[true, 'Follows you'], [false, 'Stays in its tab']])),
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
@@ -7999,26 +8001,53 @@ new MutationObserver((list) => {
 }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
 let tipFor = null;
 let tipT = 0;
+let tipAt = 0;
+// A hint appears as soon as the pointer is on the thing and goes as soon as it is off it. The only leave that
+// is not the pointer moving is the one the hint's own window can cause right after it opens (Wayland blurs the
+// browser for a moment). A real leave comes later, or comes with a move off the thing, and hides at once.
+const stillOn = (el) => !!(el && el.isConnected && el.matches && el.matches(':hover'));
+const tipFlash = () => !!tipFor && performance.now() - tipAt < 120 && stillOn(tipFor);
 function tipOff() {
   clearTimeout(tipT);
+  tipT = 0;
   if (tipFor) api.send('tip:hide');
   tipFor = null;
+  tipAt = 0;
+}
+function tipNow(el) {
+  if (tipFor !== el || !el.isConnected) return;
+  const r = el.getBoundingClientRect();
+  const tabEl = el.closest && el.closest('.tab[data-id]');
+  api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height, tabId: tabEl ? +tabEl.dataset.id : 0, mem: el === tabEl });
 }
 document.addEventListener('mouseover', (e) => {
   const el = e.target.closest ? e.target.closest('[data-tip]') : null;
   if (el === tipFor) return;
+  if (!el && tipFlash()) return;
   tipOff();
   if (!el || !el.dataset.tip || tabDrag) return;
   tipFor = el;
-  tipT = setTimeout(() => {
-    if (tipFor !== el || !el.isConnected) return;
-    const r = el.getBoundingClientRect();
-    const tabEl = el.closest && el.closest('.tab[data-id]');
-    api.send('tip:show', { text: el.dataset.tip, x: r.left, y: r.top, w: r.width, h: r.height, tabId: tabEl ? +tabEl.dataset.id : 0, mem: el === tabEl });
-  }, el.closest && el.closest('#bar') ? 350 : 600);
+  tipAt = performance.now();
+  tipNow(el);
 }, true);
-for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, tipOff, true);
-document.documentElement.addEventListener('mouseleave', tipOff);
+// Moving off the thing hides the hint at once, even when the pointer only goes to another part of the UI.
+document.addEventListener('mouseout', (e) => {
+  if (!tipFor) return;
+  const to = e.relatedTarget;
+  if (to && (to === tipFor || tipFor.contains(to))) return;
+  if (tipFlash()) return;
+  tipOff();
+}, true);
+document.addEventListener('mousemove', (e) => {
+  if (!tipFor) return;
+  const r = tipFor.getBoundingClientRect();
+  if (e.clientX < r.left - 2 || e.clientX > r.right + 2 || e.clientY < r.top - 2 || e.clientY > r.bottom + 2) tipOff();
+}, true);
+for (const ev of ['mousedown', 'keydown', 'wheel']) window.addEventListener(ev, tipOff, true);
+document.documentElement.addEventListener('mouseleave', () => {
+  if (tipFlash()) return;
+  tipOff();
+});
 
 /* ---------- the Claude panel bigger and smaller: Ctrl + / - / 0 and Ctrl with the wheel ---------- */
 

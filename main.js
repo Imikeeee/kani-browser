@@ -94,7 +94,7 @@ else process.on('uncaughtException', (err) => {
   crashLogging = false;
 });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -219,7 +219,8 @@ const ctxOf = (wc) => [...wins].find((w) => !w.win.isDestroyed() && w.win.webCon
       : list;
   menu.popup = (parent, items, opts = {}) => {
     const w = here;
-    return raw(parent, wrap(w, items), opts.onClose ? { ...opts, onClose: bind(w, opts.onClose) } : opts);
+    const o = settings.menuAtCursor === false ? { ...opts, center: true } : opts;
+    return raw(parent, wrap(w, items), o.onClose ? { ...o, onClose: bind(w, o.onClose) } : o);
   };
 }
 
@@ -761,8 +762,7 @@ function editMarks(op) {
 // Convert window-relative {x, y} client coordinates to screen points (needed on Wayland where getCursorScreenPoint is blocked).
 const winAt = (at) => {
   if (!win || !at || !Number.isFinite(at.x) || !Number.isFinite(at.y)) return undefined;
-  const b = win.getContentBounds();
-  return { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) };
+  return { x: Math.round(at.x), y: Math.round(at.y) };
 };
 
 // A right-click menu for the UI. The UI sends labels and gets back which one was picked; nothing else crosses.
@@ -1338,9 +1338,8 @@ ipcMain.on('fill:focus', (e, r) => {
   const saved = Fill.list();
   if (!saved.length) return;
   enter(t.w);
-  const cb = win.getContentBounds();
   const vb = t.view.getBounds();
-  const at = { x: Math.round(cb.x + vb.x + (+r.x || 0)), y: Math.round(cb.y + vb.y + (+r.y || 0) + 4) };
+  const at = { x: Math.round(vb.x + (+r.x || 0)), y: Math.round(vb.y + (+r.y || 0) + 4) };
   const sender = e.sender;
   const tpl = [
     { label: 'Fill from Kani', head: true },
@@ -1394,9 +1393,8 @@ ipcMain.on('fill:cardfocus', (e, r) => {
   const saved = Fill.cards();
   if (!saved.length) return;
   enter(t.w);
-  const cb = win.getContentBounds();
   const vb = t.view.getBounds();
-  const at = r.top ? { x: Math.round(cb.x + vb.x + (+r.x || 0)), y: Math.round(cb.y + vb.y + (+r.y || 0) + 4) } : undefined;
+  const at = r.top ? { x: Math.round(vb.x + (+r.x || 0)), y: Math.round(vb.y + (+r.y || 0) + 4) } : undefined;
   const wc = e.sender;
   const pick = async (c) => {
     if (!(await hello('Kani: fill in your card'))) return cmd('say', 'Card not filled');
@@ -2173,8 +2171,7 @@ function wsMenu(at) {
   const cur = wsNow();
   const me = list.find((x) => x.id === cur);
   const n = wsIds(cur).length;
-  const b = win.getContentBounds();
-  const ok = at && Number.isFinite(at.x) && Number.isFinite(at.y);
+  const pt = winAt(at);
   const row = (cols) => ({ swatches: cols.map(([name, c]) => ({ label: name, color: c, on: me.color === c, click: () => colourWs(cur, c) })) });
   menu.popup(win, [
     { label: 'Workspaces', head: true },
@@ -2192,7 +2189,7 @@ function wsMenu(at) {
     { label: 'Container proxy…', hint: here.private ? '' : me.proxy ? proxyHost(me.proxy).slice(-24) : 'direct', enabled: !here.private, click: () => proxyWs(cur) },
     { type: 'separator' },
     { label: 'Delete "' + me.name + '"', hint: cur === 'main' ? 'always kept' : n ? (n === 1 ? '1 tab goes' : n + ' tabs go') + ' to Main' : '', enabled: cur !== 'main', click: () => deleteWs(cur) },
-  ], ok ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {});
+  ], pt ? { at: pt } : {});
 }
 
 // Compact mode: the strip is out of sight and comes back while the pointer is at its edge of the window. Pages are
@@ -3799,7 +3796,8 @@ function muteTab(id) {
   push();
 }
 // A right click on the empty part of the strip. Windows would show its Restore / Minimise menu there.
-function stripMenu() {
+function stripMenu(at) {
+  const pt = winAt(at);
   menu.popup(win, [
     { label: 'New tab', hint: 'Ctrl+T', click: () => newTab() },
     { label: 'New window', hint: 'Ctrl+N', click: () => newWindow() },
@@ -3827,7 +3825,7 @@ function stripMenu() {
     { type: 'separator' },
     { label: win.isMaximized() ? 'Restore window' : 'Maximise window', click: () => (win.isMaximized() ? win.unmaximize() : win.maximize()) },
     { label: 'Minimise window', click: () => win.minimize() },
-  ]);
+  ], pt ? { at: pt } : {});
 }
 
 /* ---------- Kani's look on websites ---------- */
@@ -4218,7 +4216,6 @@ function lookMenu(at) {
     showLook(host, look);
   };
   const row = (look, label, hint) => ({ label: own === look ? '✓  ' + label + ' (this site)' : '    ' + label, hint, hover: () => peek(look), click: () => ((shown = look), setLook(host, look)) });
-  const b = win.getContentBounds();
   menu.popup(
     win,
     [
@@ -4229,7 +4226,7 @@ function lookMenu(at) {
       row('tint', 'Tint', 'your colours'),
       row('reader', 'Reader', 'just the article'),
     ],
-    { ...(at && Number.isFinite(at.x) ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {}), onClose: (picked) => !picked && peek(now) },
+    { ...(at && Number.isFinite(at.x) ? { at: { x: Math.round(at.x), y: Math.round(at.y) } } : {}), onClose: (picked) => !picked && peek(now) },
   );
 }
 
@@ -4285,10 +4282,9 @@ function pageMenu(id, p) {
     { label: 'View source', hint: 'Ctrl+U', enabled: isWeb(t.url), click: () => viewSource() },
     { label: 'Inspect', hint: 'F12', click: () => wc.inspectElement(p.x, p.y) },
   );
-  const wb = win.getContentBounds();
   const vb = t.view.getBounds();
   const at = Number.isFinite(p.x) && Number.isFinite(p.y)
-    ? { x: Math.round(wb.x + vb.x + p.x), y: Math.round(wb.y + vb.y + p.y) }
+    ? { x: Math.round(vb.x + p.x), y: Math.round(vb.y + p.y) }
     : undefined;
   menu.popup(win, items, { target: wc, ...(at ? { at } : {}) });
 }
@@ -4385,6 +4381,8 @@ function createWindow(init = {}) {
   wins.add(w);
   enter(w);
   const W = w.win;
+  // Load the hint page now, so the first hover shows its hint on the same frame as the rest.
+  if (!SHOT) tip.prepare(W);
   applyLook();
   menu.setSfx(sfx);
   W.on('close', () => {
@@ -4404,7 +4402,11 @@ function createWindow(init = {}) {
     readGlass();
   });
   for (const ev of ['moved', 'resized', 'maximize', 'unmaximize']) W.on(ev, () => readGlass());
-  for (const ev of ['blur', 'move', 'resize', 'minimize']) W.on(ev, () => tip.hide());
+  // Hiding the hint on blur/move/resize made it flash: showing the hint's own window blurs the browser on Wayland,
+  // and the compositor can report a move at the same time. The hint hides when the pointer moves away or the window
+  // is minimized; leaving it a moment longer is better than showing it for one frame.
+  W.on('minimize', () => tip.hide());
+  W.on('close', () => tip.close());
   W.on('enter-full-screen', () => {
     enter(w);
     if (htmlFullscreen && !W.isDestroyed()) W.webContents.executeJavaScript("document.body.classList.add('fs')").catch(() => {});
@@ -4444,10 +4446,10 @@ function createWindow(init = {}) {
   setTimeout(revealWindow, 2500);
   W.webContents.on('before-input-event', (e, input) => (enter(w), onKey(e, input)));
   W.webContents.on('will-navigate', (e) => e.preventDefault());
-  W.on('system-context-menu', (e) => {
+  W.on('system-context-menu', (e, point) => {
     e.preventDefault();
     enter(w);
-    stripMenu();
+    stripMenu(point);
   });
   W.webContents.setWindowOpenHandler(({ url }) => {
     // the only thing in the UI that opens a window is a link inside a mail message: it becomes a tab
@@ -5009,9 +5011,8 @@ function setupIpc() {
   on('marks:menu', (at) => {
     const t = tabs.get(activeId);
     if (!t || !win) return;
-    const b = win.getContentBounds();
     const ok = at && Number.isFinite(at.x) && Number.isFinite(at.y);
-    menu.popup(win, markItems(t, true), ok ? { at: { x: Math.round(b.x + at.x), y: Math.round(b.y + at.y) } } : {});
+    menu.popup(win, markItems(t, true), ok ? { at: { x: Math.round(at.x), y: Math.round(at.y) } } : {});
   });
   on('ui:look', (l) => {
     menu.setLook(l);
@@ -5020,10 +5021,9 @@ function setupIpc() {
     // A new look: the glass Clear read was the last look's, and its bars show the look's plain colour until it is read again.
     if (l && l.tones && JSON.stringify(l.tones) !== was) ((glass = glassMap = null), glassGen++, applyLook(), retint());
   });
-  // A hover hint for something in the UI: where the thing is comes in window points, the hint goes on the screen.
+  // A hover hint for something in the UI: where the thing is comes in the UI's own points; tip.js maps it.
   on('tip:show', async (o) => {
     if (!o || typeof o.text !== 'string' || (!win.isFocused() && !SHOT)) return;
-    const b = win.getContentBounds();
     let img = null;
     if (o.tabId) {
       const t = tabs.get(+o.tabId);
@@ -5049,7 +5049,7 @@ function setupIpc() {
       else if (mb) lines[0] += ' · ' + mb + ' MB';
       o.text = lines.join('\n');
     }
-    tip.show(win, o.text, { x: b.x + (+o.x || 0), y: b.y + (+o.y || 0), w: +o.w || 0, h: +o.h || 0 }, uiLook, img);
+    tip.show(win, o.text, { x: +o.x || 0, y: +o.y || 0, w: +o.w || 0, h: +o.h || 0 }, uiLook, img, settings.tipWhere);
   });
   on('tip:hide', () => tip.hide());
   on('site:lookmenu', (at) => lookMenu(at));
@@ -7558,7 +7558,7 @@ if (!SHOT) {
       try { globalShortcut.register(k, claudeHalt); } catch {}
     }
   });
-  app.on('will-quit', () => (globalShortcut.unregisterAll(), claude.close(file('claude-door.json'))));
+  app.on('will-quit', () => (globalShortcut.unregisterAll(), claude.close(file('claude-door.json')), tip.close()));
 }
 let chatWin = null;
 const chatTell = (ev) => chatWin && !chatWin.win.isDestroyed() && chatWin.win.webContents.send('chat', ev);
