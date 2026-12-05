@@ -590,10 +590,9 @@ function tint(pal) {
       else if (type === 'o') c = clear ? css(P.a, 0.96 * al) : css(ground, al);
       else if (type === 'f') c = clear ? css(P.a, (light(P.a) > 0.5 ? 0.86 : 0.84) * al) : css(ground, al);
       else if (clear && type === 'l') c = css(P.b, 0.14 * al); // a hairline or thin track is a crisp glass line
-      // Clear: a bar the page scrolls under is a denser pane, so words never cross words: the look's ground over the
-      // glass (pane() above; bgRef is the glass as Kani has read it, else as guessed; bar() paints the same from the
-      // glass right where the bar sits).
-      else if (clear && type === 'p') c = css(pane(bgRef), 0.55);
+      // Clear: a bar the page scrolls under is nearly solid (0.97) in the glass-matched pane tone: without
+      // backdrop-filter, 0.55 let scrolling thumbnails and tweets bleed straight through header text.
+      else if (clear && type === 'p') c = css(pane(bgRef), 0.97);
       // cards and boxes: a lighter pane of the same ground, as Kani's own rails are (ui.css body.clear .gs-rail)
       else if (clear) c = open ? 'transparent' : css(P.a, (light(P.a) > 0.5 ? 0.5 : 0.42) * al);
       else c = open ? 'transparent' : css(ground, al);
@@ -660,7 +659,7 @@ function tint(pal) {
     const wide = b.width >= b.height;
     const n = Math.max(1, Math.min(8, Math.ceil((wide ? b.width : b.height) / 150)));
     const stops = [];
-    for (let i = 0; i <= n; i++) stops.push(css(pane(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n)), 0.55));
+    for (let i = 0; i <= n; i++) stops.push(css(pane(wide ? at(b.left + (b.width * i) / n, b.top + b.height / 2) : at(b.left + b.width / 2, b.top + (b.height * i) / n)), 0.97));
     if (!o.own) o.own = BAR.map((k) => [k, el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]);
     el.style.setProperty('background-color', 'transparent', 'important');
     el.style.setProperty('background-image', 'linear-gradient(' + (wide ? 'to right' : 'to bottom') + ', ' + stops.join(', ') + ')', 'important');
