@@ -405,6 +405,8 @@ const FIREFOX = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100
 
 // Google's sign-in refuses embedded browsers, so there Kani says it is Firefox, to the server and to the page.
 const CHROME_UA = () => app.userAgentFallback || '';
+// The UA before Electron/Kani is taken out: YouTube's playback attestation rejects a Chrome-only UA from Electron.
+const HONEST_UA = app.userAgentFallback || '';
 // Phone view: the page is drawn at a real device's size (in CSS pixels) and the site is told it is that device.
 const PHONES = [
   { name: 'iPhone 16 Pro', w: 402, h: 874, os: 'ios' },
@@ -425,12 +427,22 @@ const PHONE_UA = (os) => {
 };
 const phones = new WeakMap(); // page view in phone view -> what it says it is
 const emulate = () => {};
+const ytHost = (host) => /(^|\.)youtube\.com$|(^|\.)youtube-nocookie\.com$|(^|\.)youtu\.be$/.test(host);
 function fitUA(wc) {
   wc.on('did-start-navigation', (d) => {
     if (!d || !d.isMainFrame) return;
-    const ua = hostOf(d.url) === 'accounts.google.com' ? FIREFOX : phones.get(wc) || CHROME_UA();
+    const host = hostOf(d.url) || hostOf(wc.getURL());
+    if (!host) return;
+    const ua = host === 'accounts.google.com' ? FIREFOX : phones.get(wc) || (ytHost(host) ? HONEST_UA : CHROME_UA());
     if (ua && wc.getUserAgent() !== ua) wc.setUserAgent(ua);
   });
+  // Set it before the request leaves, so a link or redirect into YouTube does not start with the stripped UA.
+  for (const ev of ['will-navigate', 'will-redirect']) {
+    wc.on(ev, (_e, u, _ip, isMain) => {
+      if (isMain === false) return;
+      if (ytHost(hostOf(u))) wc.setUserAgent(HONEST_UA);
+    });
+  }
 }
 
 // "Continue with Google / Apple" opens a small window that reports back to the page that opened it.
@@ -2423,6 +2435,7 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   const wcId = wc.id;
   wc.once('destroyed', () => (shield.gone(wcId), tabs.get(id) === t && (enter(t.w), closeTab(id))));
   fitUA(wc);
+  if (ytHost(hostOf(url))) wc.setUserAgent(HONEST_UA);
   if (wc.session === session.defaultSession) pass.addTab(wc, win); // the extension lives in the shared session only
   // whatever the page does is about the window it is in (a tab can move to another one)
   // A sleeping tab's page is a blank one standing in for it: nothing that happens there is about the tab.
