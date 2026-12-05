@@ -598,6 +598,41 @@ if (window.top === window) {
     const target = document.scrollingElement || document.documentElement;
     if (target) target.scrollBy({ left: dx, top: dy, behavior: 'auto' });
   });
+  // 60 FPS IPC scroll sync for Desktop <-> Phone Twin Preview (replaces 10Hz executeJavaScript polling).
+  let twinSyncOn = false;
+  let twinQuiet = 0;
+  let twinLastY = 0;
+  let twinRaf = 0;
+  ipcRenderer.on('twin:sync', (_e, on) => {
+    twinSyncOn = !!on;
+    twinLastY = window.scrollY || 0;
+  });
+  ipcRenderer.on('twin:scroll', (_e, { y = 0, dy = 0 } = {}) => {
+    twinQuiet = performance.now() + 80;
+    const target = document.scrollingElement || document.documentElement;
+    if (!target) return;
+    if (y <= 1) window.scrollTo({ top: 0, behavior: 'instant' });
+    else if (dy) target.scrollBy({ top: dy, behavior: 'instant' });
+    twinLastY = window.scrollY || 0;
+  });
+  window.addEventListener('scroll', () => {
+    if (!twinSyncOn || performance.now() < twinQuiet) {
+      twinLastY = window.scrollY || 0;
+      return;
+    }
+    if (twinRaf) return;
+    twinRaf = requestAnimationFrame(() => {
+      twinRaf = 0;
+      if (!twinSyncOn || performance.now() < twinQuiet) {
+        twinLastY = window.scrollY || 0;
+        return;
+      }
+      const y = window.scrollY || 0;
+      const dy = y - twinLastY;
+      twinLastY = y;
+      if (dy || y <= 1) ipcRenderer.send('twin:scroll', { y, dy });
+    });
+  }, { passive: true, capture: true });
   const canScroll = (el, dx, dy) => {
     const cs = getComputedStyle(el);
     const oy = cs.overflowY;

@@ -1698,6 +1698,18 @@ ipcMain.on('page:scrolled', (e, delta) => {
   }
 });
 
+// Zero-latency 60 FPS scroll sync between a tab and its Phone Twin Preview.
+ipcMain.on('twin:scroll', (e, payload) => {
+  if (!payload) return;
+  for (const t of tabs.values()) {
+    if (!t.twin || !t.twin.sync) continue;
+    const left = t.view && !t.view.webContents.isDestroyed() ? t.view.webContents : null;
+    const phone = t.twin.view && !t.twin.view.webContents.isDestroyed() ? t.twin.view.webContents : null;
+    if (e.sender === left && phone) return phone.send('twin:scroll', payload);
+    if (e.sender === phone && left) return left.send('twin:scroll', payload);
+  }
+});
+
 // Back: when the page before is the one whose link opened this page, this page shrinks back into that link.
 function back(wc) {
   if (!wc) return;
@@ -3550,8 +3562,6 @@ addEventListener('pointerup', (e) => { if (!g || e.pointerId !== g.id) return; g
 addEventListener('pointercancel', (e) => { if (g && e.pointerId === g.id) g = null; }, true);
 // The part on this side, brought into view if it is not; this side's own reporting rests while it is played here.
 K.spot = (m) => { const el = locate(m); if (!el) return null; let r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) { K.quiet = performance.now() + 400; el.scrollIntoView({ block: 'center' }); r = el.getBoundingClientRect(); } K.mute = performance.now() + (m.ms || 0) + 500; return [r.left, r.top, r.width, r.height]; };
-let raf = 0;
-addEventListener('scroll', (e) => { if (e.target !== document || performance.now() < K.quiet || raf) return; raf = setTimeout(() => { raf = 0; const max = se().scrollHeight - innerHeight; say({ k: 'scroll', r: max > 0 ? scrollY / max : 0 }); }, 60); }, { passive: true, capture: true });
 // a link to another site: both sides go there (Kani loads it); a link inside the app is a click like any other
 addEventListener('click', (e) => { if (!e.isTrusted || performance.now() < K.mute) return; const a = e.target.closest && e.target.closest('a[href]'); if (a && away(a) && !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); return say({ k: 'go', u: a.href }); } if (!e.detail) say(hitOf(e.target)); }, true);
 addEventListener('input', (e) => { const el = e.target; if (!e.isTrusted || !el || !('value' in el) || performance.now() < K.mute) return; const c = el.type === 'checkbox' || el.type === 'radio'; if (c) return; const n = named(el); say({ k: 'input', p: path(el), n, i: Math.max(0, [...document.querySelectorAll(FIELDS)].filter((x) => shown(x) && named(x) === n).indexOf(el)), v: el.value }); }, true);
@@ -3566,7 +3576,11 @@ function twinSync(t, on) {
   t.twin.sync = on;
   const f = t.twin.frame.webContents;
   if (!f.isDestroyed()) f.executeJavaScript(`document.documentElement.classList.toggle('on', ${on})`).catch(() => {});
-  if (on) for (const wc of [t.view.webContents, t.twin.view.webContents]) if (!wc.isDestroyed()) wc.executeJavaScript(SYNC_JS).catch(() => {});
+  for (const wc of [t.view.webContents, t.twin.view.webContents]) {
+    if (wc.isDestroyed()) continue;
+    wc.send('twin:sync', !!on);
+    if (on) wc.executeJavaScript(SYNC_JS).catch(() => {});
+  }
 }
 // Both pages are wired once, when the phone opens; splitClose takes the wiring off the left page again.
 function twinWire(t) {
@@ -3606,7 +3620,11 @@ function twinWire(t) {
     for (const m of q) if (m.k !== 'scroll' || m === last) play(from, to, m);
   };
   const poll = setInterval(() => t.twin && t.twin.sync && (take(left, phone), take(phone, left)), 100);
-  const inject = (wc) => () => t.twin && t.twin.sync && !wc.isDestroyed() && wc.executeJavaScript(SYNC_JS).catch(() => {});
+  const inject = (wc) => () => {
+    if (!t.twin || wc.isDestroyed()) return;
+    wc.send('twin:sync', !!t.twin.sync);
+    if (t.twin.sync) wc.executeJavaScript(SYNC_JS).catch(() => {});
+  };
   // a whole new page on the phone (not one an app draws itself) brings the left side along, on the same site only,
   // so a phone-only address (m.example.com) never drags the desktop side onto it
   const follow = (e, url) => { if (t.twin && t.twin.sync && !left.isDestroyed() && left.getURL() !== url && hostOf(url) === hostOf(left.getURL())) left.loadURL(url).catch(() => {}); };
@@ -3635,7 +3653,7 @@ function splitView(id) {
   frame.setBackgroundColor('#00000000');
   frame.webContents.loadURL(twinFrame(dev)).catch(() => {});
   const view = new WebContentsView({
-    webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), session: t.view.webContents.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true },
+    webPreferences: { ...(HIDDEN ? { offscreen: true } : {}), session: t.view.webContents.session, preload: path.join(__dirname, 'tab-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, safeDialogs: true, backgroundThrottling: false },
   });
   view.setBackgroundColor('#ffffff');
   for (const v of [frame, view]) {
