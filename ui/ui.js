@@ -1761,7 +1761,7 @@ async function openBar(m) {
   fill();
   const from = ((m === 'edit' && tabEls.get(S.activeId)) || $('#plus')).getBoundingClientRect();
   const to = barEl.getBoundingClientRect();
-  M.animate(barEl, { x: [from.left + from.width / 2 - (to.left + to.width / 2), 0], y: [from.top - to.top, 0], width: [Math.max(from.width, 120), to.width], opacity: [0.2, 1] }, SP).then(() => (barEl.style.width = ''));
+  M.animate(barEl, { scale: [0.97, 1], opacity: [0, 1] }, { type: 'tween', duration: 0.11 });
   if (m === 'edit') M.animate(scrim, { opacity: [0, 1] }, SOFT);
 }
 

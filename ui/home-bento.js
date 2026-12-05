@@ -786,7 +786,7 @@
     };
     const editBtn = h('button', { class: 'gs-editbtn', title: 'Move things around, add fences of shortcuts, change the tile size' }, 'Edit');
     // still: the first layout is set at once, nothing glides into place on a new tab
-    wrap = h('div', { class: 'gs still' + (folded.left ? ' fold-left' : '') + (folded.right ? ' fold-right' : '') }, aura, left, center, right, dockRow, h('div', { class: 'gs-corner' }, editBtn, flowBtn));
+    wrap = h('div', { class: 'gs still fold-left' + (folded.right ? ' fold-right' : '') }, aura, center, right, dockRow, h('div', { class: 'gs-corner' }, editBtn, flowBtn));
     drawFlow(flowGet());
 
     /* ---------- edit mode: move the blocks, fences, tile size ---------- */
