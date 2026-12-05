@@ -749,7 +749,7 @@ button:disabled { opacity: .5; }
 .hist h2 { font-size: 13px; font-weight: 600; color: var(--b2); margin: 16px 0 6px; }
 .hist h2:first-child { margin-top: 0; }
 .hist p { color: var(--b2); }
-.hist .row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.hist .row { height: auto; min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
 .hist .row:hover { background: var(--a2); }
 .hist .row b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 .hist .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--b2); font-size: 12px; }
@@ -1549,8 +1549,9 @@ html.tabout #tabs .tab.lift { opacity: .45; }
 #priv { align-self: center; margin: 0 8px; padding: 3px 9px; border-radius: 6px; font-size: 12px; background: var(--b); color: var(--a); white-space: nowrap; }
 
 /* history: a page found by what it said shows the line it was found in */
-.hist .row.deep { flex-wrap: wrap; row-gap: 3px; }
-.hist .row.deep q { flex: 0 0 100%; quotes: none; padding-left: 26px; white-space: normal; font-size: 12.5px; line-height: 1.4; color: var(--b2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hist .row.deep { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; column-gap: 10px; row-gap: 4px; padding: 8px 10px; }
+.hist .row.deep span { max-width: 180px; }
+.hist .row.deep q { grid-column: 2 / -1; quotes: none; padding-left: 0; white-space: normal; font-size: 12.5px; line-height: 1.4; color: var(--b2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hist .row.deep q mark { background: none; color: var(--b); font-weight: 600; }
 
 /* ---------- mail: reading a message as it was made, and its files ---------- */
