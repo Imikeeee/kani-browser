@@ -197,9 +197,29 @@ function fitPopup(popup) {
   setTimeout(fit, 1800);
 }
 
+// A store extension's background service worker is what answers its API proxy and its messages. Electron can start
+// it a moment too early (the "Failed to start worker" warning), so try again until it is there; see init below.
+async function ensureWorker(id) {
+  const sw = ses && ses.serviceWorkers;
+  if (!sw || !sw.startWorkerForScope) return false;
+  const scope = `chrome-extension://${id}/`;
+  for (let i = 0; i < 6; i++) {
+    try {
+      await sw.startWorkerForScope(scope);
+      return true;
+    } catch {
+      await new Promise((r) => setTimeout(r, 150 + i * 150));
+    }
+  }
+  return false;
+}
+
 // What a click on a toolbar button means to the extension: its popup, or browserAction.onClicked.
-function activate(id, tabId, rect) {
+async function activate(id, tabId, rect) {
   if (!api || !api.api) return false;
+  // The popup's api-proxy requests are answered by the worker; have it up before the popup asks.
+  const loaded = allExtensions().find((x) => x.id === id);
+  if (loaded && loaded.manifest && loaded.manifest.background && loaded.manifest.background.service_worker) await ensureWorker(id);
   // `null` compares >= 0, so the library would look up tab null and fail; no tab means "the active one".
   const target = Number.isInteger(tabId) && tabId > 0 ? tabId : undefined;
   try {
@@ -229,8 +249,15 @@ async function init(shared, impl) {
     const l = loader();
     if (l && !l.__kaniBarHooked) {
       l.__kaniBarHooked = true;
-      // A moment later, so the action list has taken the new extension in before the bar asks for it.
-      for (const ev of ['extension-loaded', 'extension-unloaded']) l.on(ev, () => setTimeout(() => impl.changed && impl.changed(), 80));
+      // A moment later, so the action list has taken the new extension in before the bar asks for it, and so a
+      // service worker that was registered just after the load gets another start.
+      for (const ev of ['extension-loaded', 'extension-unloaded'])
+        l.on(ev, () =>
+          setTimeout(() => {
+            if (impl.changed) impl.changed();
+            for (const e of allExtensions()) if (e.manifest.background && e.manifest.background.service_worker) ensureWorker(e.id);
+          }, 80),
+        );
     }
   } catch {}
   // --nopass: run without the extension, to tell its effects apart from Kani's own.
