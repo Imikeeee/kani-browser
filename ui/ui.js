@@ -1526,6 +1526,7 @@ function actions() {
   add('Report a bug', '> bug', () => reportBug());
   add('Settings', 'Ctrl+,', () => openLook('settings'), { stay: true });
   add('Look', '', () => openLook('look'), { stay: true });
+  add('Lock Kani', 'Ctrl+Alt+L', () => api.send('vault:lock'));
   if (S.pass.state === 'ready') add('Proton Pass', 'Ctrl+Shift+X', () => api.send('pass:open'));
   if (t) add('Find on this page', 'Ctrl+F', () => openFind());
   if (t && t.url) add('Emoji', 'Ctrl+.', () => setTimeout(() => openEmoji({ page: true }), 250));
@@ -5857,6 +5858,7 @@ function buildLook() {
     ['Find on page', 'Ctrl+F', 'find'], ['Reload', 'Ctrl+R', 'reload'], ['Back', 'Alt+Left', 'back'], ['Forward', 'Alt+Right', 'forward'], ['Bigger, smaller, normal size', 'Ctrl +, Ctrl -, Ctrl+0'],
     ['Whole screen', 'F11'], ['Compact: the tab bar out of sight', 'Ctrl+Shift+S', 'compact'], ['Desktop and phone side by side', 'Ctrl+Shift+M', 'twin'],
     ['Print', 'Ctrl+P'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'], ['Inspect', 'F12'],
+    ['Lock Kani', 'Ctrl+Alt+L', 'lockkani'],
   ];
   // Clearing takes two clicks: the first one says what you lose.
   const clearBtn = (label, warn, kind) => {
@@ -6635,6 +6637,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
     presets,
   );
   const perms = Object.keys(S.settings.perms || {});
+  const vaultState = S.vault || {};
   const groups = [
     ['general', 'General', [
       row('Search with', 'Where words typed in the bar go.', seg('search', Object.entries(ENGINES))),
@@ -6649,6 +6652,11 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       row('Video when you switch tabs', 'A playing video follows you in a small window and goes back into its page when you return. Alt+P does it by hand.', seg('autoPip', [[true, 'Follows you'], [false, 'Stays in its tab']])),
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
       row('Bookmarks', 'Bring them in again from Vivaldi.', btn('Import', () => api.send('marks:import'))),
+    ]],
+    ['security', 'Security', [
+      vaultState.enabled
+        ? row('Kani Vault', 'On. Cookies, bookmarks, history, extension data and site data are encrypted at rest. Kani asks for your password or PIN when it starts; caches are not kept.' + (vaultState.hasRecovery ? ' A recovery key is set.' : ' No recovery key.'), btn('Lock now', () => api.send('vault:lock')), btn('Manage…', () => api.send('vault:manage'), 'Change the password, create a recovery key, or turn the vault off'))
+        : row('Kani Vault', 'Off. Turn it on to encrypt cookies, bookmarks, history, extension data and site data with a password or PIN asked at every restart. Caches are not kept.', btn('Turn on…', () => api.send('vault:manage'))),
     ]],
     ['containers', 'Containers', [
       h('div', { class: 'srow' },
