@@ -1,6 +1,6 @@
 // Proton Pass. The extension is copied from Vivaldi's install (code only, no vault, no logins)
 // into this app's own profile, then loaded like any Chrome extension. You sign in fresh.
-const { BrowserWindow, app } = require('electron');
+const { BrowserWindow, app, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -10,6 +10,11 @@ let api = null;
 let ext = null;
 let popup = null;
 let info = { state: 'missing', version: '', error: '' };
+let ses = null; // the shared session, where extensions live
+let activeWc = null; // the tab in front, for an extension whose icon or action is per-tab
+let builtinPath = null; // Proton Pass copied from Vivaldi: it has its own toolbar button, so it is not listed twice
+const earlyTabs = new Set(); // tabs made before the extension API was ready (the UI can restore before pass.init)
+let earlyActive = null;
 // True while we are the one telling the extension system about tabs, so it does not echo back.
 let telling = false;
 
@@ -37,16 +42,147 @@ function localCopy() {
   return have ? path.join(home, have) : null;
 }
 
+/* ---------- the extension bar: what is installed, what it looks like, and the action it asks for ---------- */
+
+const iconCache = new Map();
+const hash = (s) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+};
+const lastOf = (set) => (set && typeof set === 'object' ? Object.values(set).pop() : typeof set === 'string' ? set : null);
+const cssColour = (v) => {
+  if (typeof v === 'string' && /^[#a-z0-9(),.%\s-]+$/i.test(v) && v.length < 40) return v;
+  if (Array.isArray(v) && v.length >= 3) return `rgba(${v.slice(0, 3).map((n) => Math.max(0, Math.min(255, +n || 0))).join(',')},${v.length > 3 ? Math.max(0, Math.min(1, (+v[3] || 0) / 255)) : 1})`;
+  return '#5f6368';
+};
+const iconUrl = (img) => (img && !img.isEmpty() ? 'data:image/png;base64,' + img.resize({ width: 32, height: 32, quality: 'best' }).toPNG().toString('base64') : '');
+// One extension: the icon its action set last (setIcon may be per tab), else the one in its manifest.
+function iconOf(extension, details) {
+  const raw = details && details.imageData ? (typeof details.imageData === 'string' ? details.imageData : JSON.stringify(details.imageData)) : '';
+  const key = extension.id + '|' + (raw ? hash(raw) + ':' + raw.length : JSON.stringify((details && details.path) || ''));
+  if (iconCache.has(key)) return iconCache.get(key);
+  let out = '';
+  try {
+    if (raw) {
+      const img = nativeImage.createFromDataURL(typeof details.imageData === 'string' ? details.imageData : lastOf(details.imageData));
+      out = iconUrl(img);
+    }
+    if (!out) {
+      const m = extension.manifest || {};
+      const action = m.manifest_version === 3 ? m.action : m.browser_action;
+      const rel = (details && details.path ? lastOf(details.path) : null) || lastOf(action && action.default_icon) || lastOf(m.icons);
+      if (rel) {
+        // An extension's icon path may start with a slash ("/assets/icon.png"); it is still inside the extension.
+        const full = path.resolve(path.join(extension.path, rel));
+        if (full.startsWith(path.resolve(extension.path))) out = iconUrl(nativeImage.createFromPath(full));
+      }
+    }
+  } catch {}
+  if (iconCache.size > 240) iconCache.clear();
+  iconCache.set(key, out);
+  return out;
+}
+const loader = () => ses && (ses.extensions || ses);
+const allExtensions = () => {
+  try {
+    return (loader() && loader().getAllExtensions()) || [];
+  } catch {
+    return [];
+  }
+};
+const visible = (extension) => !(builtinPath && path.resolve(extension.path) === path.resolve(builtinPath));
+const optionPage = (extension) => {
+  const m = extension.manifest || {};
+  const page = m.options_page || (m.options_ui && m.options_ui.page) || '';
+  return page ? `chrome-extension://${extension.id}/${page}` : '';
+};
+
+// The bar's state: every action (for the toolbar and its menu) and every extension (for Settings).
+function bar(active) {
+  const list = allExtensions().filter(visible);
+  const actions = [];
+  const inFront = active || activeWc;
+  try {
+    const state = api && api.api ? api.api.browserAction.getState() : { actions: [] };
+    const tabId = inFront && !inFront.isDestroyed() ? inFront.id : state.activeTabId;
+    for (const a of state.actions || []) {
+      const extension = list.find((e) => e.id === a.id);
+      if (!extension) continue;
+      const own = (a.tabs && a.tabs[tabId]) || {};
+      const now = { ...a, ...own };
+      actions.push({
+        id: a.id,
+        name: extension.manifest.name || a.title || a.id,
+        title: now.title || extension.manifest.name || a.id,
+        icon: iconOf(extension, now.icon),
+        badge: now.text || '',
+        color: cssColour(now.color),
+      });
+    }
+  } catch {}
+  const withAction = new Set(actions.map((a) => a.id));
+  return {
+    actions,
+    all: list.map((e) => ({
+      id: e.id,
+      name: e.manifest.name || e.id,
+      version: e.manifest.version || '',
+      description: e.manifest.description || '',
+      icon: iconOf(e),
+      hasAction: withAction.has(e.id),
+      optionsUrl: optionPage(e),
+      homepageUrl: e.manifest.homepage_url || '',
+    })),
+  };
+}
+
+function extension(id) {
+  const e = allExtensions().find((x) => x.id === id);
+  if (!e || !visible(e)) return null;
+  return { id: e.id, name: e.manifest.name || e.id, icon: iconOf(e), optionsUrl: optionPage(e), homepageUrl: e.manifest.homepage_url || '' };
+}
+
+// What a click on a toolbar button means to the extension: its popup, or browserAction.onClicked.
+function activate(id, tabId, rect) {
+  if (!api || !api.api) return false;
+  try {
+    api.api.browserAction.activate(
+      { type: 'frame' },
+      {
+        eventType: 'click',
+        extensionId: id,
+        tabId,
+        anchorRect: { x: Math.round(rect && rect.x || 0), y: Math.round(rect && rect.y || 0), width: Math.round(rect && rect.width || 0), height: Math.round(rect && rect.height || 0) },
+      },
+    );
+    return true;
+  } catch (err) {
+    if (process.env.KANI_DEBUG) console.log('pass activate:', String(err));
+    return false;
+  }
+}
+
 let host = null;
 
-async function init(ses, impl) {
+async function init(shared, impl) {
   host = impl;
+  ses = shared;
+  // The bar follows extensions coming and going, whoever loads them (the store, or Proton Pass above).
+  try {
+    const l = loader();
+    if (l && !l.__kaniBarHooked) {
+      l.__kaniBarHooked = true;
+      // A moment later, so the action list has taken the new extension in before the bar asks for it.
+      for (const ev of ['extension-loaded', 'extension-unloaded']) l.on(ev, () => setTimeout(() => impl.changed && impl.changed(), 80));
+    }
+  } catch {}
   // --nopass: run without the extension, to tell its effects apart from Kani's own.
   if (process.argv.includes('--nopass')) return;
   try {
     const { ElectronChromeExtensions } = require('electron-chrome-extensions');
     api = new ElectronChromeExtensions({
-      session: ses,
+      session: shared,
       createTab: async (d) => {
         if (process.env.KANI_DEBUG) console.log('pass createTab:', JSON.stringify(d));
         return [impl.createTab(d.url, d.active), impl.getWindow()];
@@ -64,8 +200,15 @@ async function init(ses, impl) {
     // After the library's preload: make `browser` the same completed API as `chrome` (see pass-preload.js).
     for (const type of ['frame', 'service-worker']) ses.registerPreloadScript({ id: 'kani-pass-' + type, type, filePath: path.join(__dirname, 'pass-preload.js') });
     if (process.env.KANI_DEBUG) ses.serviceWorkers.on('console-message', (_e, m) => console.log('pass worker:', m.level, m.message, m.sourceUrl + ':' + m.lineNumber));
+    // Tabs restored before this point were made without the extension system; tell it about them now.
+    for (const t of earlyTabs) if (t.wc && !t.wc.isDestroyed()) addTab(t.wc, t.win);
+    earlyTabs.clear();
+    if (earlyActive && !earlyActive.isDestroyed()) selectTab(earlyActive);
+    earlyActive = null;
+    if (host && host.changed) host.changed();
     const dir = localCopy();
     if (!dir) return;
+    builtinPath = dir;
     // An extension joining the session gives every page new loaders, and a request the blocker is still holding
     // back at that moment never arrives (shield.js settle): nothing may be held when this one loads.
     if (impl.settle) await impl.settle();
@@ -78,7 +221,10 @@ async function init(ses, impl) {
 }
 
 const addTab = (wc, win) => {
-  if (!api) return;
+  if (!api) {
+    earlyTabs.add({ wc, win });
+    return;
+  }
   telling = true;
   try {
     api.addTab(wc, win);
@@ -86,7 +232,11 @@ const addTab = (wc, win) => {
   telling = false;
 };
 const selectTab = (wc) => {
-  if (!api) return;
+  activeWc = wc;
+  if (!api) {
+    earlyActive = wc;
+    return;
+  }
   telling = true;
   try {
     api.selectTab(wc);
@@ -173,4 +323,4 @@ function openPopup(win, test) {
   popup.loadURL(`chrome-extension://${ID}/popup.html`);
 }
 
-module.exports = { init, addTab, selectTab, openPopup, status: () => info, id: ID, popupWc: () => (popup && !popup.isDestroyed() ? popup.webContents : null) };
+module.exports = { init, addTab, selectTab, openPopup, bar, activate, extension, status: () => info, id: ID, popupWc: () => (popup && !popup.isDestroyed() ? popup.webContents : null) };

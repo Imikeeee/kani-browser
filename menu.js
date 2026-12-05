@@ -14,6 +14,22 @@ let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y}, center }
 let test = false;
 let look = { a: '#141615', b: '#e8ece9', c: '#aefb00' };
 let hex = null; // the ground and ink as plain hex, when the UI has said: the menu page works out how dense its glass must be
+let shownAt = 0; // when the last menu was shown: the moment after, the window can take focus back before the menu has it
+let wantedFocus = 0;
+const lostFocus = () => {
+  // A menu opened by a click is shown while that click is still finishing; the window takes the focus back once. Ask
+  // for it again a moment later rather than closing the menu the same frame it opened.
+  if (Date.now() - shownAt < 450 && wantedFocus < 4) {
+    wantedFocus++;
+    setTimeout(() => {
+      if (!cur) return;
+      if (overlay) mv && !mv.webContents.isDestroyed() && mv.webContents.focus();
+      else if (mw && !mw.isDestroyed()) (mw.focus(), mw.webContents.focus());
+    }, 25);
+    return;
+  }
+  close();
+};
 const overlay = process.platform === 'linux';
 // Clear, on Windows: the menu is a pane of Windows' own blurred glass (acrylic) with the look as a wash over it. Any
 // other time it is a solid box drawn by the page in a see-through window. Tried 11-30: Windows rounds the corners of
@@ -32,6 +48,14 @@ const page = () =>
     : mw && !mw.isDestroyed()
       ? mw.webContents
       : null;
+
+// A pin on a row: do it, then let the menu draw itself again, without closing.
+ipcMain.on('menu:pin', (e, key) => {
+  if (!cur || !page() || e.sender !== page()) return;
+  const fn = cur.pins && cur.pins.get(String(key));
+  if (fn) fn();
+  if (cur && cur.rebuild) cur.rebuild();
+});
 
 function setLook(l) {
   const next = { a: safeColour(l && l.a), b: safeColour(l && l.b), c: safeColour(l && l.c) };
@@ -64,7 +88,7 @@ function make(parent) {
     mv.setVisible(false);
     mv.webContents.on('will-navigate', (e) => e.preventDefault());
     mv.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    mv.webContents.on('blur', () => close());
+    mv.webContents.on('blur', lostFocus);
     mv.webContents.on('destroyed', () => {
       if (mv && mv.webContents.isDestroyed()) {
         mv = null;
@@ -88,7 +112,7 @@ function make(parent) {
     }));
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    w.on('blur', () => close());
+    w.on('blur', lostFocus);
     w.on('closed', () => {
       if (mw !== w) return;
       mw = null;
@@ -205,6 +229,7 @@ async function popup(parent, template, opts = {}) {
   sfx('menuOpen');
   const picks = new Map();
   const hovers = new Map(); // key -> what to show while the pointer rests on that row (a preview)
+  const pins = new Map(); // key -> the small pin at the end of a row (an extension's place in the strip)
   const conv = (list, trail) =>
     (list || []).filter(Boolean).map((it, i) => {
       const key = trail + i;
@@ -227,16 +252,53 @@ async function popup(parent, template, opts = {}) {
       const row = { key, label: String(it.label || '').slice(0, 90), off: it.enabled === false, hint: it.hint ? String(it.hint).slice(0, 24) : '', head: !!it.head };
       // dot: a small round mark before the label (a workspace's colour); true takes the look's accent
       if (it.dot) row.dot = /^#[0-9a-f]{3,8}$/i.test(it.dot) ? it.dot : true;
+      // icon: a picture before the label (an extension's own icon); pin: a small toggle at the end of the row
+      if (it.icon) row.icon = String(it.icon);
+      if (it.pin) {
+        const pk = key + ':pin';
+        if (it.pin.click) pins.set(pk, it.pin.click);
+        row.pin = { key: pk, on: !!it.pin.on };
+      }
       if (Array.isArray(it.submenu)) row.sub = conv(it.submenu, key + '.');
       else if (it.click) picks.set(key, it.click);
       if (it.hover) hovers.set(key, it.hover);
       return row;
     });
-  let rows = conv(template, '');
-  // No line first, last, or twice in a row.
-  rows = rows.filter((r, i) => !r.sep || (i > 0 && i < rows.length - 1 && !rows[i - 1].sep));
+  const build = (list) => {
+    picks.clear();
+    hovers.clear();
+    pins.clear();
+    // No line first, last, or twice in a row.
+    return conv(list, '').filter((r, i, all) => !r.sep || (i > 0 && i < all.length - 1 && !all[i - 1].sep));
+  };
+  const rows = build(template);
   if (!rows.length) return opts.onClose && opts.onClose(false);
-  cur = { picks, hovers, onClose: opts.onClose, at: opts.at || { x: 24, y: 48 }, center: !!opts.center };
+  shownAt = Date.now();
+  wantedFocus = 0;
+  cur = {
+    picks,
+    hovers,
+    pins,
+    onClose: opts.onClose,
+    at: opts.at || { x: 24, y: 48 },
+    center: !!opts.center,
+    // A pin changes what the menu says without closing it (the store's Puzzle button does the same).
+    rebuild: opts.refresh
+      ? () => {
+          if (!cur || cur.refresh !== opts.refresh) return;
+          const next = opts.refresh();
+          if (!Array.isArray(next) || !page()) return;
+          const fresh = build(next);
+          if (fresh.length) {
+            // Pinning changes the rows without closing; the same grace keeps the menu's focus while it redraws.
+            shownAt = Date.now();
+            wantedFocus = 0;
+            page().send('menu:show', { rows: fresh, look, glass: overlay ? false : glass, hex });
+          }
+        }
+      : null,
+    refresh: opts.refresh,
+  };
   const mine = cur;
   await ready;
   if (cur !== mine || !page()) return;

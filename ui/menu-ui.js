@@ -35,6 +35,13 @@ function draw() {
         continue;
       }
       const row = el('div', 'r' + (r.off ? ' off' : '') + (r.head ? ' head' : '') + (deep ? ' in' : '') + (open.has(r.key) ? ' open' : ''));
+      if (r.icon) {
+        const im = document.createElement('img');
+        im.className = 'ico';
+        im.src = r.icon;
+        im.alt = '';
+        row.append(im);
+      }
       if (r.dot) {
         const d = el('b', 'dot');
         if (r.dot !== true) d.style.setProperty('--dot', r.dot);
@@ -42,6 +49,18 @@ function draw() {
       }
       row.append(el('span', '', r.label));
       if (r.hint) row.append(el('i', '', r.hint));
+      if (r.pin) {
+        const p = el('button', 'pin' + (r.pin.on ? ' on' : ''));
+        p.type = 'button';
+        p.title = r.pin.on ? 'Unpin from the toolbar' : 'Pin to the toolbar';
+        p.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 1.8a1 1 0 0 1 1.4 0l2.2 2.2a1 1 0 0 1 0 1.4l-1.1 1.1-.8-.8-2.3 2.3.2 2.4-1.3 1.3-3.9-3.9 1.3-1.3 2.4.2 2.3-2.3-.8-.8z"/><path d="m6.6 9.4-3.8 3.8"/></svg>';
+        p.addEventListener('mousedown', (e) => e.stopPropagation());
+        p.addEventListener('click', (e) => {
+          e.stopPropagation();
+          window.menu.pin(r.pin.key);
+        });
+        row.append(p);
+      }
       if (r.sub) row.append(el('i', 'more', '›'));
       out.push(row);
       if (!r.off && !r.head) {

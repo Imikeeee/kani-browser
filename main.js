@@ -97,7 +97,7 @@ else process.on('uncaughtException', (err) => {
   crashLogging = false;
 });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'ask', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, extPins: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -159,6 +159,7 @@ let painted;
 const firstPaint = new Promise((res) => (painted = res));
 let uiLook = null; // the look's colours as the UI last reported them, for hints
 let spaces = []; // workspaces: named sets of tabs with their tiling, kept in spaces.json
+let storeDir = ''; // where the Chrome Web Store puts extensions (app.getPath('userData')/chrome-extensions)
 let setupSes = null; // gives a session Kani's rules (permissions, downloads); set once the app is ready
 
 /* ---------- windows ---------- */
@@ -2269,6 +2270,14 @@ function snapshot() {
     tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
     taskGroups: [...taskGroups.values()].map(({ key, label, color, mode }) => ({ key, label, color, mode, ...claude.agentState(key) })),
     pass: pass.status(),
+    // The extension bar and Settings > Extensions: actions for the toolbar, every extension for the list.
+    exts: (() => {
+      const b = pass.bar(activeWc());
+      const pins = settings.extPins || {};
+      for (const a of b.actions) a.pinned = pins[a.id] === true;
+      for (const e of b.all) e.pinned = pins[e.id] === true;
+      return b;
+    })(),
     jobs: { n: jobs.length, open: jobs.filter((j) => j.state === 'open').length },
     downloads: (() => {
       const live = dls.filter((d) => d.state === 'going');
@@ -5037,6 +5046,12 @@ function setupIpc() {
     if (patch && 'linkPeek' in patch) patch = { ...patch, linkPeek: patch.linkPeek !== false };
     if (patch && 'linkPeekHold' in patch) patch = { ...patch, linkPeekHold: patch.linkPeekHold === true };
     if (patch && 'linkPeekKey' in patch) patch = { ...patch, linkPeekKey: PEEK_KEYS.includes(patch.linkPeekKey) ? patch.linkPeekKey : 'Shift' };
+    // Pinned extension buttons: extension ids only, and only the ones saying yes.
+    if (patch && 'extPins' in patch) {
+      const pins = {};
+      for (const [id, on] of Object.entries(patch.extPins && typeof patch.extPins === 'object' ? patch.extPins : {})) if (on === true && /^[a-p]{32}$/.test(id)) pins[id] = true;
+      patch = { ...patch, extPins: pins };
+    }
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     if (patch && ('aiProvider' in patch || 'aiModel' in patch)) ai.set({ provider: settings.aiProvider, model: settings.aiModel });
     // Websites picked in Look always shows on the page in front: a look once set for that site alone (the palette
@@ -5197,6 +5212,72 @@ function setupIpc() {
     }
   });
   on('pass:open', () => pass.openPopup(win));
+
+  /* ---------- extensions: the toolbar button list, its pins, and each action ---------- */
+  const extPinned = (id) => !!(settings.extPins && settings.extPins[id] === true);
+  const setExtPin = (id, on) => {
+    const pins = { ...(settings.extPins || {}) };
+    if (on) pins[id] = true;
+    else delete pins[id];
+    settings.extPins = pins;
+    saveState();
+    push();
+  };
+  const extSettings = () => cmd('extensions');
+  // One row per action: click to open it, the pin keeps it in the strip (and the menu stays open while pinning).
+  const extTemplate = (rect) => {
+    const b = pass.bar(activeWc());
+    const rows = b.actions.map((a) => ({
+      label: a.title || a.name,
+      hint: a.badge || '',
+      icon: a.icon,
+      pin: { on: extPinned(a.id), click: () => setExtPin(a.id, !extPinned(a.id)) },
+      click: () => pass.activate(a.id, activeWc() && activeWc().id, rect),
+    }));
+    return [
+      ...(rows.length ? rows : [{ label: 'No extensions with a toolbar button', head: true }]),
+      { type: 'separator' },
+      { label: 'Manage extensions', hint: 'Settings', click: extSettings },
+      { label: 'Open Chrome Web Store', click: () => createTab('https://chromewebstore.google.com/') },
+    ];
+  };
+  const at = (rect) => ({ x: Math.round((rect && rect.x) || 0), y: Math.round(((rect && rect.y) || 0) + ((rect && rect.height) || 0) + 6) });
+  on('ext:bar', (rect) => menu.popup(win, extTemplate(rect || {}), { at: at(rect), refresh: () => extTemplate(rect || {}) }));
+  on('ext:click', (id, rect) => pass.activate(id, activeWc() && activeWc().id, rect || {}));
+  on('ext:options', (id) => {
+    const e = pass.extension(id);
+    if (e && e.optionsUrl) createTab(e.optionsUrl);
+  });
+  on('ext:store', () => createTab('https://chromewebstore.google.com/'));
+  on('ext:manage', extSettings);
+  const removeExtension = async (id) => {
+    const e = pass.extension(id);
+    if (!e) return;
+    const yes = await askBox({ title: true, icon: e.icon, who: e.name, msg: 'Remove this extension and its data?', yes: 'Remove', no: 'Cancel', focus: 'no' });
+    if (!(yes === true || (yes && yes.ok))) return;
+    try {
+      await cws.uninstallExtension(id, { session: session.defaultSession, extensionsPath: storeDir });
+    } catch (err) {
+      console.error('Remove extension:', err);
+    }
+    push();
+  };
+  on('ext:menu', (id, rect) => {
+    const e = pass.extension(id);
+    if (!e) return;
+    const playing = pass.bar(activeWc()).actions.some((a) => a.id === id);
+    const rows = [
+      { label: e.name, head: true },
+      ...(playing ? [{ label: extPinned(id) ? 'Unpin from the toolbar' : 'Pin to the toolbar', click: () => setExtPin(id, !extPinned(id)) }] : []),
+      ...(e.optionsUrl ? [{ label: 'Options', click: () => createTab(e.optionsUrl) }] : []),
+      ...(e.homepageUrl ? [{ label: 'Extension page', click: () => createTab(e.homepageUrl) }] : []),
+      { type: 'separator' },
+      { label: 'Remove extension…', click: () => removeExtension(id) },
+      { label: 'Manage extensions', click: extSettings },
+    ];
+    menu.popup(win, rows, { at: at(rect) });
+  });
+  on('ext:remove', (id) => removeExtension(id));
   on('win:min', () => win.minimize());
   on('win:max', () => (win.isMaximized() ? win.unmaximize() : win.maximize()));
   on('win:close', () => win.close());
@@ -7244,7 +7325,7 @@ app.whenReady().then(async () => {
   // Chrome Web Store: the store page asks Chrome for a private install API that Electron does not have, so its
   // "Add to Chrome" button stays disabled. This adds the API and keeps store extensions in their own folder
   // (not the Proton Pass copy, and safe on Windows, where "Extensions" and "extensions" are the same place).
-  const storeDir = path.join(app.getPath('userData'), 'chrome-extensions');
+  storeDir = path.join(app.getPath('userData'), 'chrome-extensions');
   const storeReady = cws.installChromeWebStore({
     session: ses,
     extensionsPath: storeDir,
@@ -7280,6 +7361,7 @@ app.whenReady().then(async () => {
       },
       getWindow: () => win,
       settle: () => shield.settle(),
+      changed: () => push(), // an extension came or went: the bar and Settings follow
     })
       .catch(() => {})
       // After Proton Pass has installed extension support, so store extensions are seen by it too.
