@@ -109,7 +109,12 @@ window.menu.onShow((m) => {
   root.setProperty('--b', m.look.b);
   root.setProperty('--c', m.look.c);
   document.documentElement.classList.toggle('glass', !!m.glass);
-  root.setProperty('--wash', (m.glass && m.hex ? washFor(m.hex.a, m.hex.b) : 86) + '%');
+  // Clear: the wash is the glass's own tone (m.tone, menu.js) where Kani has read it, else the look's ground; how
+  // dense it lies is worked out for that colour, so the ink reads the same whichever it is.
+  const tone = m.glass && /^#[0-9a-f]{6}$/i.test(m.tone || '') ? m.tone : null;
+  if (tone) root.setProperty('--tone', tone);
+  else root.removeProperty('--tone');
+  root.setProperty('--wash', (m.glass && m.hex ? washFor(tone || m.hex.a, m.hex.b) : 86) + '%');
   rows = m.rows;
   open = new Set();
   at = -1;

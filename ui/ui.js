@@ -6781,6 +6781,8 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       row('Tab bar', 'Along the top or bottom, or as a list down the left or right edge.', seg('tabPos', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']])),
       row('Compact', 'The tab bar steps out of sight so the page fills the window, and comes back while the pointer is at its edge. Ctrl+Shift+S.', seg('compactMode', [[false, 'Always in sight'], [true, 'Compact']])),
       row('Tabs sleep after', 'A tab left this long lets its page go to free memory, and loads again when you open it. Tabs playing sound never sleep.', seg('sleepMin', [[0, 'Never'], [10, '10 min'], [30, '30 min'], [120, '2 hours']])),
+      // main.js: 'click' leaves them asleep until looked at; 'startup' loads them one after another behind the tab you see (loadRestored)
+      row('Restored tabs', 'Tabs from last time load when you first open them, or all load fresh in the background as Kani starts (slower start, more memory).', seg('restoreLoad', [['click', 'Load on click'], ['startup', 'Load at start-up']])),
     ]],
     ['keys', 'Keys', [...keysBox(keys, set)]],
     ['about', 'About', [
@@ -7499,6 +7501,9 @@ api.on('state', (s) => {
   if (was && was.settings.claudeHands !== S.settings.claudeHands) handsDraw(), tasksDraw();
   Glass.set(S.settings.material === 'glass' || S.settings.material === 'planet');
   document.body.classList.toggle('clear', S.settings.material === 'clear');
+  // Clear: the tone of dense panes (ui.css --gt), as main read it off the glass; none yet, they take the ground
+  if (/^#[0-9a-f]{6}$/i.test(S.glassTone || '')) document.documentElement.style.setProperty('--gt', S.glassTone);
+  else document.documentElement.style.removeProperty('--gt');
   Planet.set(S.settings.material === 'planet');
   Wild.set(S.settings.material === 'wild');
   Wild.scene(S.settings.wildScene || 'cycle');

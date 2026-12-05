@@ -227,6 +227,25 @@ if (read('ui/ui.js').includes('Element.prototype.replaceChildren')) {
   else bad('harden.js upgrade()', wrong.slice(0, 6).join(' | ') + (wrong.length > 6 ? ` (+${wrong.length - 6} more)` : ''));
 }
 
+// 9. createTab gives a new page's view its size before hiding it. Hidden first, the page loads in a window 0 by 0
+// and a size given later does not reach it: X's feed and YouTube's player came up blank in tabs made behind (12-05).
+{
+  const at = mainSrc.indexOf('function createTab(');
+  const body = at < 0 ? '' : mainSrc.slice(at, closeOf(mainSrc, mainSrc.indexOf('{', mainSrc.indexOf(') {', at))));
+  const size = body.indexOf('view.setBounds(');
+  const hide = body.indexOf('view.setVisible(false)');
+  if (size >= 0 && hide >= 0 && size < hide) ok('main.js createTab: the view is sized before it is hidden');
+  else bad('main.js createTab: view sized before hidden', `setBounds at ${size}, setVisible(false) at ${hide}`);
+}
+
+// 10. sitelook.js: parts over the per-frame cap are kept for the next frame, never dropped (they stayed untinted).
+{
+  const sl = read('sitelook.js');
+  if (/sweep\(qd\.length > \d+ \? qd\.slice\(/.test(sl)) bad('sitelook.js later()', 'queue over the cap is sliced away');
+  else if (/for \(const n of qd\.splice\(\d+\)\) K\.queue\.add\(n\)/.test(sl)) ok('sitelook.js later(): parts over the per-frame cap wait for the next frame');
+  else bad('sitelook.js later()', 'the carry-over of parts over the cap was not found');
+}
+
 console.log(`\nInvariant suite: ${pass} passed, ${fail} failed.`);
 process.exit(fail ? 1 : 0);
 

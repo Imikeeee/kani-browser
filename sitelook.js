@@ -162,7 +162,14 @@ function tint(pal) {
   // glass pulled most of the way to the look's ground, so the pane is the look's colour and not a slab of grey, and
   // on toward the ground until the look's ink reads on it. (Until 11-30 a bar was the glass's own colour as read off
   // the screen: neutral grey whatever the look, and light grey when the read came out lighter than the glass is.)
-  const pane = (g) => toward(mix(g, K.pal.a, 0.6), K.pal.a, K.pal.b, 4.5);
+  // k: how far toward the ground. A bar is solid now (0.97, so nothing scrolls through its words), and at the old
+  // 0.6 a solid bar was a near-black slab on tinted glass (YouTube's header and chips, X's top bar and side cards,
+  // 12-05). 0.34 is the very colour the old 0.55 pane came to over empty glass: the bar is the page's own glass a
+  // shade deeper. Pop-outs (PANE_OVER) are a step denser again, and Kani's own menus and small sheets take the same
+  // tone (dense() below), so a bar, a site's menu and Kani's menu are one material.
+  const PANE_BAR = 0.34;
+  const PANE_OVER = 0.5;
+  const pane = (g, k) => toward(mix(g, K.pal.a, k == null ? PANE_BAR : k), K.pal.a, K.pal.b, 4.5);
 
   // Parts that open over the page with no ARIA role to say so (most drawers and modals a site builds itself). Until
   // 12-01 only role="dialog" and the like counted, so a fixed slide-over drawer was sorted as a pinned bar (fixed, under
@@ -586,8 +593,10 @@ function tint(pal) {
       // 0.84 (until 12-01) the page's headlines ghosted through a drawer's words, and at 0.96 a big headline could
       // still be made out. What is in the box is all but solid on top of it. A box laid over a picture stays the
       // lighter pane.
-      if (type === 'O') c = clear ? css(P.a, al) : css(ground, al);
-      else if (type === 'o') c = clear ? css(P.a, 0.96 * al) : css(ground, al);
+      // Solid, but in the glass's tone (pane(), a step denser than a bar) and not the look's bare ground: a dark
+      // look's ground is near black, and every menu and dialog was a black box on tinted glass (12-05).
+      if (type === 'O') c = clear ? css(pane(bgRef, PANE_OVER), al) : css(ground, al);
+      else if (type === 'o') c = clear ? css(pane(bgRef, PANE_OVER), 0.96 * al) : css(ground, al);
       else if (type === 'f') c = clear ? css(P.a, (light(P.a) > 0.5 ? 0.86 : 0.84) * al) : css(ground, al);
       else if (clear && type === 'l') c = css(P.b, 0.14 * al); // a hairline or thin track is a crisp glass line
       // Clear: a bar the page scrolls under is nearly solid (0.97) in the glass-matched pane tone: without
@@ -746,8 +755,14 @@ function tint(pal) {
       for (const root of K.roots) root.host.isConnected ? wear(root) : K.roots.delete(root);
       const qd = [...K.queue].filter((n) => n.isConnected);
       K.queue.clear();
-      // Cap per-frame mutation sweep so heavy SPAs (SoundCloud, X) never lock the main thread
-      if (qd.length) sweep(qd.length > 80 ? qd.slice(0, 80) : qd);
+      // Cap per-frame mutation sweep so heavy SPAs (SoundCloud, X) never lock the main thread. What is over the cap
+      // waits for the next frame: until 12-05 it was dropped, and a feed that arrived in one big batch (X's timeline,
+      // YouTube's grid on a restored tab) kept parts that were never sorted, in the site's own colours on the glass.
+      if (qd.length > 80) {
+        for (const n of qd.splice(80)) K.queue.add(n);
+        later();
+      }
+      if (qd.length) sweep(qd);
       // just these parts, not all under them (the pointer's way across the page)
       const lq = [...K.litq].filter((el) => el.isConnected).map((el) => [el, K.rec.get(el)]).filter(([, o]) => o && !o.pic && !o.svg && !o.mask);
       K.litq.clear();
@@ -968,9 +983,26 @@ const bars = (wc) => (ok(wc) ? wc.executeJavaScript(`(${barRects.toString()})()`
 // (tab-preload.js): the look's ground, thin where the world or the desktop shows through it.
 const ground = (pal) => `rgba(${pal.a[0]},${pal.a[1]},${pal.a[2]},${pal.see === 'clear' ? 0.22 : pal.see ? 0.74 : 1})`;
 
+// Clear: the tone of a dense pane (a menu, a small sheet) as '#rrggbb', for Kani's own UI: the same sum tint() does
+// for a site's pop-outs (pane() with PANE_OVER above; keep the two alike). The glass as read off the screen, pulled
+// halfway to the look's ground and on toward it until the look's ink reads at 4.5:1. null when the glass is not known.
+const dense = (pal) => {
+  if (!pal || !pal.glass || !pal.a || !pal.b) return null;
+  const lin = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+  const mix = (x, y, t) => x.map((v, i) => Math.round(v + (y[i] - v) * t));
+  let c = pal.a;
+  for (let t = 0.5; t <= 1.001; t += 0.05) {
+    c = mix(pal.glass, pal.a, Math.min(1, t));
+    if (ratio(c, pal.b) >= 4.5) break;
+  }
+  return '#' + c.map((n) => n.toString(16).padStart(2, '0')).join('');
+};
+
 // Tint as a script a tab's preload can start itself, in the page's first frame (tab-preload.js), so a tinted page
 // shows when the site's first words would, not once the site's scripts have run and Kani has been told.
 let src = null;
 const source = () => src || (src = tint.toString());
 
-module.exports = { apply, frame, clear, palette, glass, bars, source, ground };
+module.exports = { apply, frame, clear, palette, glass, bars, source, ground, dense };

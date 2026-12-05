@@ -27,7 +27,9 @@ const [W, H] = arg('size', '1280,860').split(',').map(Number);
 const looks = arg('tones', 'aefb00,0e140f;5b2bd9,f2eefc;f4f1ea,1c1c1c').split(';').map((s) => s.split(','));
 fs.mkdirSync(out, { recursive: true });
 
-const pal = (t) => sitelook.palette({ a: t[0], b: t[1], c: t[2] || t[1] }, false, see === 'none' ? false : see);
+// --glass=r,g,b: the colour Kani read off Clear's glass (main.js readGlassNow), which bars and pop-outs are made from
+const glassArg = arg('glass') ? arg('glass').split(',').map(Number) : null;
+const pal = (t) => ({ ...sitelook.palette({ a: t[0], b: t[1], c: t[2] || t[1] }, false, see === 'none' ? false : see), ...(glassArg && see === 'clear' ? { glass: glassArg } : {}) });
 const lightHex = (h) => {
   const c = sitelook.palette({ a: h, b: h }, false).a;
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] >= 128;

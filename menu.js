@@ -14,6 +14,9 @@ let cur = null; // { picks: Map(key -> fn), onClose, at: {x, y}, center }
 let test = false;
 let look = { a: '#141615', b: '#e8ece9', c: '#aefb00' };
 let hex = null; // the ground and ink as plain hex, when the UI has said: the menu page works out how dense its glass must be
+// Clear: the tone of dense panes, '#rrggbb' (main.js glassTone): the glass as it is on screen pulled halfway to the
+// ground. The menu's wash is that and not the bare ground, so it is one material with the page's bars and pop-outs.
+let tone = null;
 let shownAt = 0; // when the last menu was shown: the moment after, the window can take focus back before the menu has it
 let wantedFocus = 0;
 const lostFocus = () => {
@@ -63,6 +66,10 @@ function setLook(l) {
   const six = (v) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null);
   const t = (l && l.tones) || {};
   hex = six(t.a) && six(t.b) ? { a: t.a, b: t.b } : null;
+}
+
+function setTone(v) {
+  tone = typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : null;
 }
 
 // The material is given to the window as it is made: one made for the other kind goes, and the next menu makes its own.
@@ -293,7 +300,7 @@ async function popup(parent, template, opts = {}) {
             // Pinning changes the rows without closing; the same grace keeps the menu's focus while it redraws.
             shownAt = Date.now();
             wantedFocus = 0;
-            page().send('menu:show', { rows: fresh, look, glass: overlay ? false : glass, hex });
+            page().send('menu:show', { rows: fresh, look, glass: overlay ? false : glass, hex, tone });
           }
         }
       : null,
@@ -302,7 +309,7 @@ async function popup(parent, template, opts = {}) {
   const mine = cur;
   await ready;
   if (cur !== mine || !page()) return;
-  page().send('menu:show', { rows, look, glass: overlay ? false : glass, hex });
+  page().send('menu:show', { rows, look, glass: overlay ? false : glass, hex, tone });
 }
 
 const shot = async () => {
@@ -311,4 +318,4 @@ const shot = async () => {
   return shown ? (await page().capturePage()).toPNG() : null;
 };
 const open = (key) => page() && page().executeJavaScript(`(() => { const i = flat.findIndex((f) => f.r.label.startsWith(${JSON.stringify(key)})); if (i >= 0) go(i); })()`);
-module.exports = { popup, setLook, setGlass, close, shot, open, isOpen: () => !!cur, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };
+module.exports = { popup, setLook, setGlass, setTone, close, shot, open, isOpen: () => !!cur, setTest: (v) => (test = v), setSfx: (fn) => (sfx = fn) };

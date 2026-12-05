@@ -99,7 +99,7 @@ else process.on('uncaughtException', (err) => {
   crashLogging = false;
 });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, pipMode: 'kani', sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'always', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, extPins: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, pipMode: 'kani', sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'always', restoreSession: true, restoreLoad: 'click', compactMode: false, calendarUrls: [], keybinds: {}, extPins: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -2289,6 +2289,8 @@ function snapshot() {
     shown: shownIds(),
     private: !!(here && here.private),
     settings,
+    // Clear: the tone of dense panes (ui.css --gt), null until the glass has been read
+    glassTone: glassTone(),
     tree: (tabs.get(activeId) && tabs.get(activeId).group && treeOf(tabs.get(activeId).group)) || null,
     taskGroups: [...taskGroups.values()].map(({ key, label, color, mode }) => ({ key, label, color, mode, ...claude.agentState(key) })),
     pass: pass.status(),
@@ -2454,6 +2456,13 @@ function tidyGroups() {
   for (const t of tabs.values()) if (t.group && count[t.group] < 2) t.group = 0;
 }
 
+// Where a page stands before it has been shown: where pages go in this window, else the window less Kani's own bar.
+// Only its size matters (the view is hidden); layoutViews gives it its real place when it is shown.
+function parkRect() {
+  if (fullRect && fullRect.width > 0 && fullRect.height > 0) return fullRect;
+  const [w, h] = win.getContentSize();
+  return { x: 0, y: 90, width: Math.max(320, w), height: Math.max(240, h - 90) };
+}
 function createTab(url, { activate = true, at = order.length, lazy = false, title = '', group = 0, load, adopt, ws, pin = false } = {}) {
   // A container's traffic rules decide where a page really belongs; a link that arrives in the wrong one is made
   // in the container that keeps it. Private windows and Essentials are never moved by them.
@@ -2476,6 +2485,13 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
   order.splice(at, 0, id);
   pinsFirst(); // opened from an Essential: the first tab after them
   win.contentView.addChildView(view);
+  // Its size first, then out of sight. A view hidden before it ever had a size gives its page a window 0 by 0, and a
+  // size given while it is hidden does not reach the page (tried 12-05 in a bare Electron window: innerWidth 0 either
+  // way; bounds, then hide: the real size, kept while hidden). Every tab made behind the others loaded like that: a
+  // middle click, "Open in a new tab", and at start-up the tab you were on, until the UI had said where pages go. A
+  // page that lays itself out once from the window's height came up empty and stayed so until a reload: X's feed
+  // (a list that draws only the rows in view: none) under a header that had loaded, YouTube's player a blank box.
+  view.setBounds(parkRect());
   view.setVisible(false);
 
   const wc = view.webContents;
@@ -3402,6 +3418,27 @@ function tabMb(t) {
   const pid = t.view.webContents.getOSProcessId();
   const m = pid && app.getAppMetrics().find((x) => x.pid === pid);
   return m && m.memory ? Math.round(m.memory.workingSetSize / 1024) : 0;
+}
+// Restored tabs that load at start-up (Settings > Tabs > Restored tabs) instead of when first looked at: one every
+// 400 ms, in strip order, so thirty tabs do not all start in one breath (the default stays "on click" for that
+// reason). Each loads hidden at its real size (createTab parkRect) and its sound is held until you look at it
+// (bgHold); Tabs sleep after still lets it go later. One you opened meanwhile has already loaded itself: passed over.
+function loadRestored(list) {
+  const todo = list.filter((t) => t && t.lazy && !t.asleep);
+  const next = () => {
+    const t = todo.shift();
+    if (!t) return;
+    if (t.lazy && !t.asleep && live(t)) {
+      t.lazy = false;
+      const b = boxOfTab(t);
+      const start = () => live(t) && t.view.webContents.loadURL(t.url).catch(() => {});
+      if (b && b.proxy) b.ready.then(start);
+      else start();
+      push(); // the strip no longer shows it as asleep
+    }
+    setTimeout(next, 400);
+  };
+  setTimeout(next, 1200); // after the tab you see has had the first second to itself
 }
 const isLocalDev = (u) => /^https?:\/\/(localhost|[\w.-]+\.localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(u || ''));
 function wake(t) {
@@ -4446,6 +4483,18 @@ const lookPal = () => {
 // pinned bars take it, so a bar is the same glass as the page around it and not a block of another colour.
 let glass = null;
 let glassTimer = null;
+// Clear's dense panes (Kani's menus, pickers, the small corner sheets, and a site's own pop-outs in sitelook.js) are
+// one tone: the glass as read, pulled halfway to the look's ground (sitelook.dense). Until 12-05 Kani's own were the
+// bare ground, near black with a dark look: a black box on tinted glass. The UI and the menu are told when it changes.
+const glassTone = () => (settings.material === 'clear' && glass ? sitelook.dense(lookPal()) : null);
+let toneTold = null;
+function tellTone() {
+  const tone = glassTone();
+  if (tone === toneTold) return;
+  toneTold = tone;
+  menu.setTone(tone);
+  push();
+}
 // counts look switches: a read of the glass that began under the last look is thrown away
 let glassGen = 0;
 const readGlass = (ms = 450) => {
@@ -4639,6 +4688,7 @@ async function readGlassOnce() {
   glassMap = { w: GW, h: GH, px: same ? glassMap.px : flat, box: [0, top, wb.width, wb.height - top] };
   const first = !glass;
   glass = c;
+  tellTone();
   if (first) await retint();
   pushGlass();
 }
@@ -4841,7 +4891,7 @@ function applyLook() {
   // Kani's menus are panes of the same glass in Clear
   menu.setGlass(clear);
   if (clear) readGlass(700);
-  else glass = glassMap = null;
+  else (glass = glassMap = null), tellTone();
 }
 
 /* ---------- window ---------- */
@@ -5385,6 +5435,8 @@ function setupIpc() {
         if (s.color) tabs.get(made).color = String(s.color);
       });
       tidyGroups();
+      // Settings > Tabs > Restored tabs, "Load at start-up": the tabs made asleep above load now, behind the one you see.
+      if (settings.restoreLoad === 'startup' && !SHOT) loadRestored(order.map((id) => tabs.get(id)));
       // Arrangements from last time, if they still fit the tabs.
       for (const st of SHOT && init.first ? [] : init.trees || []) {
         try {
@@ -5622,7 +5674,7 @@ function setupIpc() {
     const was = uiLook && JSON.stringify(uiLook.tones);
     uiLook = l;
     // A new look: the glass Clear read was the last look's, and its bars show the look's plain colour until it is read again.
-    if (l && l.tones && JSON.stringify(l.tones) !== was) ((glass = glassMap = null), glassGen++, applyLook(), retint());
+    if (l && l.tones && JSON.stringify(l.tones) !== was) ((glass = glassMap = null), glassGen++, tellTone(), applyLook(), retint());
   });
   // A hover hint for something in the UI: where the thing is comes in the UI's own points; tip.js maps it.
   on('tip:show', async (o) => {
@@ -7032,6 +7084,8 @@ function shotRun() {
           go({ text: to, newTab: true, bg: true });
           id = order[order.indexOf(activeId) + 1];
           await new Promise((r) => setTimeout(r, +arg('think') || 1200));
+          // still behind: its page must already have a real size, not 0 by 0 (createTab parkRect)
+          console.log('TABLOAD behind', JSON.stringify(await Promise.race([tabs.get(id).view.webContents.executeJavaScript('({ w: innerWidth, h: innerHeight })', true).catch((e) => 'error ' + e), new Promise((r) => setTimeout(() => r('no answer'), 1500))])));
           activate_(id);
         } else {
           const n = order.length;

@@ -36,12 +36,14 @@ html.glass .r button.pin.on { color: var(--b); }
 .r.open .more { transform: rotate(90deg); }
 .sep { height: 1px; margin: 5px 10px; background: color-mix(in oklch, var(--a) 76%, var(--b)); }
 /* Clear: the window itself is Windows' blurred glass with round corners and a shadow of its own, so the box is only
-   a wash of the ground over it (--wash, dense enough that the ink reads at 7.5:1 whatever is behind: menu-ui.js), a
-   hair of ink round the rim and a hair of light along the top. The row you are on is a veil of ink with the ink's
+   a wash over it (--wash, dense enough that the ink reads at 7.5:1 whatever is behind: menu-ui.js), a hair of ink
+   round the rim and a hair of light along the top. The wash is --tone, the glass's own colour pulled halfway to the
+   ground (main.js glassTone), else the ground: the bare ground of a dark look made the menu a black box on tinted
+   glass (12-05), and now it is the same material as a page's bars and pop-outs (sitelook.js pane()). The row you are on is a veil of ink with the ink's
    words, as the tab you are on is in Clear: accent words on glass could not be promised to read. */
 html.glass #m {
   min-width: 204px; padding: 6px; border-radius: 8px;
-  background: linear-gradient(to bottom, color-mix(in oklch, var(--b) 5%, transparent), transparent 56px), color-mix(in oklch, var(--a) var(--wash, 86%), transparent);
+  background: linear-gradient(to bottom, color-mix(in oklch, var(--b) 5%, transparent), transparent 56px), color-mix(in oklch, var(--tone, var(--a)) var(--wash, 86%), transparent);
   border: 1px solid color-mix(in oklch, var(--b) 16%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in oklch, var(--b) 16%, transparent);
 }
