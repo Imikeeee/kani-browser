@@ -200,13 +200,15 @@ function fitPopup(popup) {
 // What a click on a toolbar button means to the extension: its popup, or browserAction.onClicked.
 function activate(id, tabId, rect) {
   if (!api || !api.api) return false;
+  // `null` compares >= 0, so the library would look up tab null and fail; no tab means "the active one".
+  const target = Number.isInteger(tabId) && tabId > 0 ? tabId : undefined;
   try {
     api.api.browserAction.activate(
       { type: 'frame' },
       {
         eventType: 'click',
         extensionId: id,
-        tabId,
+        tabId: target,
         anchorRect: { x: Math.round(rect && rect.x || 0), y: Math.round(rect && rect.y || 0), width: Math.round(rect && rect.width || 0), height: Math.round(rect && rect.height || 0) },
       },
     );

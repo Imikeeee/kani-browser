@@ -5215,6 +5215,11 @@ function setupIpc() {
 
   /* ---------- extensions: the toolbar button list, its pins, and each action ---------- */
   const extPinned = (id) => !!(settings.extPins && settings.extPins[id] === true);
+  // The tab an action belongs to. No tab in hand is `undefined`, never null: the extension library reads null as tab 0.
+  const extTab = () => {
+    const wc = activeWc();
+    return wc && wc.id ? wc.id : undefined;
+  };
   const setExtPin = (id, on) => {
     const pins = { ...(settings.extPins || {}) };
     if (on) pins[id] = true;
@@ -5232,7 +5237,7 @@ function setupIpc() {
       hint: a.badge || '',
       icon: a.icon,
       pin: { on: extPinned(a.id), click: () => setExtPin(a.id, !extPinned(a.id)) },
-      click: () => pass.activate(a.id, activeWc() && activeWc().id, rect),
+      click: () => pass.activate(a.id, extTab(), rect),
     }));
     return [
       ...(rows.length ? rows : [{ label: 'No extensions with a toolbar button', head: true }]),
@@ -5243,7 +5248,7 @@ function setupIpc() {
   };
   const at = (rect) => ({ x: Math.round((rect && rect.x) || 0), y: Math.round(((rect && rect.y) || 0) + ((rect && rect.height) || 0) + 6) });
   on('ext:bar', (rect) => menu.popup(win, extTemplate(rect || {}), { at: at(rect), refresh: () => extTemplate(rect || {}) }));
-  on('ext:click', (id, rect) => pass.activate(id, activeWc() && activeWc().id, rect || {}));
+  on('ext:click', (id, rect) => pass.activate(id, extTab(), rect || {}));
   on('ext:options', (id) => {
     const e = pass.extension(id);
     if (e && e.optionsUrl) createTab(e.optionsUrl);
