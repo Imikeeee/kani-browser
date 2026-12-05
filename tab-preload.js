@@ -270,6 +270,10 @@ try {
 } catch {}
 
 contextBridge.exposeInMainWorld('__kaniPrompt', (msg, value) => ipcRenderer.sendSync('page:prompt', String(msg ?? ''), String(value ?? '')));
+// The "Back to tab" button Kani puts over a video floating inside its own window (main.js, pipMiniPage).
+contextBridge.exposeInMainWorld('__kaniPipBack', () => ipcRenderer.send('tab:pip-back'));
+// The pane's drag and resize grips: the pointer's movement in window points.
+contextBridge.exposeInMainWorld('__kaniPipBox', (op, dx, dy) => ipcRenderer.send('tab:pip-box', String(op), +dx || 0, +dy || 0));
 const swap = `(() => {
   const ask = window.__kaniPrompt;
   window.prompt = function prompt(message, value) { const r = ask(message === undefined ? '' : message, value === undefined ? '' : value); return r === null ? null : String(r); };

@@ -97,7 +97,7 @@ else process.on('uncaughtException', (err) => {
   crashLogging = false;
 });
 
-const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'always', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, extPins: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
+const DEFAULTS = { material: 'matte', see: 70, pair: 0, custom: null, rolls: [], kept: [], siteAccent: false, hue: 0, swap: false, strength: 100, gradient: 0, search: 'ddg', tile: 'main', paused: [], light: [], perms: {}, places: {}, dockW: 380, hiddenShelves: [], hiddenTools: [], notifMode: 'bell', notifMuted: [], homePad: false, homeDock: null, wildScene: 'cycle', looks: {}, siteLook: null, sleepMin: 30, autoPip: true, pipMode: 'kani', sound: 60, tipWhere: 'button', menuAtCursor: true, scrollSpeed: 1, pad: null, zooms: {}, phone: 'iPhone 16 Pro', claude: null, aiProvider: '', aiModel: '', aiTaskProvider: '', aiTaskModel: '', aiFirstRun: false, rollTones: 0, claudeZoom: 1, claudeHands: true, claudeAllow: [], claudeWhere: null, claudeTasks: [], claudeSaveDirs: null, claudeTask: null, claudeTaskWhere: 'group', agentPip: null, linkPeek: true, linkPeekHold: false, linkPeekKey: 'Shift', tabPos: 'top', shields: true, filterLists: [], mailPics: 'always', restoreSession: true, compactMode: false, calendarUrls: [], keybinds: {}, extPins: {}, workspaces: [{ id: 'main', name: 'Main', icon: '', color: '' }] };
 const SEARCH = {
   ddg: 'https://duckduckgo.com/?q=',
   google: 'https://www.google.com/search?q=',
@@ -261,6 +261,8 @@ const winState = () => ({
   max: win.isMaximized(),
   ws: wsNow(),
   active: order.indexOf(activeId),
+  // Where the in-window PiP pane was last put: the next run opens it in the same place.
+  pipBox: here.pipBox ? { ...here.pipBox } : undefined,
   tabs: order.map((id) => tabs.get(id)).filter((t) => t.url).map((t) => ({ url: t.url, title: t.title, group: t.group, color: t.color || undefined, ws: t.ws && t.ws !== 'main' ? t.ws : undefined, pin: t.pin || undefined })),
   trees: [...trees].map(([, t]) => {
     const kept = order.filter((id) => tabs.get(id).url);
@@ -2361,6 +2363,21 @@ function layoutViews() {
   const [w, h] = win.getContentSize();
   for (const id of order) {
     const t = tabs.get(id);
+    // A tab that is now part of the page in front (tiled back in) is no longer a pane in the corner.
+    if (t.pipFloat && shown.has(id)) {
+      t.pipFloat = false;
+      pipInsideOff(t);
+    }
+    // A video floating inside Kani: its page is a pane over whatever you are reading, where you put it.
+    if (t.pipFloat) {
+      const on = !cover && !htmlFullscreen;
+      t.view.setVisible(on);
+      if (on) {
+        t.view.setBounds(pipFloatRect());
+        t.view.setBorderRadius(12);
+      }
+      continue;
+    }
     const r = rects[id] || (shown.size === 1 ? fullRect : null);
     // Full screen (F11 or a page's own) is the one page you are on: the others beside it in a tiled set step away,
     // they stayed on screen under it and showed through a see-through (Clear) page.
@@ -2488,6 +2505,8 @@ function createTab(url, { activate = true, at = order.length, lazy = false, titl
     jobSeen(t);
   });
   on('did-navigate-in-page', (_e, _u, isMain) => isMain && (sync(), jobSeen(t)));
+  // A page that goes somewhere else takes its video with it; the floating pane would be left showing a dead page.
+  on('did-start-navigation', (d) => d && d.isMainFrame && !d.isSameDocument && (t.pipFloat || t.pipInline) && pipReturn(t));
   // The address this tab last asked for, even while it is still loading or redirecting. A redirect doorway
   // (Google's /goto?url=…) is not worth keeping when the page it leads to opens in another container.
   on('did-start-navigation', (d) => d && d.isMainFrame && !d.isSameDocument && isWeb(d.url) && (t.navUrl = d.url));
@@ -2695,19 +2714,24 @@ function activate_(id) {
   activeId = id;
   bgRun = 0;
   mru = [id, ...mru.filter((x) => x !== id && tabs.has(x))];
-  layoutViews();
   const t = tabs.get(id);
+  if (t.pipFloat || t.pipInline) pipReturn(t);
+  layoutViews();
   pass.selectTab(t.view.webContents);
-  // a video playing in the tab you leave follows you in a small window; it goes back when you return
-  if (was && was !== id && settings.autoPip !== false && !shownIds().includes(was)) pipAway(tabs.get(was));
+  // A video playing in the tab you leave follows you: a small window of its own, or a pane inside Kani (settings.pipMode).
+  if (was && was !== id && !shownIds().includes(was)) pipLeave(tabs.get(was));
   if (t.pipAuto) pipBack(t);
+  pipFloatRaise();
   if (t.app) win.webContents.focus();
   else if (!cover) t.view.webContents.focus();
   push();
 }
 
-// Picture in picture: Chromium's own floating video window. A tab's video goes into it by Alt+P, right-click on a
-// video, or on its own when you leave a tab where one is playing (and comes back when you return).
+// Picture in picture, two ways. "native" is Chromium's own small always-on-top window. "kani" keeps the video in a
+// pane inside this window instead, with its own controls, so it does not rely on the desktop keeping a PiP window
+// on top; only a page whose video cannot be shown that way falls back to its own PiP. Alt+P, the video menu, and
+// leaving a playing tab all follow Settings > General > Picture in picture.
+const pipInside = () => settings.pipMode === 'kani';
 const PIP_TOGGLE = `(async () => {
   if (document.pictureInPictureElement) return (await document.exitPictureInPicture(), 'out');
   const v = [...document.querySelectorAll('video')].filter((v) => v.readyState > 0 && !v.disablePictureInPicture)
@@ -2722,36 +2746,481 @@ const PIP_AWAY = `(async () => {
   if (!v) return '';
   try { await v.requestPictureInPicture(); return 'in'; } catch { return ''; }
 })()`;
+
+// Which video a page (or one of its frames) would put in the pane: one that is playing first, then the biggest one.
+// The pane does not use the PiP API, so a video that forbids native PiP can still be shown here.
+function pipProbePage() {
+  const vs = [...document.querySelectorAll('video')].filter((v) => v.readyState > 0 && v.clientWidth >= 80);
+  let best = null;
+  for (const v of vs) {
+    const playing = !v.paused && !v.ended;
+    const area = v.clientWidth * v.clientHeight;
+    if (!best || (playing && !best.playing) || (playing === best.playing && area > best.area)) best = { playing, area };
+  }
+  return best;
+}
+
+// Float a video inside its own page. With no frameUrl this page holds the video; with one, it holds the frame the
+// video is in, and that frame gets the card or the page while the video fills the frame. mode is "inline" (a card in
+// the page's corner) or "fill" (the whole view). chrome draws the move/resize bar: the frame that is visible has it,
+// the frame whose video is being filled does not. Returns "ok", or "none" when there is nothing to float.
+function pipMiniPage(mode, frameUrl, chrome) {
+  const KEY = '__kaniPipMini';
+  const prev = window[KEY];
+  if (prev && typeof prev.stop === 'function') prev.stop();
+  let el = null;
+  if (frameUrl) {
+    // The frame the video is in, found by its address first (redirects may change it), then the biggest one.
+    const fs = [...document.querySelectorAll('iframe')].filter((f) => f.clientWidth >= 200 && f.clientHeight >= 100);
+    const url = (f) => { try { return new URL(f.src, location.href); } catch { return null; } };
+    let want = null;
+    try { want = frameUrl ? new URL(frameUrl, location.href) : null; } catch {}
+    el = (want && fs.find((f) => (url(f) || {}).href && url(f).href.split('#')[0] === want.href.split('#')[0]))
+      || (want && fs.find((f) => { const u = url(f); return u && u.origin === want.origin && u.pathname === want.pathname; }))
+      || fs.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0]
+      || null;
+  } else {
+    const vs = [...document.querySelectorAll('video')].filter((v) => v.readyState > 0 && v.clientWidth >= 80);
+    let best = null;
+    for (const v of vs) {
+      const playing = !v.paused && !v.ended;
+      const area = v.clientWidth * v.clientHeight;
+      if (!best || (playing && !best.playing) || (playing === best.playing && area > best.area)) best = { v, playing, area };
+    }
+    el = best && best.v;
+  }
+  if (!el) return 'none';
+
+  const doc = el.ownerDocument;
+  const win = doc.defaultView || window;
+  const fill = mode === 'fill';
+  const saved = [];
+  const hidden = new Set();
+  const set = (node, prop, val) => {
+    if (!node) return;
+    saved.push([node, prop, node.style.getPropertyValue(prop), node.style.getPropertyPriority(prop)]);
+    node.style.setProperty(prop, val, 'important');
+  };
+  // A page's own wrapper may be transformed, filtered or clipped; any of those would anchor a fixed video to it.
+  for (let n = el.parentElement; n && n !== doc.documentElement; n = n.parentElement) {
+    set(n, 'transform', 'none');
+    set(n, 'filter', 'none');
+    set(n, 'backdrop-filter', 'none');
+    set(n, 'perspective', 'none');
+    set(n, 'contain', 'none');
+    set(n, 'will-change', 'auto');
+  }
+  if (fill) {
+    // Everything but the video's own line to the root goes, so the view shows the picture and nothing else.
+    for (let n = el; n && n !== doc.documentElement; n = n.parentElement) {
+      for (const sib of n.parentElement ? n.parentElement.children : []) {
+        if (sib === n || sib.contains(el) || hidden.has(sib)) continue;
+        hidden.add(sib);
+        set(sib, 'visibility', 'hidden');
+      }
+    }
+    set(doc.documentElement, 'background', '#000');
+    set(doc.documentElement, 'overflow', 'hidden');
+    set(doc.body, 'background', '#000');
+  }
+
+  // The card or the page, whether it is the video itself or the frame the video comes in.
+  set(el, 'position', 'fixed');
+  set(el, 'z-index', '2147483647');
+  set(el, 'pointer-events', 'auto');
+  if (fill) {
+    set(el, 'inset', '0');
+    set(el, 'width', '100%');
+    set(el, 'height', '100%');
+    set(el, 'max-width', 'none');
+    set(el, 'max-height', 'none');
+    set(el, 'border', '0');
+  } else {
+    set(el, 'inset', 'auto');
+    set(el, 'right', '18px');
+    set(el, 'bottom', '18px');
+    set(el, 'width', 'min(38vw, 480px)');
+    set(el, 'height', 'auto');
+    set(el, 'max-width', '90vw');
+    set(el, 'max-height', '60vh');
+    set(el, 'aspect-ratio', '16 / 9');
+    set(el, 'border-radius', '12px');
+    set(el, 'box-shadow', '0 14px 44px rgba(0,0,0,.55)');
+  }
+  if (el.tagName === 'VIDEO') {
+    set(el, 'object-fit', 'contain');
+    set(el, 'background', '#000');
+  }
+
+  const undo = () => {
+    for (let i = saved.length - 1; i >= 0; i--) {
+      const [node, prop, val, prio] = saved[i];
+      try {
+        if (val) node.style.setProperty(prop, val, prio);
+        else node.style.removeProperty(prop);
+      } catch {}
+    }
+  };
+  // The pane must really be the video. A player left hidden, tiny or under a site's own cover would otherwise
+  // turn the corner into a picture of the whole page; the caller then falls back to the video's own PiP.
+  const vw = win.innerWidth || 0;
+  const vh = win.innerHeight || 0;
+  const box = el.getBoundingClientRect();
+  const enough = fill ? box.width >= vw * 0.9 && box.height >= vh * 0.9 : box.width >= 100 && box.height >= 56;
+  let seen = true;
+  if (enough && vw > 4 && vh > 4) {
+    const cx = Math.min(vw - 1, Math.max(0, box.left + box.width / 2));
+    const cy = Math.min(vh - 1, Math.max(0, box.top + box.height / 2));
+    const mine = (at) => !at || at === el || el.contains(at) || (at.closest && at.closest('video, iframe') === el);
+    let at = null;
+    for (let i = 0; i < (fill ? 6 : 1); i++) {
+      try { at = doc.elementFromPoint(cx, cy); } catch { at = null; }
+      if (mine(at) || !fill || at === doc.documentElement || at === doc.body) break;
+      // A site's own cover (a consent dialog, its backdrop, any top layer) is hidden while the video fills the pane.
+      set(at, 'visibility', 'hidden');
+    }
+    seen = mine(at);
+  }
+  if (!enough || !seen) {
+    undo();
+    return 'none';
+  }
+
+  // Back to tab, plus a grip to drag the pane and a corner to resize it. A card on the page keeps only the button;
+  // the pane's place and size belong to Kani's window, not the site.
+  let wasControls;
+  let btn = null;
+  let bar = null;
+  let grip = null;
+  const root = doc.body || doc.documentElement;
+  if (el.tagName === 'VIDEO' && !el.controls) {
+    wasControls = false;
+    el.controls = true;
+  }
+  const back = () => {
+    try { window.__kaniPipBack && window.__kaniPipBack(); } catch {}
+  };
+  const slide = (handle, op) => {
+    let at = null;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (op === 'move' && e.target.closest && e.target.closest('button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      at = { x: e.screenX, y: e.screenY };
+      try { handle.setPointerCapture(e.pointerId); } catch {}
+      handle.style.opacity = '1';
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!at) return;
+      const dx = e.screenX - at.x;
+      const dy = e.screenY - at.y;
+      at = { x: e.screenX, y: e.screenY };
+      if (!dx && !dy) return;
+      try { window.__kaniPipBox && window.__kaniPipBox(op, dx, dy); } catch {}
+    });
+    const done = (e) => {
+      if (!at) return;
+      at = null;
+      try { handle.releasePointerCapture(e.pointerId); } catch {}
+      handle.style.opacity = op === 'size' ? '.75' : '.62';
+    };
+    handle.addEventListener('pointerup', done);
+    handle.addEventListener('pointercancel', done);
+  };
+
+  if (fill && chrome) {
+    bar = doc.createElement('div');
+    bar.title = 'Drag to move the video';
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;height:28px;z-index:2147483647;display:flex;align-items:center;padding:0 6px;background:linear-gradient(rgba(0,0,0,.62),rgba(0,0,0,0));cursor:move;opacity:.62;transition:opacity .15s;user-select:none;touch-action:none';
+    const grab = doc.createElement('span');
+    grab.textContent = '⠿';
+    grab.style.cssText = 'color:#fff;font:700 15px system-ui,sans-serif;pointer-events:none';
+    bar.appendChild(grab);
+    bar.addEventListener('mouseenter', () => (bar.style.opacity = '1'));
+    bar.addEventListener('mouseleave', () => (bar.style.opacity = '.62'));
+    btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Back to tab';
+    btn.style.cssText = 'margin-left:auto;padding:3px 8px;border:0;border-radius:6px;background:rgba(18,20,19,.85);color:#fff;font:600 11px system-ui,sans-serif;cursor:pointer';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      back();
+    }, true);
+    bar.appendChild(btn);
+    root.appendChild(bar);
+    grip = doc.createElement('div');
+    grip.title = 'Drag to resize the video';
+    grip.style.cssText = 'position:fixed;right:0;bottom:0;width:24px;height:24px;z-index:2147483647;cursor:nwse-resize;opacity:.75;touch-action:none;border-radius:8px 0 0 0;background-color:rgba(18,20,19,.82);background-image:repeating-linear-gradient(135deg,transparent 0 3px,rgba(255,255,255,.72) 3px 4px);border-top:1px solid rgba(255,255,255,.25);border-left:1px solid rgba(255,255,255,.25)';
+    grip.addEventListener('mouseenter', () => (grip.style.opacity = '1'));
+    grip.addEventListener('mouseleave', () => (grip.style.opacity = '.75'));
+    root.appendChild(grip);
+    slide(bar, 'move');
+    slide(grip, 'size');
+  } else if (chrome) {
+    btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Back to tab';
+    btn.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;padding:6px 10px;border:0;border-radius:8px;background:rgba(18,20,19,.82);color:#fff;font:600 12px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      back();
+    }, true);
+    root.appendChild(btn);
+  }
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    back();
+  };
+  win.addEventListener('keydown', onKey, true);
+
+  const stop = () => {
+    if (wasControls === false) { try { el.controls = false; } catch {} }
+    if (btn) { try { btn.remove(); } catch {} }
+    if (bar) { try { bar.remove(); } catch {} }
+    if (grip) { try { grip.remove(); } catch {} }
+    undo();
+    win.removeEventListener('keydown', onKey, true);
+    try { delete window[KEY]; } catch {}
+  };
+  window[KEY] = { on: true, stop };
+  return 'ok';
+}
+
+// The frames a tab's page is made of, the page itself first.
+function pipFrames(t) {
+  try {
+    return t.view.webContents.mainFrame.framesInSubtree || [];
+  } catch {
+    return [];
+  }
+}
+
+// Which frame holds the video worth floating.
+async function pipInsideFind(t) {
+  const frames = pipFrames(t);
+  const probes = await Promise.all(frames.map((f) => Promise.resolve().then(() => f.executeJavaScript(`(${pipProbePage})()`)).catch(() => null)));
+  let best = -1;
+  probes.forEach((p, i) => {
+    if (!p) return;
+    const b = probes[best];
+    if (!b || (p.playing && !b.playing) || (p.playing === b.playing && (p.area || 0) > (b.area || 0))) best = i;
+  });
+  return best < 0 ? null : { frames, at: best };
+}
+
+// Put the video inside the page's own view: inline on the page in front, fill in the small floating view.
+async function pipInsideOn(t, mode) {
+  const found = await pipInsideFind(t);
+  if (!found) return false;
+  const { frames, at } = found;
+  if (at === 0) return (await frames[0].executeJavaScript(`(${pipMiniPage})(${JSON.stringify(mode)}, null, true)`).catch(() => 'none')) === 'ok';
+  const inFrame = await frames[at].executeJavaScript(`(${pipMiniPage})('fill', null, false)`).catch(() => 'none');
+  if (inFrame !== 'ok') return false;
+  const url = frames[at].url;
+  return (await frames[0].executeJavaScript(`(${pipMiniPage})(${JSON.stringify(mode)}, ${JSON.stringify(url)}, true)`).catch(() => 'none')) === 'ok';
+}
+
+// Take it out again, in every frame it may have been put in.
+function pipInsideOff(t) {
+  for (const f of pipFrames(t)) f.executeJavaScript('(() => { const m = window.__kaniPipMini; if (m && m.stop) m.stop(); })()').catch(() => {});
+}
+
+// Where the pane sits in this window: remembered while Kani runs, so the next video floats where you left it.
+// It stays in the page area, below Kani's bar, even if the window changes shape.
+function pipFloatRect() {
+  const [w, h] = win.getContentSize();
+  const area = fullRect && fullRect.width > 0 && fullRect.height > 0 ? fullRect : { x: 0, y: 0, width: w, height: h };
+  // A minimized window reports a tiny or empty content size; keep the pane where it was until there is room again.
+  if (w < 80 || h < 80) {
+    const kept = here.pipBox || (here.pipBox = { x: 0, y: 0, width: 320, height: 180 });
+    return { x: kept.x, y: kept.y, width: kept.width, height: kept.height };
+  }
+  let b = here.pipBox;
+  if (!b) {
+    const m = 18;
+    const width = Math.max(160, Math.min(420, Math.round(area.width * 0.3), area.width - 2 * m));
+    const height = Math.round((width * 9) / 16);
+    b = here.pipBox = { x: Math.max(area.x, area.x + area.width - width - m), y: Math.max(area.y, area.y + area.height - height - m), width, height };
+  }
+  const width = Math.min(area.width, Math.max(200, Math.round(b.width)));
+  const height = Math.min(area.height, Math.max(112, Math.round(b.height)));
+  b.width = width;
+  b.height = height;
+  b.x = Math.max(area.x, Math.min(Math.round(b.x), area.x + area.width - width));
+  b.y = Math.max(area.y, Math.min(Math.round(b.y), area.y + area.height - height));
+  return { x: b.x, y: b.y, width, height };
+}
+
+// The floating view is above the page you are reading, but a new tab's view is added on top of it.
+function pipFloatRaise() {
+  if (!win || win.isDestroyed()) return;
+  for (const id of order) {
+    const t = tabs.get(id);
+    if (t && t.pipFloat && t.w === here && !t.view.webContents.isDestroyed()) win.contentView.addChildView(t.view);
+  }
+}
+
+// A tab becomes a small pane in the corner showing only its video. Resolves true when the pane is up.
+async function pipFloatStart(t) {
+  if (!live(t) || t.pipFloat) return false;
+  // Look first: a tab with nothing to show must never be shrunk into an empty corner.
+  if (!(await pipInsideFind(t))) return false;
+  // It came back while we were looking, so it is not a tab you left any more.
+  if (tabs.get(activeId) === t || !live(t)) return false;
+  t.pipFloat = true;
+  pipFloatRaise();
+  layoutViews();
+  const ok = await pipInsideOn(t, 'fill');
+  if (!ok || !t.pipFloat) {
+    t.pipFloat = false;
+    pipInsideOff(t);
+    layoutViews();
+    return false;
+  }
+  return true;
+}
+
+// Alt+P (or the video menu) with the video kept inside Kani: a card over the page in front. A page that will not
+// give up its video gets the video's own PiP, rather than a corner that would only show the site.
+async function pipInlineStart(t) {
+  if (!live(t)) return;
+  const ok = await pipInsideOn(t, 'inline');
+  if (!ok) {
+    const r = await pipNativeToggle(t);
+    if (r === 'none') cmd('say', 'No video on this page');
+    return;
+  }
+  // It went to the back while the card was being put up; take it out of that page and leave it be.
+  if (tabs.get(activeId) !== t) return pipInsideOff(t);
+  t.pipInline = true;
+}
+
+// Back into its page. Used when you return to the tab, toggle it off, change the mode, or the page navigates.
+function pipReturn(t) {
+  if (!t) return;
+  const wasFloat = t.pipFloat;
+  t.pipFloat = false;
+  t.pipInline = false;
+  pipInsideOff(t);
+  if (wasFloat) {
+    t.view.setBorderRadius(10);
+    layoutViews();
+  }
+}
+
+// Ask the video for Chromium's own PiP. Resolves true when it is now floating, and false when the site has no
+// PiP-able video or refuses (disablePictureInPicture, DRM, a missing gesture); the caller then uses the pane.
+async function pipNativeAway(t) {
+  if (!live(t)) return false;
+  // Players often live in a frame of their own, so every frame is asked in turn. One already floating is fine:
+  // it stays where the user put it, and returning to the tab does not close it.
+  for (const f of pipFrames(t)) {
+    if (await f.executeJavaScript('!!document.pictureInPictureElement', true).catch(() => false)) return true;
+    const r = await f.executeJavaScript(PIP_AWAY, true).catch(() => '');
+    if (r === 'in') {
+      t.pipAuto = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+// "in"/"out" when the video's own PiP answered, "none" when no frame would float it.
+async function pipNativeToggle(t) {
+  if (!live(t)) return 'none';
+  for (const f of pipFrames(t)) {
+    const r = await f.executeJavaScript(PIP_TOGGLE, true).catch(() => '');
+    if (r === 'in' || r === 'out') return r;
+  }
+  return 'none';
+}
+
 function pipToggle(t) {
   if (!live(t)) return;
-  t.view.webContents.executeJavaScript(PIP_TOGGLE, true).then((r) => {
-    t.pipAuto = false;
-    if (r === 'none') cmd('say', 'No video on this page');
-  }).catch(() => cmd('say', 'This video cannot float'));
+  if (!pipInside()) {
+    pipNativeToggle(t).then((r) => {
+      t.pipAuto = false;
+      if (r === 'none') cmd('say', 'No video on this page');
+    }).catch(() => cmd('say', 'This video cannot float'));
+    return;
+  }
+  if (t.pipFloat || t.pipInline) return pipReturn(t);
+  // Inside Kani: the pane first, so it works even where the desktop will not keep a PiP window on top.
+  pipInlineStart(t);
 }
+
+// Leaving a tab: the pane inside Kani comes first (it does not depend on the desktop keeping a window on top).
+// A card you asked for with Alt+P is carried the same way; a page that gives up no video falls back to its own PiP.
+function pipLeave(t) {
+  if (!t || !live(t) || t.pipFloat) return;
+  if (pipInside()) {
+    if (t.pipInline) {
+      t.pipInline = false;
+      pipInsideOff(t);
+    } else if (settings.autoPip === false || !t.audible) return;
+    pipFloatStart(t).then((on) => (on ? undefined : pipNativeAway(t)));
+    return;
+  }
+  if (settings.autoPip !== false) pipAway(t);
+}
+
 function pipAway(t) {
   if (!live(t) || !t.audible) return;
-  t.view.webContents.executeJavaScript(PIP_AWAY, true).then((r) => r === 'in' && (t.pipAuto = true)).catch(() => {});
+  pipNativeAway(t);
 }
+
 function pipBack(t) {
   t.pipAuto = false;
   if (!live(t)) return;
   // the page hears its video leave the window; this flag tells tab:pip-back it was us, not the "Back to tab" button
   t.pipClosing = true;
-  t.view.webContents.executeJavaScript('document.pictureInPictureElement && document.exitPictureInPicture()', true)
-    .catch(() => {}).finally(() => setTimeout(() => (t.pipClosing = false), 300));
+  // The video may be in a frame of its own, so every frame is asked to let go.
+  for (const f of pipFrames(t)) f.executeJavaScript('document.pictureInPictureElement && document.exitPictureInPicture()', true).catch(() => {});
+  setTimeout(() => (t.pipClosing = false), 300);
 }
-// Chromium's "Back to tab" button on the floating video: bring that tab and Kani's window to the front.
+// The way out of a floating video: Chromium's "Back to tab" button, or the one in Kani's pane. Bring that tab and
+// Kani's window to the front; for a card on the page already in front, just put it back.
 ipcMain.on('tab:pip-back', (e) => {
   const id = [...tabs.keys()].find((k) => tabs.get(k).view && tabs.get(k).view.webContents === e.sender);
   const t = tabs.get(id);
   if (!t || t.pipClosing) return;
+  if (t.pipInline && id === activeId && !t.pipFloat) return pipReturn(t);
   t.pipAuto = false;
   if (activeId !== id) activate_(id);
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
     win.focus();
   }
+});
+
+// The pane's grips: the page sends the pointer's movement in window points. Only a pane that is up may be moved
+// or resized.
+ipcMain.on('tab:pip-box', (e, op, dx, dy) => {
+  const id = [...tabs.keys()].find((k) => tabs.get(k).view && tabs.get(k).view.webContents === e.sender);
+  const t = tabs.get(id);
+  if (!t || !t.pipFloat || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  const was = here;
+  enter(t.w);
+  const b = here.pipBox;
+  if (!b || !win || win.isDestroyed()) return enter(was);
+  if (op === 'move') {
+    b.x += dx;
+    b.y += dy;
+  } else if (op === 'size') {
+    const [w, h] = win.getContentSize();
+    const area = fullRect && fullRect.width > 0 && fullRect.height > 0 ? fullRect : { x: 0, y: 0, width: w, height: h };
+    // The corner stops at the edge of the page area; the pane's other corner does not move.
+    b.width = Math.min(area.x + area.width - b.x, b.width + dx);
+    b.height = Math.min(area.y + area.height - b.y, b.height + dy);
+  } else return enter(was);
+  pipFloatRect(); // keeps it inside the window, and above the smallest useful size
+  layoutViews();
+  enter(was);
 });
 
 // Whether a tab still has its page. Asking a destroyed view for its page throws, so that counts as no.
@@ -4405,7 +4874,9 @@ const onScreen = (b) =>
 
 // init: restore (open with the tabs in init.tabs), first (the window Kani starts with), bounds, max.
 function createWindow(init = {}) {
-  const w = { order: [], activeId: null, rects: {}, fullRect: null, cover: false, htmlFullscreen: false, mru: [], bgRun: 0, switching: false, init };
+  const w = { order: [], activeId: null, rects: {}, fullRect: null, cover: false, htmlFullscreen: false, mru: [], bgRun: 0, switching: false, pipBox: null, init };
+  const pb = init.pipBox;
+  if (pb && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(pb[k]))) w.pipBox = { x: pb.x, y: pb.y, width: pb.width, height: pb.height };
   const b = !SHOT && onScreen(init.bounds) ? init.bounds : null;
   w.win = new BrowserWindow({
     width: b ? b.width : 1440,
@@ -4608,6 +5079,8 @@ function tabOut(id, pt) {
   if (!t) return;
   const from = t.w;
   enter(from);
+  // A pane in the corner belongs to this window; the tab starts fresh in its next one.
+  if (t.pipFloat || t.pipInline) pipReturn(t);
   const inside = (b) => pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height;
   const to = pt ? [...wins].find((w) => w !== from && !!w.private === !!from.private && !w.win.isDestroyed() && !w.win.isMinimized() && inside(w.win.getBounds())) : null;
   const max = win.isMaximized();
@@ -5082,6 +5555,8 @@ function setupIpc() {
       for (const [id, on] of Object.entries(patch.extPins && typeof patch.extPins === 'object' ? patch.extPins : {})) if (on === true && /^[a-p]{32}$/.test(id)) pins[id] = true;
       patch = { ...patch, extPins: pins };
     }
+    // Picture in picture: Chromium's own floating window, or a pane kept inside Kani.
+    if (patch && 'pipMode' in patch) patch = { ...patch, pipMode: patch.pipMode === 'kani' ? 'kani' : 'native' };
     for (const k of Object.keys(DEFAULTS)) if (patch && k in patch) settings[k] = patch[k];
     if (patch && ('aiProvider' in patch || 'aiModel' in patch)) ai.set({ provider: settings.aiProvider, model: settings.aiModel });
     // Websites picked in Look always shows on the page in front: a look once set for that site alone (the palette
@@ -5093,6 +5568,12 @@ function setupIpc() {
     }
     if (patch && 'workspaces' in patch) settings.workspaces = wsList();
     if (patch && 'compactMode' in patch) edgeWatch();
+    // Back to Chromium's own window: anything floating inside Kani goes back into its page first.
+    if (patch && 'pipMode' in patch && settings.pipMode !== 'kani') {
+      const back = here;
+      for (const t of tabs.values()) if (t.pipFloat || t.pipInline) (enter(t.w), pipReturn(t));
+      enter(back);
+    }
     if (patch && 'scrollSpeed' in patch) {
       const sp = Number(settings.scrollSpeed) || 1;
       for (const t of tabs.values()) if (t.view && !t.view.webContents.isDestroyed()) t.view.webContents.send('page:scroll', sp);
@@ -6282,6 +6763,117 @@ function shotRun() {
       setTimeout(() => activate_(order[0]), 9500);
       setTimeout(async () => console.log('AUTOPIP after return, floating:', await first().view.webContents.executeJavaScript('!!document.pictureInPictureElement')), 11000);
     }
+    // --do=pipinside: the video kept inside Kani. Its view becomes a pane in the corner with only the video in it.
+    // Native PiP is disabled for the run, so a pane that failed to show the video could never be masked by the
+    // desktop's own window.
+    else if (act === 'pipinside') {
+      settings.pipMode = 'kani';
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const first = () => tabs.get(order[0]);
+      const inFrames = (code) => Promise.all(pipFrames(first()).map((f) => f.executeJavaScript(code, true).catch(() => 'error')));
+      const fakeOff = (on) => inFrames(`(() => { document.querySelectorAll('video').forEach((v) => { v.disablePictureInPicture = ${on ? 'true' : 'false'}; }); return true; })()`);
+      const nativeOn = async () => (await inFrames('!!document.pictureInPictureElement')).some((x) => x === true);
+      const say = async (what) => {
+        const t = first();
+        console.log('PIPINSIDE ' + what, JSON.stringify({ inline: !!t.pipInline, float: !!t.pipFloat, audible: !!t.audible, visible: t.view.getVisible(), bounds: t.view.getBounds(), native: await nativeOn() }));
+      };
+      setTimeout(async () => {
+        // A fresh profile opens the AI setup over the page; the test is about the video, so it steps aside.
+        settings.aiFirstRun = true;
+        await win.webContents.executeJavaScript("window.KaniCover && window.KaniCover.off('ai-setup')").catch(() => {});
+        console.log('PIPINSIDE play', JSON.stringify(await inFrames("(() => { const v = document.querySelector('video'); return v ? v.play().then(() => 'playing', (e) => e.message) : 'no video'; })()")));
+        await wait(1200);
+        // First half: the video refuses native PiP, so Alt+P and leaving the tab must fall back to the pane.
+        await fakeOff(true);
+        await say('before');
+        pipToggle(first());
+        await wait(900);
+        await say('inline fallback');
+        if (arg('pipshotinline')) {
+          try { fs.writeFileSync(arg('pipshotinline'), (await first().view.webContents.capturePage()).toPNG()); console.log('PIPINSIDE inline picture', arg('pipshotinline')); }
+          catch (e) { console.log('PIPINSIDE inline picture failed', String(e)); }
+        }
+        first().audible = true; // the test page's video may be silent; leave-tab PiP still has to be exercised
+        createTab('https://example.com/');
+        await wait(1400);
+        await say('pane fallback');
+        // Move and resize through the same bridge the pane's grips use.
+        const top = pipFrames(first())[0];
+        const box0 = JSON.stringify(here.pipBox);
+        await top.executeJavaScript("window.__kaniPipBox && window.__kaniPipBox('move', 42, -24)").catch(() => {});
+        await wait(250);
+        const box1 = JSON.stringify(here.pipBox);
+        await top.executeJavaScript("window.__kaniPipBox && window.__kaniPipBox('size', -84, -47)").catch(() => {});
+        await wait(250);
+        console.log('PIPINSIDE box', box0, '->', box1, '->', JSON.stringify(here.pipBox), 'bounds', JSON.stringify(first().view.getBounds()));
+        // The pane's own top bar moves it: a pointer dragged 60 across and 30 down does the same to the pane.
+        const drag0 = JSON.stringify(here.pipBox);
+        console.log('PIPINSIDE drag bar', await top.executeJavaScript(`(() => {
+          const b = document.querySelector('[title="Drag to move the video"]');
+          if (!b) return 'no bar';
+          const at = (x, y) => ({ bubbles: true, button: 0, pointerId: 1, screenX: x, screenY: y });
+          b.dispatchEvent(new PointerEvent('pointerdown', at(100, 100)));
+          b.dispatchEvent(new PointerEvent('pointermove', at(160, 130)));
+          b.dispatchEvent(new PointerEvent('pointerup', at(160, 130)));
+          return 'sent';
+        })()`).catch((e) => String(e)));
+        await wait(300);
+        console.log('PIPINSIDE drag', drag0, '->', JSON.stringify(here.pipBox));
+        // The corner grip resizes it the same way.
+        const size0 = JSON.stringify(here.pipBox);
+        console.log('PIPINSIDE grip', await top.executeJavaScript(`(() => {
+          const g = document.querySelector('[title="Drag to resize the video"]');
+          if (!g) return 'no grip';
+          const at = (x, y) => ({ bubbles: true, button: 0, pointerId: 2, screenX: x, screenY: y });
+          g.dispatchEvent(new PointerEvent('pointerdown', at(300, 300)));
+          g.dispatchEvent(new PointerEvent('pointermove', at(360, 330)));
+          g.dispatchEvent(new PointerEvent('pointerup', at(360, 330)));
+          return 'sent';
+        })()`).catch((e) => String(e)));
+        await wait(300);
+        console.log('PIPINSIDE grip size', size0, '->', JSON.stringify(here.pipBox));
+        if (arg('pipshotpane')) {
+          try { fs.writeFileSync(arg('pipshotpane'), (await first().view.webContents.capturePage()).toPNG()); console.log('PIPINSIDE pane picture', arg('pipshotpane')); }
+          catch (e) { console.log('PIPINSIDE pane picture failed', String(e)); }
+        }
+        activate_(order[0]);
+        await wait(900);
+        await say('back');
+        first().audible = true;
+        activate_(order[1]);
+        await wait(1400);
+        await say('auto pane fallback');
+        if (arg('pipshot')) {
+          try { fs.writeFileSync(arg('pipshot'), (await first().view.webContents.capturePage()).toPNG()); console.log('PIPINSIDE picture', arg('pipshot')); }
+          catch (e) { console.log('PIPINSIDE picture failed', String(e)); }
+        }
+        // The pane's own "Back to tab" goes through tab-preload's bridge to this tab.
+        console.log('PIPINSIDE back button', JSON.stringify(await inFrames("(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Back to tab'); if (!b) return 'none'; b.click(); return 'clicked'; })()")));
+        await wait(900);
+        await say('by button');
+        activate_(order[1]);
+        await wait(1400);
+        await say('auto pane again');
+        // The setting goes back to Chromium's window: a pane inside Kani must not be left behind.
+        win.webContents.executeJavaScript("api.send('settings:set', { pipMode: 'native' })").catch(() => {});
+        await wait(800);
+        await say('native mode');
+        settings.pipMode = 'kani';
+        activate_(order[0]);
+        await wait(900);
+        await say('back again');
+        // With native PiP allowed and the pane working, Inside Kani must still use its own pane: the desktop PiP
+        // window is exactly what some systems do not keep on top.
+        await fakeOff(false);
+        await wait(300);
+        pipToggle(first());
+        await wait(900);
+        await say('pane not native');
+        pipReturn(first());
+        await wait(300);
+        await say('pane closed');
+      }, 4500);
+    }
     // --do=fill: an address typed and sent is offered for saving (yes), then on a fresh load the street field offers it
     else if (act === 'fill') {
       const wc0 = () => tabs.get(order[0]).view.webContents;
@@ -6767,9 +7359,9 @@ function shotRun() {
         fs.writeFileSync(SHOT, src ? src.thumbnail.toPNG() : arg('hidden') ? await devShot(win.webContents) : (await win.webContents.capturePage()).toPNG());
         if (arg('hidden') && act !== 'split') {
           const parts = [];
-          for (const id of shownIds()) {
+          for (const id of order) {
             const t = tabs.get(id);
-            if (!t || !t.view.getVisible() || t.view.webContents.isDestroyed()) continue;
+            if (!t || (!t.pipFloat && !shownIds().includes(id)) || !t.view.getVisible() || t.view.webContents.isDestroyed()) continue;
             const file = SHOT.replace(/\.png$/, `-page${parts.length}.png`);
             try {
               fs.writeFileSync(file, await devShot(t.view.webContents));
@@ -6864,7 +7456,7 @@ app.on('second-instance', (_e, argv) => {
 function ensureMain() {
   const w = [...wins].find((x) => !x.win.isDestroyed());
   if (w) return enter(w);
-  enter(createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max }));
+  enter(createWindow({ restore: true, first: true, tabs: saved.tabs, active: saved.active, trees: saved.trees, bounds: saved.bounds, max: saved.max, pipBox: saved.pipBox }));
 }
 
 // App windows, like Chrome's installed apps: Kani.exe --app=<address> --app-name=<name> --app-icon=<.ico> opens
@@ -7429,7 +8021,7 @@ app.whenReady().then(async () => {
     // nothing else
   } else {
     const wantRestore = settings.restoreSession !== false;
-    const first = createWindow({ restore: wantRestore, first: true, tabs: wantRestore ? saved.tabs : [], active: wantRestore ? saved.active : 0, trees: wantRestore ? saved.trees : {}, ws: wantRestore ? saved.ws : undefined, bounds: saved.bounds, max: saved.max });
+    const first = createWindow({ restore: wantRestore, first: true, tabs: wantRestore ? saved.tabs : [], active: wantRestore ? saved.active : 0, trees: wantRestore ? saved.trees : {}, ws: wantRestore ? saved.ws : undefined, bounds: saved.bounds, max: saved.max, pipBox: wantRestore ? saved.pipBox : undefined });
     mark('window-made');
     edgeWatch();
     // The other windows from last time, each where it was.
