@@ -4905,6 +4905,12 @@ function vaultTrouble(e) {
   return known[e && e.code] || (e && e.message) || 'Something went wrong.';
 }
 const vaultSay = (text) => { try { cmd('say', text); } catch {} };
+// askBox gives back one answer as the value itself and several as an array; the vault asks for one secret at a time.
+async function vaultAskSecret(o) {
+  const r = await askBox(o);
+  const v = Array.isArray(r) ? r[0] : r;
+  return typeof v === 'string' && v.length ? v : null;
+}
 
 async function vaultSetup() {
   const first = await askBox({
@@ -4942,14 +4948,14 @@ async function vaultSetup() {
 }
 
 async function vaultOff() {
-  const pw = await askBox({
+  const password = await vaultAskSecret({
     title: true, who: 'Turn off Kani Vault',
     msg: 'Enter your password or PIN. Cookies, bookmarks, history and extension data will be readable on disk again.',
     fields: [{ label: 'Password or PIN', secret: true }], yes: 'Turn off', no: 'Cancel', focus: 'no',
   });
-  if (!Array.isArray(pw)) return;
+  if (!password) return;
   try {
-    await vault.disable({ userDataDir: vaultUser(), password: pw[0] });
+    await vault.disable({ userDataDir: vaultUser(), password });
     vaultInfo = null;
     push();
     vaultSay('Kani Vault is off.');
@@ -4976,14 +4982,14 @@ async function vaultChange() {
 }
 
 async function vaultRecovery() {
-  const pw = await askBox({
+  const password = await vaultAskSecret({
     title: true, who: 'Recovery key',
     msg: 'Enter your password or PIN to create a new recovery key. The old one stops working.',
     fields: [{ label: 'Password or PIN', secret: true }], yes: 'Create', no: 'Cancel', focus: 'no',
   });
-  if (!Array.isArray(pw)) return;
+  if (!password) return;
   try {
-    const out = await vault.rotateRecovery({ userDataDir: vaultUser(), password: pw[0] });
+    const out = await vault.rotateRecovery({ userDataDir: vaultUser(), password });
     vaultInfo = null;
     await askBox({
       title: true, who: 'Save your recovery key',
@@ -5065,14 +5071,12 @@ async function vaultFinishQuit() {
       await vault.lock({ userDataDir: vaultUser(), safeStorage: vaultSafeStorage() });
     } catch (e) {
       if (!e || e.code !== 'NO_SESSION_KEY') throw e;
-      const pw = vaultPassword
-        ? [vaultPassword]
-        : await askBox({
-            title: true, who: 'Lock Kani', msg: 'Enter your password or PIN to finish locking.',
-            fields: [{ label: 'Password or PIN', secret: true }], yes: 'Lock', no: 'Cancel', focus: 'no',
-          });
-      if (!Array.isArray(pw) || !pw[0]) throw new Error('Lock cancelled');
-      await vault.lockWithPassword({ userDataDir: vaultUser(), password: pw[0] });
+      const pw = vaultPassword || await vaultAskSecret({
+        title: true, who: 'Lock Kani', msg: 'Enter your password or PIN to finish locking.',
+        fields: [{ label: 'Password or PIN', secret: true }], yes: 'Lock', no: 'Cancel', focus: 'no',
+      });
+      if (!pw) throw new Error('Lock cancelled');
+      await vault.lockWithPassword({ userDataDir: vaultUser(), password: pw });
     }
     vaultLocked = true;
     const spawned = vaultCleanupLeftover(vaultAction === 'relaunch' ? 'lock' : 'exit');
@@ -8091,12 +8095,12 @@ app.on('before-quit', async (e) => {
   if (st.sessionKey) return;
   if (!win || win.isDestroyed()) return;
   e.preventDefault();
-  const pw = await askBox({
+  const password = await vaultAskSecret({
     title: true, who: 'Lock Kani', msg: 'This system could not keep the key for the session. Enter your password or PIN once more to lock Kani.',
     fields: [{ label: 'Password or PIN', secret: true }], yes: 'Lock and quit', no: 'Cancel', focus: 'no',
   });
-  if (!Array.isArray(pw) || !pw[0]) return;
-  vaultPassword = pw[0];
+  if (!password) return;
+  vaultPassword = password;
   app.quit();
 });
 app.on('will-quit', (e) => {

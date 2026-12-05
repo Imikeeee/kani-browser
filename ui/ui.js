@@ -5720,7 +5720,9 @@ let claudePop = () => {};
 let setCat = 'general'; // the group of Settings in view
 let lookMore = false; // the lines under Adjust are open (kept while Kani runs, and in localStorage)
 let lookContainers = null; // redraws Settings > Containers when the workspace list changes in main
+let lookVault = null; // redraws Settings > Security when the vault is turned on or off in main
 const wsSig = (s) => JSON.stringify(((s && s.workspaces) || []).map((x) => [x.id, x.name, x.color, x.isolated, x.proxy, x.traffic]));
+const vaultSig = (s) => JSON.stringify([!!(s && s.vault && s.vault.enabled), !!(s && s.vault && s.vault.hasRecovery)]);
 try {
   lookMore = localStorage.getItem('kani_look_adjust') === '1';
 } catch {}
@@ -6637,7 +6639,16 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
     presets,
   );
   const perms = Object.keys(S.settings.perms || {});
-  const vaultState = S.vault || {};
+  // Turning the vault on or off leaves this panel open, so its row is built from S.vault again when that changes.
+  const vaultBox = h('div');
+  const paintVault = () => {
+    const v = S.vault || {};
+    vaultBox.replaceChildren(v.enabled
+      ? row('Kani Vault', 'On. Cookies, bookmarks, history, extension data and site data are encrypted at rest. Kani asks for your password or PIN when it starts; caches are not kept.' + (v.hasRecovery ? ' A recovery key is set.' : ' No recovery key.'), btn('Lock now', () => api.send('vault:lock')), btn('Manage…', () => api.send('vault:manage'), 'Change the password, create a recovery key, or turn the vault off'))
+      : row('Kani Vault', 'Off. Turn it on to encrypt cookies, bookmarks, history, extension data and site data with a password or PIN asked at every restart. Caches are not kept.', btn('Turn on…', () => api.send('vault:manage'))));
+  };
+  paintVault();
+  lookVault = () => vaultBox.isConnected && paintVault();
   const groups = [
     ['general', 'General', [
       row('Search with', 'Where words typed in the bar go.', seg('search', Object.entries(ENGINES))),
@@ -6653,11 +6664,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
       row('Bookmarks', 'Bring them in again from Vivaldi.', btn('Import', () => api.send('marks:import'))),
     ]],
-    ['security', 'Security', [
-      vaultState.enabled
-        ? row('Kani Vault', 'On. Cookies, bookmarks, history, extension data and site data are encrypted at rest. Kani asks for your password or PIN when it starts; caches are not kept.' + (vaultState.hasRecovery ? ' A recovery key is set.' : ' No recovery key.'), btn('Lock now', () => api.send('vault:lock')), btn('Manage…', () => api.send('vault:manage'), 'Change the password, create a recovery key, or turn the vault off'))
-        : row('Kani Vault', 'Off. Turn it on to encrypt cookies, bookmarks, history, extension data and site data with a password or PIN asked at every restart. Caches are not kept.', btn('Turn on…', () => api.send('vault:manage'))),
-    ]],
+    ['security', 'Security', [vaultBox]],
     ['containers', 'Containers', [
       h('div', { class: 'srow' },
         h('div', { class: 'stxt' }, h('b', null, 'Containers'), h('span', null, 'Every workspace at the top of the strip is a container. Each can keep its own sign-ins and decide which sites it keeps; Main is the shared one. A page that does not belong opens in the container you choose, and a site a container lists in Only listed opens there from Main too.')),
@@ -7382,6 +7389,8 @@ api.on('state', (s) => {
   S = s;
   // Settings > Containers follows the workspaces main has: a new one, a rename, isolation, or a rule change.
   if (was && lookContainers && wsSig(was) !== wsSig(S)) lookContainers();
+  // Settings > Security follows the vault: turning it on or off in the panel that is showing must change that row.
+  if (was && lookVault && vaultSig(was) !== vaultSig(S)) lookVault();
   // A colour being dragged on Look's pad is saved when it is let go: until then it lies over what main knows.
   if (padLive) Object.assign(S.settings, padLive);
   chromeSync();
