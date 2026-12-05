@@ -736,6 +736,7 @@ function tint(pal) {
     K.top.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'dark'] });
     if (document.body) K.top.observe(document.body, { attributes: true, attributeFilter: ['style', 'class'] });
   };
+  let lastRebase = 0;
   const later = () => {
     if (K.busy) return;
     K.busy = true;
@@ -746,13 +747,15 @@ function tint(pal) {
       for (const root of K.roots) root.host.isConnected ? wear(root) : K.roots.delete(root);
       const qd = [...K.queue].filter((n) => n.isConnected);
       K.queue.clear();
-      if (qd.length) sweep(qd);
+      // Cap per-frame mutation sweep so heavy SPAs (SoundCloud, X) never lock the main thread
+      if (qd.length) sweep(qd.length > 80 ? qd.slice(0, 80) : qd);
       // just these parts, not all under them (the pointer's way across the page)
       const lq = [...K.litq].filter((el) => el.isConnected).map((el) => [el, K.rec.get(el)]).filter(([, o]) => o && !o.pic && !o.svg && !o.mask);
       K.litq.clear();
       const lv = lq.map(([el]) => lit(el));
       lq.forEach(([el, o], i) => o.kl !== lv[i] && ((o.kl = lv[i]), put(el, 'data-kl', lv[i])));
-      if (K.recheck) (K.recheck = false), rebase();
+      if (K.recheck && performance.now() - lastRebase > 1000) (K.recheck = false), (lastRebase = performance.now()), rebase();
+      else K.recheck = false;
       if (K.dirty) render();
     });
   };

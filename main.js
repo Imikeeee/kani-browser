@@ -3308,11 +3308,23 @@ const KEY_ACTIONS = {
   nextws: { was: ['Ctrl+Alt+PageDown'], solo: true, run: () => stepWs(1) },
   prevws: { was: ['Ctrl+Alt+PageUp'], solo: true, run: () => stepWs(-1) },
 };
+let lastReloadAt = 0;
+let lastReloadId = 0;
 const reloadTab = (t, hard) => {
-  if (!t || !t.view) return;
-  const fn = hard ? 'reloadIgnoringCache' : 'reload';
-  t.view.webContents[fn]();
-  if (t.twin && t.twin.sync && t.twin.view && !t.twin.view.webContents.isDestroyed()) t.twin.view.webContents[fn]();
+  if (!t || !t.view || t.view.webContents.isDestroyed()) return;
+  const wc = t.view.webContents;
+  const now = Date.now();
+  const again = lastReloadId === t.id && now - lastReloadAt < 2500;
+  lastReloadId = t.id;
+  lastReloadAt = now;
+  if (wc.isLoading()) wc.stop();
+  const fn = hard || again ? 'reloadIgnoringCache' : 'reload';
+  wc[fn]();
+  if (t.twin && t.twin.sync && t.twin.view && !t.twin.view.webContents.isDestroyed()) {
+    const pwc = t.twin.view.webContents;
+    if (pwc.isLoading()) pwc.stop();
+    pwc[fn]();
+  }
 };
 const keyOf = (id) => (settings.keybinds || {})[id] || KEY_ACTIONS[id].was[0];
 const KEY_NAMES = { ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
