@@ -4697,9 +4697,11 @@ function claudeGlow() {
   b.classList.toggle('glow', on);
   b.title = on ? 'The AI is working. Click for its tasks, or to stop it' : 'AI: ask about this page, give a task, see tasks, turn it on or off';
 }
-function claudeMenu() {
+function claudeMenu(e) {
   const run = tasksAll().filter(working).length;
   const on = S.settings.claudeHands !== false;
+  const r = $('#b-claude').getBoundingClientRect();
+  const at = e && Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? e : { clientX: r.left, clientY: r.bottom + 4 };
   menu([
     ['Ask about this page', () => askThisPage(), 'Ctrl+E'],
     ['Give a task…', () => openBar('claude'), 'Ctrl+Shift+E'],
@@ -4707,7 +4709,7 @@ function claudeMenu() {
     '-',
     ['Your browser for the AI', () => api.send('settings:set', { claudeHands: !on }), on ? 'On' : 'Off'],
     run || talking || hands.some((x) => x.live) ? ['Stop every model now', () => api.send('claude:halt'), 'Pause'] : null,
-  ]);
+  ], at);
 }
 function taskDraw() {
   tasksDraw();
@@ -7343,7 +7345,7 @@ if (bSync) {
 }
 $('#b-over').onclick = () => openOver();
 $('#b-marks').onclick = () => openSheet('marks');
-$('#b-claude').onclick = () => claudeMenu();
+$('#b-claude').onclick = (e) => claudeMenu(e);
 $('#b-look').onclick = () => openLook('look');
 $('#b-settings').onclick = () => openLook('settings');
 $('#b-notifs').onclick = () => openSheet('notifs');

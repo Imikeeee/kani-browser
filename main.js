@@ -54,6 +54,8 @@ app.commandLine.appendSwitch('enable-quic');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('enable-parallel-downloading');
+// Enable native middle-mouse-button joystick autoscroll on all platforms (disabled by default on Linux Chromium).
+app.commandLine.appendSwitch('enable-blink-features', 'MiddleClickAutoscroll');
 // "Continue with Google" (Sean 11-29, Pinterest): Google's sign-in button asks the browser's own account chooser
 // (FedCM) first. Electron has the API but no chooser, so it failed with NetworkError and the button did nothing.
 // Without FedCM, Google's button opens its normal sign-in window instead. Check: --do=gsi --open=<login page>.
@@ -2036,10 +2038,16 @@ function isRedirectShim(url) {
 }
 // A page that starts outside the container it was asked for: open it where the rules say. A second tab keeps the
 // page you were on; a new, unused tab is replaced. Gives back the new tab's id, or null when it stays put.
+const trafficMoves = [];
 function moveForTraffic(t, url) {
   if (!t || t.w.private) return null;
   const from = t.ws || 'main';
   const to = routeWs(from, url);
+  if (!to || to === from) return null;
+  const now = Date.now();
+  while (trafficMoves.length && now - trafficMoves[0] > 4000) trafficMoves.shift();
+  if (trafficMoves.length >= 3) return null; // break OAuth / multi-account redirect bounce loops
+  trafficMoves.push(now);
   if (to === from) return null;
   const traffic = (wsList().find((x) => x.id === from) || {}).traffic || {};
   // A redirect doorway (the goto tab) is not a page worth keeping: its tab closes as the real page opens on.
@@ -8021,7 +8029,11 @@ app.whenReady().then(async () => {
     // nothing else
   } else {
     const wantRestore = settings.restoreSession !== false;
-    const first = createWindow({ restore: wantRestore, first: true, tabs: wantRestore ? saved.tabs : [], active: wantRestore ? saved.active : 0, trees: wantRestore ? saved.trees : {}, ws: wantRestore ? saved.ws : undefined, bounds: saved.bounds, max: saved.max, pipBox: wantRestore ? saved.pipBox : undefined });
+    const savedTabs = wantRestore && Array.isArray(saved.tabs) ? saved.tabs : [];
+    const safeBoot = savedTabs.length > 50;
+    const bootTabs = safeBoot ? [] : savedTabs;
+    const first = createWindow({ restore: wantRestore && !safeBoot, first: true, tabs: bootTabs, active: wantRestore && !safeBoot ? saved.active : 0, trees: wantRestore && !safeBoot ? saved.trees : {}, ws: wantRestore ? saved.ws : undefined, bounds: saved.bounds, max: saved.max, pipBox: wantRestore ? saved.pipBox : undefined });
+    if (safeBoot) setTimeout(() => cmd('say', `Safe boot: skipped restoring ${savedTabs.length} tabs from a runaway session`), 1500);
     mark('window-made');
     edgeWatch();
     // The other windows from last time, each where it was.

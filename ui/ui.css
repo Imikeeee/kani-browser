@@ -1270,7 +1270,7 @@ body.clear .gs-rename-pop { background: color-mix(in oklch, var(--a) 93%, transp
 .gs.flow .gs-aura { opacity: 1; }
 body.clear .gs.flow .gs-aura { opacity: .75; }
 .gs > .gs-rail { position: relative; z-index: 1; }
-.gs > .gs-center { position: relative; z-index: 2; }
+.gs > .gs-center { position: relative; z-index: 5; }
 .gs > .gs-dockrow { position: relative; z-index: 4; }
 .gs-aura i { position: absolute; width: 72vmax; height: 72vmax; border-radius: 50%; will-change: transform; }
 .gs-aura i:nth-child(1) { left: -22vmax; top: -30vmax; background: radial-gradient(closest-side, color-mix(in oklch, var(--c) 15%, transparent), transparent); animation: gs-drift-a 64s ease-in-out infinite alternate; }

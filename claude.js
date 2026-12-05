@@ -457,7 +457,7 @@ async function answer_(ask) {
       }
       const h = box === document.scrollingElement ? innerHeight : box.clientHeight;
       const d = ${JSON.stringify(dir)};
-      const to = d === 'top' ? 0 : d === 'bottom' ? box.scrollHeight : box.scrollTop + (d === 'up' ? -1 : 1) * h * 0.85 * ${amount};
+      const to = d === 'top' ? 0 : d === 'bottom' ? box.scrollHeight : box.scrollTop + (d === 'up' ? -1 : 1) * h * 0.68 * ${amount};
       box.scrollTo({ top: to, behavior: 'instant' });
       const max = box.scrollHeight - h;
       return { at: max > 0 ? Math.round((box.scrollTop / max) * 100) : 100 };
