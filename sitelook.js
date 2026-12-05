@@ -356,7 +356,9 @@ function tint(pal) {
   const relook = (el, o, C) => {
     if (o.svg || o.mask || (o.bg && o.bg[3] > 0.05) || el === document.documentElement) return false;
     const now = parse(bgOf(el, C));
-    if (!now || now[3] <= 0.05 || (el.matches(':hover') && el.closest(HOVER)) || (el.getAnimations && el.getAnimations().length)) return false;
+    // Never stamp a permanent ground onto any element while it is hovered (or animating out of hover):
+    // otherwise hover highlights on X sidebar, Google/YouTube search suggestions, and list rows stay stuck forever.
+    if (!now || now[3] <= 0.05 || el.matches(':hover') || (el.getAnimations && el.getAnimations().length)) return false;
     o.bg = now;
     o.line = el.offsetHeight > 0 && el.offsetHeight <= 6 && el.offsetWidth > 24;
     return true;
