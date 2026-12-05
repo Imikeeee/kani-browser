@@ -177,6 +177,7 @@ function locate(n) {
     choice: tag === 'SELECT',
     password: type === 'password',
     file: type === 'file',
+    value: field && type !== 'password' ? tidy(e.isContentEditable ? e.innerText : e.value).slice(0, 120) : '',
     risky,
     enterSends: field && !!form && !searchy(form) && tag !== 'TEXTAREA',
     covered: mine(hit) ? '' : tidy(hit.getAttribute('aria-label') || hit.innerText || hit.tagName).slice(0, 60),
@@ -200,7 +201,7 @@ function locate(n) {
 
 // The cursor Sean watches: an arrow in the look's colour with "Claude" beside it, gliding to where Claude will
 // press. It fades when Claude has been still a while. Esc on the page stops Claude (window.__kaniStop).
-function cursor(x, y, from, press, look) {
+function cursor(x, y, from, press, look, say) {
   let c = window.__kaniCur;
   if (!c || !c.host.isConnected) {
     const host = document.createElement('kani-cursor');
@@ -243,7 +244,8 @@ function cursor(x, y, from, press, look) {
   }
   c.el.classList.remove('fade');
   c.pill.classList.remove('fade');
-  c.el.querySelector('.tag').textContent = 'Claude';
+  c.el.querySelector('.tag').textContent = 'Agent';
+  if (say) c.pill.querySelector('span').textContent = say;
   const far = Math.hypot(x - c.x, y - c.y);
   c.el.style.transform = `translate(${x}px, ${y}px)`;
   c.x = x;

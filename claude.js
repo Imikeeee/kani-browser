@@ -554,12 +554,25 @@ async function hand(t, ask) {
   const real = now.visible;
   t = now;
   // the live view's cursor sets off for the thing as the page's own does
+  if (typing && !L.choice) {
+    if (ask.label) {
+      const want = String(ask.label).trim().toLowerCase();
+      const got = String(L.label || '').trim().toLowerCase();
+      if (want && (!got || (!got.includes(want) && !want.includes(got)))) {
+        return { error: `Field #${n} is "${L.label || '(unnamed)'}", not "${ask.label}". Call controls to get fresh numbers.` };
+      }
+    }
+    if (L.value && ask.overwrite !== true && ask.clear !== false) {
+      return { error: `Field #${n} ("${L.label || 'unnamed'}") already contains "${L.value.slice(0, 60)}". Refusing to overwrite; pass overwrite: true to replace it, clear: false to append, or call controls to verify the right field.` };
+    }
+  }
   const txt = typing ? String(ask.text == null ? '' : ask.text).replace(/\s+/g, ' ') : '';
   const named = L.label ? ' "' + L.label.slice(0, 50) + '"' : typing ? ' a field' : '';
-  act(t.id, typing ? 'typing' : 'clicking', typing ? (L.choice ? 'Choosing "' : 'Typing "') + txt.slice(0, 40) + (txt.length > 40 ? '…' : '') + '"' + (L.choice ? ' in' : ' into') + named : 'Clicking' + named, { x: L.x, y: L.y, rect: L.rect, vw: L.w, vh: L.h });
+  const pillSay = typing ? (L.choice ? 'Choosing "' : 'Typing "') + txt.slice(0, 40) + (txt.length > 40 ? '…' : '') + '"' + (L.choice ? ' in' : ' into') + named : 'Clicking' + named;
+  act(t.id, typing ? 'typing' : 'clicking', pillSay, { x: L.x, y: L.y, rect: L.rect, vw: L.w, vh: L.h });
   const z = wc.getZoomFactor() || 1;
   const glide = async () => {
-    await inPage(wc, 'cursor', L.x, L.y, cursors.get(t.id), true, hooks.look(t.task));
+    await inPage(wc, 'cursor', L.x, L.y, cursors.get(t.id), true, hooks.look(t.task), pillSay);
     cursors.set(t.id, { x: L.x, y: L.y });
   };
   const press = async () => {

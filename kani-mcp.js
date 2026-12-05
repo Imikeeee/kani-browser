@@ -100,10 +100,18 @@ const TOOLS = [
   {
     name: 'type',
     description:
-      "Type into field number n (from controls) on a tab in Sean's Kani browser; for a choice (a drop-down), text picks the option with those words. Replaces what is in the field unless clear: false. enter: true presses Enter after (asks Sean first when that sends a form). Never a password field: Sean signs in himself.",
+      "Type into field number n (from controls) on a tab in Sean's Kani browser; for a choice (a drop-down), text picks the option with those words. Refuses to overwrite a non-empty field unless overwrite: true (or clear: false to append). Optional label verifies field n matches the expected label before typing. enter: true presses Enter after (asks Sean first when that sends a form). Never a password field: Sean signs in himself.",
     inputSchema: {
       type: 'object',
-      properties: { tab: { type: 'number', description: 'Tab id from tabs' }, n: { type: 'number', description: 'Number from controls' }, text: { type: 'string' }, enter: { type: 'boolean' }, clear: { type: 'boolean' } },
+      properties: {
+        tab: { type: 'number', description: 'Tab id from tabs' },
+        n: { type: 'number', description: 'Number from controls' },
+        text: { type: 'string' },
+        label: { type: 'string', description: 'Optional expected field label/name; refuses to type if field n does not match' },
+        overwrite: { type: 'boolean', description: 'Set true to replace text in a field that is already filled (default: false)' },
+        enter: { type: 'boolean' },
+        clear: { type: 'boolean' },
+      },
       required: ['n', 'text'],
     },
   },
