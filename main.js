@@ -5254,7 +5254,6 @@ function setupIpc() {
     if (e && e.optionsUrl) createTab(e.optionsUrl);
   });
   on('ext:store', () => createTab('https://chromewebstore.google.com/'));
-  on('ext:manage', extSettings);
   const removeExtension = async (id) => {
     const e = pass.extension(id);
     if (!e) return;
