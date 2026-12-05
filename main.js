@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const PAIRS = require('./ui/pairs.js');
 const pass = require('./pass.js');
+const cws = require('electron-chrome-web-store');
 const shield = require('./shield.js');
 const harden = require('./harden.js');
 const menu = require('./menu.js');
@@ -7240,6 +7241,31 @@ app.whenReady().then(async () => {
   };
   const ses = session.defaultSession;
   setupSes(ses);
+  // Chrome Web Store: the store page asks Chrome for a private install API that Electron does not have, so its
+  // "Add to Chrome" button stays disabled. This adds the API and keeps store extensions in their own folder
+  // (not the Proton Pass copy, and safe on Windows, where "Extensions" and "extensions" are the same place).
+  const storeDir = path.join(app.getPath('userData'), 'chrome-extensions');
+  const storeReady = cws.installChromeWebStore({
+    session: ses,
+    extensionsPath: storeDir,
+    loadExtensions: false,
+    // The store's own confirmation is skipped once Kani provides the install API, so ask here, Kani's way.
+    beforeInstall: async ({ localizedName, manifest, icon }) => {
+      const name = localizedName || manifest.name || 'This extension';
+      const count = [...(manifest.permissions || []), ...(manifest.host_permissions || [])].length;
+      const r = await askBox({
+        title: true,
+        icon: icon && !icon.isEmpty() ? icon.toDataURL() : '',
+        who: name,
+        msg: count ? `Add this extension to Kani? It asks for ${count} permission${count === 1 ? '' : 's'}.` : 'Add this extension to Kani?',
+        yes: 'Add extension',
+        no: 'Cancel',
+        focus: 'no',
+      });
+      // A box with no fields answers `true`; one with a tick answers `{ ok }`. Either yes means add.
+      return { action: r === true || (r && r.ok) ? 'allow' : 'deny' };
+    },
+  }).catch((err) => console.error('Chrome Web Store:', err));
   setTimeout(() => {
     pass.init(ses, {
       createTab: (url, active) => {
@@ -7254,7 +7280,12 @@ app.whenReady().then(async () => {
       },
       getWindow: () => win,
       settle: () => shield.settle(),
-    }).catch(() => {});
+    })
+      .catch(() => {})
+      // After Proton Pass has installed extension support, so store extensions are seen by it too.
+      .then(() => storeReady)
+      .then(() => cws.loadAllExtensions(ses, storeDir))
+      .catch((err) => console.error('Chrome Web Store extensions:', err));
   }, 800);
   loadData();
   mark('data-loaded');
