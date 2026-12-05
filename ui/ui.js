@@ -39,6 +39,7 @@ let lookGo = null; // switches the Look panel last built to one of the two (its 
 const ICONS = {
   bell: '<path d="M12.2 10.5c-.6-.7-1-1.5-1-3.1a3.2 3.2 0 1 0-6.4 0c0 1.6-.4 2.4-1 3.1-.3.3-.1.9.4.9h7.6c.5 0 .7-.6.4-.9z"/><path d="M6.6 13a1.6 1.6 0 0 0 2.8 0"/>',
   gear: '<path d="M6.9 3.4 7.1 1.8h1.8l.2 1.6 1.3.6 1.4-1 1.2 1.2-1 1.4.6 1.3 1.6.2v1.8l-1.6.2-.6 1.3 1 1.4-1.2 1.2-1.4-1-1.3.6-.2 1.6H7.1l-.2-1.6-1.3-.6-1.4 1L3 11.8l1-1.4-.6-1.3-1.6-.2V7.1l1.6-.2.6-1.3-1-1.4L4.2 3l1.4 1z"/><circle cx="8" cy="8" r="2"/>',
+  ext: '<path d="M5.5 2.2h1.6v1a1.1 1.1 0 0 0 2.2 0v-1h1.6a1 1 0 0 1 1 1v2h1a1.1 1.1 0 0 1 0 2.2h-1v2.4a1 1 0 0 1-1 1h-2v1a1.1 1.1 0 0 1-2.2 0v-1H5.5a1 1 0 0 1-1-1V7.8h-1a1.1 1.1 0 0 1 0-2.2h1V3.2a1 1 0 0 1 1-1z"/>',
   back: '<path d="M10 3 5 8l5 5"/>',
   fwd: '<path d="m6 3 5 5-5 5"/>',
   reload: '<path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.8v2.7h-2.7"/>',
@@ -114,6 +115,7 @@ const stage = $('#stage');
 const panes = $('#panes');
 const tabsEl = $('#tabs');
 const pinsEl = $('#pins'); // Essentials: pinned tabs as small tiles, in sight in every workspace
+const extsEl = $('#exts'); // extensions pinned in the strip, then the puzzle that lists the rest
 const wsBtn = $('#ws'); // the workspace you are in; click for the others
 const stripBox = $('#strip');
 const isVert = () => !!S && (S.settings.tabPos === 'left' || S.settings.tabPos === 'right');
@@ -864,6 +866,48 @@ function addr(u) {
   if (!/^https?:$/.test(x.protocol)) return null;
   const rest = (x.pathname === '/' ? '' : x.pathname) + x.search;
   return [x.host.replace(/^www\./, ''), rest];
+}
+
+const rectOf = (el) => {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+};
+let extSig = '';
+// The extension bar: every action pinned in the strip, then one stable button for the whole list. Redrawn only when
+// an icon, a badge or the set of extensions changes, so it does not blink on every navigation.
+function renderExts() {
+  const b = (S && S.exts) || { actions: [], all: [] };
+  const pinned = (b.actions || []).filter((a) => a.pinned);
+  const sig = JSON.stringify([pinned.map((a) => [a.id, a.icon, a.title, a.badge, a.color]), (b.actions || []).length, (b.all || []).length]);
+  if (sig === extSig) return;
+  extSig = sig;
+  extsEl.hidden = !((b.actions || []).length || (b.all || []).length);
+  if (extsEl.hidden) return extsEl.replaceChildren();
+  const one = (a) => {
+    const btn = h('button', { class: 'ext', title: a.title || a.name });
+    if (a.icon && /^data:image\//.test(a.icon)) btn.append(h('img', { src: a.icon, alt: '' }));
+    else btn.append(h('span', { class: 'letter' }, (a.name || '?').trim().charAt(0).toUpperCase() || '?'));
+    if (a.badge) {
+      const badge = h('span', { class: 'badge' }, a.badge.slice(0, 4));
+      badge.style.setProperty('--ec', a.color || '#5f6368');
+      btn.append(badge);
+    }
+    btn.addEventListener('click', () => api.send('ext:click', a.id, rectOf(btn)));
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      api.send('ext:menu', a.id, rectOf(btn));
+    });
+    return btn;
+  };
+  const all = h('button', { id: 'b-exts', title: 'Extensions: pin the ones you want in the strip' }, ico('ext'));
+  all.addEventListener('click', () => api.send('ext:bar', rectOf(all)));
+  all.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    api.send('ext:bar', rectOf(all));
+  });
+  extsEl.replaceChildren(...pinned.map(one), all);
 }
 
 function renderTabs(anim) {
@@ -5726,6 +5770,7 @@ let claudePop = () => {};
 let setCat = 'general'; // the group of Settings in view
 let lookMore = false; // the lines under Adjust are open (kept while Kani runs, and in localStorage)
 let lookContainers = null; // redraws Settings > Containers when the workspace list changes in main
+let lookExtensions = null; // redraws Settings > Extensions when one is installed, pinned or removed
 const wsSig = (s) => JSON.stringify(((s && s.workspaces) || []).map((x) => [x.id, x.name, x.color, x.isolated, x.proxy, x.traffic]));
 try {
   lookMore = localStorage.getItem('kani_look_adjust') === '1';
@@ -6593,6 +6638,55 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
           ),
     );
   }
+  // Extensions: what is installed, what it asks for, and the three things you can do to it. The list is redrawn from
+  // the state main pushes, so an install, a pin or a removal shows up here without reopening Settings.
+  const extBox = h('div', { class: 'exts' });
+  let extListSig = '';
+  const extPin = (e) => {
+    const pins = { ...((S.settings && S.settings.extPins) || {}) };
+    if (e.pinned) delete pins[e.id];
+    else pins[e.id] = true;
+    api.send('settings:set', { extPins: pins });
+  };
+  const drawExtensions = () => {
+    const list = (S.exts && S.exts.all) || [];
+    const sig = JSON.stringify(list.map((e) => [e.id, e.icon, e.pinned, e.hasAction, e.version, e.optionsUrl]));
+    if (sig === extListSig) return;
+    extListSig = sig;
+    if (!list.length) {
+      extBox.replaceChildren(
+        h('p', { class: 'ext-none' }, 'No extensions yet. Add one from the Chrome Web Store.'),
+        h('button', { class: 'opt', onclick: () => api.send('ext:store') }, 'Open Chrome Web Store'),
+      );
+      return;
+    }
+    const card = (e) => {
+      const icon = e.icon ? h('img', { class: 'ext-ico', src: e.icon, alt: '' }) : h('span', { class: 'ext-ico letter' }, (e.name || '?').trim().charAt(0).toUpperCase() || '?');
+      return h(
+        'div',
+        { class: 'ext-card' },
+        icon,
+        h(
+          'div',
+          { class: 'ext-main' },
+          h('div', { class: 'ext-name' }, e.name || e.id),
+          h('div', { class: 'ext-meta' }, (e.version ? 'v' + e.version : '') + (e.hasAction ? ' · toolbar button' : ' · no toolbar button')),
+          e.description ? h('div', { class: 'ext-desc' }, e.description) : '',
+          h(
+            'div',
+            { class: 'ext-btns' },
+            e.hasAction ? h('button', { class: 'opt' + (e.pinned ? ' sel' : ''), title: e.pinned ? 'Take its button out of the strip' : 'Keep its button in the strip', onclick: () => extPin(e) }, e.pinned ? 'Pinned' : 'Pin to toolbar') : '',
+            e.optionsUrl ? h('button', { class: 'opt', title: 'Open this extension\'s own settings page', onclick: () => api.send('ext:options', e.id) }, 'Options') : '',
+            e.homepageUrl ? h('button', { class: 'opt', title: 'Open the extension\'s own page', onclick: () => api.send('nav:go', { text: e.homepageUrl, newTab: true }) }, 'Page') : '',
+            h('button', { class: 'opt', title: 'Asks first, then removes the extension and its data', onclick: () => api.send('ext:remove', e.id) }, 'Remove'),
+          ),
+        ),
+      );
+    };
+    extBox.replaceChildren(...list.map(card));
+  };
+  drawExtensions();
+
   // Matte and Clear are the two he lives in; the other materials wait behind More (or show when one of them is on).
   const mats = seg('material', [['matte', 'Matte'], ['clear', 'Clear'], ['glass', 'Glass'], ['planet', 'Planet'], ['wild', 'Wild']]);
   const few = ['matte', 'clear'].includes(S.settings.material || 'matte');
@@ -6657,6 +6751,12 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
       row('Proton Pass', pass, S.pass.state === 'ready' && btn('Open', () => closeUi().then(() => api.send('pass:open')))),
       row('Bookmarks', 'Bring them in again from Vivaldi.', btn('Import', () => api.send('marks:import'))),
     ]],
+    ['extensions', 'Extensions', [
+      h('div', { class: 'srow' },
+        h('div', { class: 'stxt' }, h('b', null, 'Extensions'), h('span', null, 'Installed from the Chrome Web Store. A pinned one keeps its button in the strip; the puzzle button lists the rest.')),
+        h('div', { class: 'sctl' }, h('button', { class: 'opt', title: 'Find and install extensions', onclick: () => api.send('ext:store') }, 'Open Chrome Web Store'))),
+      h('div', { class: 'sblock' }, extBox),
+    ]],
     ['containers', 'Containers', [
       h('div', { class: 'srow' },
         h('div', { class: 'stxt' }, h('b', null, 'Containers'), h('span', null, 'Every workspace at the top of the strip is a container. Each can keep its own sign-ins and decide which sites it keeps; Main is the shared one. A page that does not belong opens in the container you choose, and a site a container lists in Only listed opens there from Main too.')),
@@ -6706,6 +6806,7 @@ function lookHalves(hue, strength, set, presets, seg, pass, clearBtn, keys, tone
     ]],
   ];
   lookContainers = () => containerBox.isConnected && drawContainers();
+  lookExtensions = () => extBox.isConnected && drawExtensions();
   drawContainers();
   return [lookHalf, groups];
 }
@@ -7332,6 +7433,10 @@ api.on('cmd', (name, a) => {
     chatpick: () => claudePick(a || {}),
     chatpop: () => claudePop(a),
     look: () => openLook('settings'),
+    extensions: () => {
+      setCat = 'extensions';
+      openLook('settings');
+    },
     about: () => openSheet('about'),
     mail: () => openMail(),
     shield: () => openSheet('shield'),
@@ -7380,6 +7485,8 @@ api.on('state', (s) => {
   S = s;
   // Settings > Containers follows the workspaces main has: a new one, a rename, isolation, or a rule change.
   if (was && lookContainers && wsSig(was) !== wsSig(S)) lookContainers();
+  // Settings > Extensions follows an install, a pin or a removal (it checks the list itself).
+  if (was && lookExtensions) lookExtensions();
   // A colour being dragged on Look's pad is saved when it is let go: until then it lies over what main knows.
   if (padLive) Object.assign(S.settings, padLive);
   chromeSync();
@@ -7411,6 +7518,7 @@ api.on('state', (s) => {
   applyLook();
   // on home there is no page to find in, and Find's row would only push home down
   if (!findEl.hidden && (!active() || blankActive())) closeFind();
+  renderExts();
   renderTabs(first ? false : undefined);
   // Another workspace: its tabs come in from the side it lies on in the list.
   if (was && was.ws !== S.ws) {

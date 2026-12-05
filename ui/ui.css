@@ -33,6 +33,28 @@ svg .fill { fill: currentColor; stroke: none; }
 #drag { flex: 1; min-width: 40px; align-self: stretch; }
 #win { margin-left: 8px; }
 
+/* Extensions: the ones pinned sit in the strip; the puzzle opens the rest, each with its own pin. */
+#exts { display: flex; align-items: center; gap: 2px; flex: none; height: 32px; -webkit-app-region: no-drag; }
+#exts[hidden] { display: none !important; }
+#exts button.ext {
+  position: relative; width: 28px; height: 28px; padding: 0; border-radius: 7px; display: grid; place-items: center;
+  color: var(--b2); transition: background .15s, color .15s, transform .15s;
+}
+#exts button.ext:hover { background: var(--a2); color: var(--b); }
+#exts button.ext:active { transform: scale(.9); }
+#exts button.ext img { width: 18px; height: 18px; object-fit: contain; }
+#exts button.ext .letter {
+  width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 10px; font-weight: 700;
+  background: color-mix(in oklch, var(--b) 16%, transparent); color: var(--b);
+}
+#exts button.ext .badge {
+  position: absolute; right: 0; bottom: 0; min-width: 10px; max-width: 20px; padding: 1px 3px; border-radius: 5px;
+  background: var(--ec, #5f6368); color: #fff; font-size: 9px; line-height: 1; font-weight: 650;
+  overflow: hidden; white-space: nowrap; text-overflow: clip; pointer-events: none;
+}
+#exts #b-exts { margin-left: 2px; color: var(--b2); }
+#exts #b-exts:hover { background: var(--a2); color: var(--b); }
+
 #strip > button, #nav button, #tools button, #win button {
   width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--b2); flex: none;
   transition: background .15s, color .15s, transform .15s;
@@ -2482,6 +2504,19 @@ html.compact.strip-up #strip { transform: none; opacity: 1; pointer-events: auto
 .ctr-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
 .ctr-foot .opt { height: 28px; padding: 0 10px; font-size: 12px; }
 @media (max-width: 560px) { .ctr-lab { flex-basis: 100%; } }
+/* Extensions: one card per one, its own icon and the three things you can do to it. */
+.exts { display: grid; gap: 8px; margin-top: 4px; }
+.ext-none { font-size: 12.5px; color: var(--b2); margin: 2px 0 4px; }
+.ext-card { display: flex; align-items: flex-start; gap: 12px; padding: 11px 12px; border: 1px solid var(--hair); border-radius: 12px; background: color-mix(in oklch, var(--b) 3%, transparent); }
+.ext-ico { flex: none; width: 34px; height: 34px; border-radius: 9px; object-fit: contain; background: color-mix(in oklch, var(--b) 6%, transparent); padding: 3px; }
+.ext-ico.letter { display: grid; place-items: center; padding: 0; font-size: 15px; font-weight: 700; color: var(--b2); }
+.ext-main { flex: 1; min-width: 0; }
+.ext-name { font-size: 13.5px; font-weight: 600; }
+.ext-meta { margin-top: 1px; font-size: 11.5px; color: var(--b2); }
+.ext-desc { margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--b2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ext-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ext-btns .opt { height: 27px; padding: 0 10px; font-size: 12px; }
+.ext-btns .opt.sel { background: color-mix(in oklch, var(--c) 20%, transparent); color: var(--b); font-weight: 600; }
 .look p.keyhead { margin: 2px 0 8px; min-height: 24px; font-size: 12.5px; }
 .look .keys { gap: 0; }
 .look .keys > :nth-child(even) { padding-left: 24px; }
