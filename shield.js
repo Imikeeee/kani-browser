@@ -269,6 +269,14 @@ async function build(file) {
     const wc = e.sender;
     return cosmetic({ frameId: e.frameId, processId: e.processId, sender: { insertCSS: (...a) => wc.insertCSS(...a), executeJavaScript: () => Promise.resolve() } }, url, msg);
   };
+  let changedTimer = null;
+  const bump = () => {
+    if (changedTimer) return;
+    changedTimer = setTimeout(() => {
+      changedTimer = null;
+      changed();
+    }, 400);
+  };
   engine.on('request-blocked', (req) => {
     total++;
     if (req.tabId != null) {
@@ -277,7 +285,7 @@ async function build(file) {
       const host = (req.hostname || '').replace(/^www\./, '') || 'unknown';
       p.hosts.set(host, (p.hosts.get(host) || 0) + 1);
     }
-    changed();
+    bump();
   });
   return engine;
 }
@@ -297,7 +305,9 @@ async function init(ses, { dir, paused, skip, changed, allow = () => false, ligh
   // What the library's enableBlockingInSession does, set up now with stand-ins that wait for the engine.
   ses.registerPreloadScript({ type: 'frame', filePath: require.resolve('@ghostery/adblocker-electron-preload') });
   ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', async (e, url, msg) => (await ready, engineNow ? engineNow.onInjectCosmeticFilters(e, url, msg) : undefined));
-  ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', async (e) => (await ready, engineNow ? engineNow.onIsMutationObserverEnabled(e) : false));
+  // Disable continuous DOM MutationObserver cosmetic scanning: initial page-load cosmetic filters + shield.HIDE still run,
+  // while heavy SPAs (SoundCloud, X) stop firing IPC + insertCSS on every scroll/render tick.
+  ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', () => false);
   ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeaders);
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBefore);
   await start;
