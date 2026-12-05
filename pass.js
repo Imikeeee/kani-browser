@@ -143,6 +143,60 @@ function extension(id) {
   return { id: e.id, name: e.manifest.name || e.id, icon: iconOf(e), optionsUrl: optionPage(e), homepageUrl: e.manifest.homepage_url || '' };
 }
 
+// An extension popup (an action's own little page) is sized by Electron's preferred-size report, which on this
+// Electron/Wayland setup can arrive before the page has laid out: Proton Pass's 600 × 430 page came up 366 × 56.
+// Once it has loaded, ask the page how big it really is, give it that size, and let it be resized by hand.
+const POPUP_SIZE = { width: 600, height: 430 }; // Proton Pass's own page is 600 × 430; a good browser-size default
+const POPUP_MIN = { width: 360, height: 280 };
+function fitPopup(popup) {
+  const win = popup && popup.browserWindow;
+  if (!win || win.isDestroyed()) return;
+  // Proton Pass sizes itself to its window (--popup-width: 100%), so a shrink makes it stay small. Its own page asks
+  // for 600 × 430; keep at least that. Anything else may be as small as a normal popup but not the library's 25 px.
+  const floor = popup && popup.extensionId === ID ? POPUP_SIZE : POPUP_MIN;
+  try {
+    win.setResizable(true);
+    win.setMinimumSize(floor.width, floor.height);
+    const setSize = popup.setSize.bind(popup);
+    popup.setSize = (rect) => setSize({
+      width: Math.max(floor.width, Math.min(800, Math.round((rect && rect.width) || 0))),
+      height: Math.max(floor.height, Math.min(600, Math.round((rect && rect.height) || 0))),
+    });
+    popup.setSize(POPUP_SIZE);
+    popup.updatePosition();
+  } catch {}
+  let last = '';
+  const fit = async () => {
+    if (!popup || !popup.browserWindow || popup.browserWindow.isDestroyed()) return;
+    try {
+      const size = await popup.browserWindow.webContents.executeJavaScript(`(() => {
+        const d = document.documentElement, b = document.body;
+        return { w: Math.max(d ? d.scrollWidth : 0, b ? b.scrollWidth : 0), h: Math.max(d ? d.scrollHeight : 0, b ? b.scrollHeight : 0) };
+      })()`);
+      let width = Math.round((size && size.w) || 0);
+      let height = Math.round((size && size.h) || 0);
+      if (width < POPUP_MIN.width || height < POPUP_MIN.height) {
+        width = POPUP_SIZE.width;
+        height = POPUP_SIZE.height;
+      }
+      width = Math.max(POPUP_MIN.width, Math.min(800, width));
+      height = Math.max(POPUP_MIN.height, Math.min(600, height));
+      const key = width + 'x' + height;
+      if (key !== last) {
+        last = key;
+        popup.setSize({ width, height });
+        popup.updatePosition();
+      }
+      if (popup.hidden) popup.show();
+    } catch {}
+  };
+  win.webContents.on('did-finish-load', () => setTimeout(fit, 100));
+  win.webContents.on('preferred-size-changed', () => setTimeout(fit, 0));
+  setTimeout(fit, 250);
+  setTimeout(fit, 900);
+  setTimeout(fit, 1800);
+}
+
 // What a click on a toolbar button means to the extension: its popup, or browserAction.onClicked.
 function activate(id, tabId, rect) {
   if (!api || !api.api) return false;
@@ -197,6 +251,7 @@ async function init(shared, impl) {
       selectTab: (wc) => telling || impl.selectTab(wc),
       removeTab: (wc) => impl.removeTab(wc),
     });
+    api.on('browser-action-popup-created', fitPopup);
     // After the library's preload: make `browser` the same completed API as `chrome` (see pass-preload.js).
     for (const type of ['frame', 'service-worker']) ses.registerPreloadScript({ id: 'kani-pass-' + type, type, filePath: path.join(__dirname, 'pass-preload.js') });
     if (process.env.KANI_DEBUG) ses.serviceWorkers.on('console-message', (_e, m) => console.log('pass worker:', m.level, m.message, m.sourceUrl + ':' + m.lineNumber));
