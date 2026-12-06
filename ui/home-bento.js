@@ -1225,7 +1225,8 @@
     // Date & Weather: the language and shape of the big date, and the local temperature beside it. Changing a
     // A pick writes the date at once, so the panel stays open and the title behind it changes as you pick.
     let dateOpen = false;
-    const datePanel = () => {      const cfg = (typeof S !== 'undefined' && S.settings && S.settings.homeDate) || {};
+    const datePanel = () => {
+      const cfg = (typeof S !== 'undefined' && S.settings && S.settings.homeDate) || {};
       const wx = (typeof S !== 'undefined' && S.settings && S.settings.homeWeather) || {};
       let cur = { lang: cfg.lang || '', format: cfg.format || 'wd' };
       let wcur = { on: wx.on === true, place: wx.place || '', unit: wx.unit === 'f' ? 'f' : 'c' };
@@ -1264,14 +1265,55 @@
       const on = h('span', { class: 'gs-eb-size' }, ...[true, false].map((v) => h('button', { class: wcur.on === v ? 'on' : '', onclick: () => putWx({ on: v }) }, v ? 'On' : 'Off')));
       const unit = h('span', { class: 'gs-eb-size' }, ...[['c', '°C'], ['f', '°F']].map(([v, n]) => h('button', { class: wcur.unit === v ? 'on' : '', onclick: () => putWx({ unit: v }) }, n)));
       const place = h('input', { class: 'gs-pick-q', placeholder: 'My place (left empty: this machine)', value: wcur.place, spellcheck: 'false' });
-      const commit = () => {
-        const v = place.value.trim();
-        if (v !== wcur.place) putWx({ place: v });
+      const nowEl = h('span', { class: 'gs-wxnow' }, '');
+      let wxSeq = 0;
+      let wxTimer = 0;
+      // The temperature for what is in the field: the chip shows it, and this line says what was found (or not),
+      // so a place can be checked without leaving the panel.
+      const look = () => {
+        const p = place.value.trim();
+        const n = ++wxSeq;
+        nowEl.title = '';
+        if (!wcur.on) return void (nowEl.textContent = '');
+        nowEl.textContent = 'Looking up ' + (p || 'this place') + '…';
+        api
+          .invoke('weather', { on: true, place: p, unit: wcur.unit })
+          .then((r) => {
+            if (n !== wxSeq || !nowEl.isConnected) return;
+            if (!r || !r.ok) {
+              nowEl.textContent = 'No weather for ' + (p || 'this place') + '.';
+              nowEl.title = (r && r.error) || '';
+              return;
+            }
+            nowEl.textContent = (r.place ? r.place + ' · ' : '') + window.KaniHomeWidgets.temp(r.temp, wcur.unit) + ' ' + window.KaniHomeWidgets.text(r.code);
+          })
+          .catch(() => {
+            if (n === wxSeq && nowEl.isConnected) nowEl.textContent = 'Could not reach the weather service.';
+          });
       };
-      // A field with words in it keeps Escape and Enter to itself; the address is applied once it is let go.
-      place.addEventListener('keydown', (e) => (e.stopPropagation(), e.key === 'Enter' && commit()));
-      place.addEventListener('blur', commit);
-      return h(
+      const commit = (redraw = false) => {
+        clearTimeout(wxTimer);
+        const v = place.value.trim();
+        if (v !== wcur.place) {
+          putWx({ place: v }, redraw);
+          look();
+        }
+      };
+      // A field with words in it keeps Escape and Enter to itself. Typing a city is enough: half a second after the
+      // last letter it is looked up and the chip is refreshed; Enter or leaving the field asks at once.
+      place.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') commit();
+      });
+      place.addEventListener('input', () => {
+        clearTimeout(wxTimer);
+        const v = place.value.trim();
+        // Say what is being looked up at once, before the half second is out.
+        if (wcur.on && v !== wcur.place) nowEl.textContent = 'Looking up ' + (v || 'this place') + '…';
+        wxTimer = setTimeout(() => place.isConnected && commit(), 800);
+      });
+      place.addEventListener('blur', () => commit());
+      const box = h(
         'div',
         { class: 'gs-calpop gs-datepop', oncontextmenu: (e) => e.stopPropagation() },
         h('div', { class: 'gs-wxrow' }, h('span', { class: 'gs-wxlbl' }, 'Language'), lang),
@@ -1279,9 +1321,12 @@
         h('div', { class: 'gs-wxrow' }, h('span', { class: 'gs-wxlbl' }, ''), preview),
         h('div', { class: 'gs-wxrow gs-wxtop' }, h('span', { class: 'gs-wxlbl' }, 'Weather'), on, h('span', { class: 'gs-meta' }, 'The local temperature, with an icon for sun, rain, snow or storm.')),
         h('div', { class: 'gs-wxrow' }, h('span', { class: 'gs-wxlbl' }, 'Place'), place),
+        h('div', { class: 'gs-wxrow' }, h('span', { class: 'gs-wxlbl' }, ''), nowEl),
         h('div', { class: 'gs-wxrow' }, h('span', { class: 'gs-wxlbl' }, 'Units'), unit),
         h('span', { class: 'gs-meta' }, 'Open-Meteo needs no key. Left empty, the place comes from this machine’s network address, once; nothing is sent until the weather is on.'),
       );
+      look();
+      return box;
     };
 
     // The bar at the top while editing: what you add, how home looks, Undo and Reset, and Done.

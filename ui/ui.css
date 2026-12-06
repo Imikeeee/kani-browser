@@ -1370,6 +1370,7 @@ body.clear .gs-wall { opacity: .62; } /* Clear: the desktop still shows through 
 .gs-pick-btn:hover, .gs-pick-btn:focus-visible { background: color-mix(in oklch, var(--b) 13%, transparent); border-color: color-mix(in oklch, var(--b) 20%, transparent); outline: none; }
 .gs-chev { flex: none; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; opacity: .55; }
 .gs-datepreview { font-size: 12.5px; font-weight: 600; color: var(--b); }
+.gs-wxnow { flex: 1; min-width: 0; min-height: 15px; font-size: 11.5px; line-height: 1.35; color: var(--b2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gs-wxtop .gs-meta { flex: 1; line-height: 1.35; }
 .gs-datepop .gs-pick-q { flex: 1; min-width: 0; }
 .gs-calrow { display: flex; align-items: center; gap: 8px; min-height: 28px; }

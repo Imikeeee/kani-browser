@@ -5353,6 +5353,7 @@ async function calEvents() {
 const WX_TTL = 10 * 60e3;
 const wxCache = new Map(); // place (lower case, '' = here) -> { at, data }
 const wxGeo = new Map(); // place -> { lat, lon, name } | null
+const wxBusy = new Map(); // place -> a reading on its way, so the panel and the chip share one lookup
 let wxHere = null; // this machine's place, found once a session
 async function wxJson(url) {
   const r = await net.fetch(url, { signal: AbortSignal.timeout(9000), redirect: 'follow', credentials: 'omit', cache: 'no-store' });
@@ -5387,37 +5388,47 @@ async function weatherNow(cfg) {
   const now = Date.now();
   const hit = wxCache.get(key);
   if (hit && now - hit.at < WX_TTL) return hit.data;
+  // The panel asks while a place is typed and the chip follows the same setting: one lookup serves both.
+  if (wxBusy.has(key)) return wxBusy.get(key);
+  const work = (async () => {
+    try {
+      const at = await wxWhere(place);
+      const u = new URL('https://api.open-meteo.com/v1/forecast');
+      u.searchParams.set('latitude', String(at.lat));
+      u.searchParams.set('longitude', String(at.lon));
+      u.searchParams.set('current', 'temperature_2m,apparent_temperature,weather_code,is_day');
+      u.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min');
+      u.searchParams.set('forecast_days', '1');
+      u.searchParams.set('timezone', 'auto');
+      const j = await wxJson(u.href);
+      const cur = (j && j.current) || {};
+      const daily = (j && j.daily) || {};
+      const data = {
+        ok: true,
+        at: now,
+        place: at.name,
+        temp: cur.temperature_2m,
+        feels: cur.apparent_temperature,
+        code: cur.weather_code,
+        day: cur.is_day !== 0,
+        high: Array.isArray(daily.temperature_2m_max) ? daily.temperature_2m_max[0] : null,
+        low: Array.isArray(daily.temperature_2m_min) ? daily.temperature_2m_min[0] : null,
+      };
+      wxCache.set(key, { at: now, data });
+      return data;
+    } catch (e) {
+      const error = String((e && e.message) || e);
+      if (hit && hit.data && hit.data.ok) return { ...hit.data, stale: true };
+      const data = { ok: false, error };
+      wxCache.set(key, { at: now - WX_TTL + 60e3, data });
+      return data;
+    }
+  })();
+  wxBusy.set(key, work);
   try {
-    const at = await wxWhere(place);
-    const u = new URL('https://api.open-meteo.com/v1/forecast');
-    u.searchParams.set('latitude', String(at.lat));
-    u.searchParams.set('longitude', String(at.lon));
-    u.searchParams.set('current', 'temperature_2m,apparent_temperature,weather_code,is_day');
-    u.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min');
-    u.searchParams.set('forecast_days', '1');
-    u.searchParams.set('timezone', 'auto');
-    const j = await wxJson(u.href);
-    const cur = (j && j.current) || {};
-    const daily = (j && j.daily) || {};
-    const data = {
-      ok: true,
-      at: now,
-      place: at.name,
-      temp: cur.temperature_2m,
-      feels: cur.apparent_temperature,
-      code: cur.weather_code,
-      day: cur.is_day !== 0,
-      high: Array.isArray(daily.temperature_2m_max) ? daily.temperature_2m_max[0] : null,
-      low: Array.isArray(daily.temperature_2m_min) ? daily.temperature_2m_min[0] : null,
-    };
-    wxCache.set(key, { at: now, data });
-    return data;
-  } catch (e) {
-    const error = String((e && e.message) || e);
-    if (hit && hit.data && hit.data.ok) return { ...hit.data, stale: true };
-    const data = { ok: false, error };
-    wxCache.set(key, { at: now - WX_TTL + 60e3, data });
-    return data;
+    return await work;
+  } finally {
+    wxBusy.delete(key);
   }
 }
 
