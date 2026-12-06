@@ -1,6 +1,6 @@
 // Proton Pass. The extension is copied from Vivaldi's install (code only, no vault, no logins)
 // into this app's own profile, then loaded like any Chrome extension. You sign in fresh.
-const { BrowserWindow, WebContentsView, app, nativeImage } = require('electron');
+const { BrowserWindow, WebContentsView, app, nativeImage, webContents } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -15,6 +15,13 @@ let activeWc = null; // the tab in front, for an extension whose icon or action 
 let builtinPath = null; // Proton Pass copied from Vivaldi: it has its own toolbar button, so it is not listed twice
 const earlyTabs = new Set(); // tabs made before the extension API was ready (the UI can restore before pass.init)
 let earlyActive = null;
+// An isolated workspace (a container) has a session of its own, and Chromium loads extensions per session: a store
+// extension that only lives in the default session can not run in a container's tabs (SponsorBlock said "No YouTube
+// video found" there). Each container that gets a tab gets its own extension host here instead.
+// session -> { ses, api, info, ready, earlyTabs, earlyActive, loadedAt }
+const extra = new Map();
+// Containers can be created before pass.init has run (tabs restored at start-up); their bring-up waits for it.
+const waiting = new Map(); // session -> { promise, resolve, reject }
 // An action popup is drawn inside Kani's window (Linux/Wayland cannot place a top-level window at an icon, and a
 // child window can end up on another monitor). One popup is open at a time; `pvInfo` is the action it belongs to.
 let pv = null;
@@ -92,34 +99,65 @@ function iconOf(extension, details) {
   iconCache.set(key, out);
   return out;
 }
-const loader = () => ses && (ses.extensions || ses);
-const allExtensions = () => {
+const loaderOf = (session) => session && (session.extensions || session);
+const allExtensionsIn = (session) => {
   try {
-    return (loader() && loader().getAllExtensions()) || [];
+    const l = loaderOf(session);
+    return (l && l.getAllExtensions()) || [];
   } catch {
     return [];
   }
 };
+const allExtensions = () => allExtensionsIn(ses);
 const visible = (extension) => !(builtinPath && path.resolve(extension.path) === path.resolve(builtinPath));
 const optionPage = (extension) => {
   const m = extension.manifest || {};
   const page = m.options_page || (m.options_ui && m.options_ui.page) || '';
   return page ? `chrome-extension://${extension.id}/${page}` : '';
 };
+// Every session's extensions once, for Settings and the toolbar (SponsorBlock lives in Main and in every container).
+function extensionsUnion() {
+  const out = new Map();
+  for (const session of [ses, ...extra.keys()]) {
+    for (const e of allExtensionsIn(session)) if (visible(e) && !out.has(e.id)) out.set(e.id, e);
+  }
+  return [...out.values()];
+}
+// The extension host that owns a tab: the shared one for Main, the container's own for an isolated workspace.
+function instFor(wc) {
+  if (!wc) return pinst;
+  let s = null;
+  try {
+    s = wc.isDestroyed && wc.isDestroyed() ? null : wc.session;
+  } catch {}
+  if (!s || s === ses) return pinst;
+  return extra.get(s) || null;
+}
 
 // The bar's state: every action (for the toolbar and its menu) and every extension (for Settings).
 function bar(active) {
-  const list = allExtensions().filter(visible);
+  const list = extensionsUnion();
   const actions = [];
+  const seen = new Set();
   const inFront = active || activeWc;
-  try {
-    const state = api && api.api ? api.api.browserAction.getState() : { actions: [] };
-    const tabId = inFront && !inFront.isDestroyed() ? inFront.id : state.activeTabId;
+  // The tab's own session first (its per-tab icon and badge are the right ones there), then the shared session, so
+  // an extension that is only in Main (Proton Pass) still has its button while a container is in front.
+  for (const inst of [instFor(inFront), pinst]) {
+    if (!inst || !inst.api || !inst.api.api) continue;
+    let state;
+    try {
+      state = inst.api.api.browserAction.getState() || { actions: [] };
+    } catch {
+      continue;
+    }
+    const own = inFront && !inFront.isDestroyed() && inFront.session === inst.ses ? inFront.id : state.activeTabId;
     for (const a of state.actions || []) {
-      const extension = list.find((e) => e.id === a.id);
+      if (seen.has(a.id)) continue;
+      const extension = allExtensionsIn(inst.ses).find((e) => e.id === a.id && visible(e));
       if (!extension) continue;
-      const own = (a.tabs && a.tabs[tabId]) || {};
-      const now = { ...a, ...own };
+      seen.add(a.id);
+      const tab = (a.tabs && a.tabs[own]) || {};
+      const now = { ...a, ...tab };
       actions.push({
         id: a.id,
         name: extension.manifest.name || a.title || a.id,
@@ -129,7 +167,7 @@ function bar(active) {
         color: cssColour(now.color),
       });
     }
-  } catch {}
+  }
   const withAction = new Set(actions.map((a) => a.id));
   return {
     actions,
@@ -216,8 +254,9 @@ const POPUP_MAX = { width: 800, height: 600 };
 
 // The popup URL for this action, or null when the library cannot say (then it makes the call). An empty string is a
 // real answer: the action has no popup and wants browserAction.onClicked instead.
-function popupUrlFor(id, tabId) {
-  const ba = api && api.api && api.api.browserAction;
+function popupUrlFor(id, tabId, inst) {
+  const a = (inst && inst.api) || api;
+  const ba = a && a.api && a.api.browserAction;
   if (!ba || typeof ba.getPopupUrl !== 'function') return null;
   try {
     let tab = tabId;
@@ -243,7 +282,8 @@ function popupClamp(win, id, width, height) {
 
 // Right edge stays under the icon's right edge as the window is resized; the top is the icon's bottom, no gap.
 function placePopup() {
-  if (!pv || !pvWin || pvWin.isDestroyed() || !pvInfo) return;
+  const view = pv;
+  if (!view || !pvWin || pvWin.isDestroyed() || !pvInfo) return;
   const b = pvWin.getContentBounds();
   const size = popupClamp(pvWin, pvInfo.id, pvSize.width, pvSize.height);
   const { anchor, rightGap } = pvInfo;
@@ -254,18 +294,22 @@ function placePopup() {
   x = Math.max(4, Math.min(x, b.width - size.width - 4));
   y = Math.max(4, Math.min(y, b.height - size.height - 4));
   try {
-    pvWin.contentView.removeChildView(pv);
+    pvWin.contentView.removeChildView(view);
   } catch {}
+  // Taking a view out of the window can move focus and close the popup on the same call, so look again.
+  if (pv !== view || view.webContents.isDestroyed()) return;
   try {
-    pvWin.contentView.addChildView(pv);
+    pvWin.contentView.addChildView(view);
   } catch {}
-  pv.setBounds({ x: Math.round(x), y: Math.round(y), ...size });
+  if (pv !== view || view.webContents.isDestroyed()) return;
+  view.setBounds({ x: Math.round(x), y: Math.round(y), ...size });
   pvSize = size;
 }
 
 function showPopup() {
   if (!pv || pv.webContents.isDestroyed()) return;
   placePopup();
+  if (!pv || pv.webContents.isDestroyed()) return;
   if (!pvVisible) {
     pv.setVisible(true);
     pvVisible = true;
@@ -331,11 +375,13 @@ function closePopup() {
   } catch {}
 }
 
-function makePopupView(win) {
+function makePopupView(win, popupSes) {
   closePopup();
   pvWin = win;
   pv = new WebContentsView({
-    webPreferences: { session: ses, sandbox: true, contextIsolation: true, nodeIntegration: false, enablePreferredSizeMode: true },
+    // The popup must be in the same session as the extension host that owns it, or its chrome-extension:// page
+    // can not load (a container's SponsorBlock popup belongs to the container's session).
+    webPreferences: { session: popupSes || ses, sandbox: true, contextIsolation: true, nodeIntegration: false, enablePreferredSizeMode: true },
   });
   // An opaque background hides a view's own page on this NVIDIA/Wayland set-up (see DEV-NOTES).
   pv.setBackgroundColor('#00000000');
@@ -393,17 +439,17 @@ function makePopupView(win) {
 }
 
 // True when the click was an action popup and Kani has shown it; false means "let the library dispatch onClicked".
-function openExtensionPopup(id, tabId, rect, win) {
+function openExtensionPopup(id, tabId, rect, win, inst) {
   if (!win || win.isDestroyed()) return false;
   if (pvInfo && pvInfo.id === id) {
     closePopup(); // the same icon again closes it, like a browser
     return true;
   }
   if (pvInfo) closePopup(); // another action's click closes the open popup
-  const url = popupUrlFor(id, tabId);
+  const url = popupUrlFor(id, tabId, inst);
   if (!url) return false;
   if (popup && !popup.isDestroyed()) popup.close(); // the Proton Pass panel and an action popup do not stack
-  makePopupView(win);
+  makePopupView(win, inst && inst.ses);
   const b = win.getContentBounds();
   const r = rect && typeof rect === 'object' ? rect : { x: b.width - 40, y: 0, width: 32, height: 36 };
   const anchor = {
@@ -412,7 +458,7 @@ function openExtensionPopup(id, tabId, rect, win) {
     width: Math.max(0, +r.width || 0),
     height: Math.max(0, +r.height || 0),
   };
-  pvInfo = { id, tabId, anchor, rightGap: Math.max(0, b.width - (anchor.x + anchor.width)) };
+  pvInfo = { id, tabId, anchor, rightGap: Math.max(0, b.width - (anchor.x + anchor.width)), inst };
   pvSize = id === ID ? { ...POPUP_SIZE } : { ...POPUP_MAX, height: 300 };
   try {
     pv.webContents.loadURL(url);
@@ -425,7 +471,7 @@ function openExtensionPopup(id, tabId, rect, win) {
 
 // An extension may call chrome.action.openPopup() itself, and then the library makes its own off-window popup.
 // Move that request into Kani's window instead of letting it land somewhere else.
-function adoptPopup(p) {
+function adoptPopup(p, inst) {
   try {
     const win = p && p.parent;
     const id = p && p.extensionId;
@@ -434,7 +480,7 @@ function adoptPopup(p) {
       p.destroy();
       return true;
     }
-    const ok = openExtensionPopup(id, undefined, p.anchorRect, win);
+    const ok = openExtensionPopup(id, undefined, p.anchorRect, win, inst);
     if (ok) p.destroy();
     return ok;
   } catch {
@@ -444,8 +490,8 @@ function adoptPopup(p) {
 
 // A store extension's background service worker is what answers its API proxy and its messages. Electron can start
 // it a moment too early (the "Failed to start worker" warning), so try again until it is there; see init below.
-async function ensureWorker(id) {
-  const sw = ses && ses.serviceWorkers;
+async function ensureWorker(id, session) {
+  const sw = (session || ses) && (session || ses).serviceWorkers;
   if (!sw || !sw.startWorkerForScope) return false;
   const scope = `chrome-extension://${id}/`;
   for (let i = 0; i < 6; i++) {
@@ -460,20 +506,29 @@ async function ensureWorker(id) {
 }
 
 // What a click on a toolbar button means to the extension: its popup, or browserAction.onClicked.
+// The tab in front picks the host: an isolated workspace has its own (SponsorBlock runs there), and an extension
+// that is only in the shared session (Proton Pass) falls back to it.
 async function activate(id, tabId, rect, win) {
-  if (!api || !api.api) return false;
+  const here = instFor(activeWc);
+  const has = (inst) => !!inst && allExtensionsIn(inst.ses).some((x) => x.id === id);
+  return activateIn(has(here) ? here : pinst, id, tabId, rect, win);
+}
+
+async function activateIn(inst, id, tabId, rect, win) {
+  if (!inst || !inst.api || !inst.api.api) return false;
   // Start the worker in the background: a popup must not wait on it. Proton Pass needs it for its API requests, but
   // it can come up while the page loads, and an extension whose worker never starts (SponsorBlock) used to hold the
   // popup for the full retry loop (~2.2 s) before anything appeared.
-  const loaded = allExtensions().find((x) => x.id === id);
+  const loaded = allExtensionsIn(inst.ses).find((x) => x.id === id);
   if (loaded && loaded.manifest && loaded.manifest.background && loaded.manifest.background.service_worker)
-    ensureWorker(id).catch(() => {});
+    ensureWorker(id, inst.ses).catch(() => {});
   // `null` compares >= 0, so the library would look up tab null and fail; no tab means "the active one".
-  const target = Number.isInteger(tabId) && tabId > 0 ? tabId : undefined;
+  const same = activeWc && !activeWc.isDestroyed() && activeWc.session === inst.ses;
+  const target = same && Number.isInteger(tabId) && tabId > 0 ? tabId : undefined;
   const parent = win && !win.isDestroyed() ? win : host && host.getWindow ? host.getWindow() : null;
-  if (parent && openExtensionPopup(id, target, rect || {}, parent)) return true;
+  if (parent && openExtensionPopup(id, target, rect || {}, parent, inst)) return true;
   try {
-    api.api.browserAction.activate(
+    inst.api.api.browserAction.activate(
       { type: 'frame' },
       {
         eventType: 'click',
@@ -490,105 +545,349 @@ async function activate(id, tabId, rect, win) {
 }
 
 let host = null;
+let pinst = null; // the shared session's extension host (Main)
+
+// An extension host for one session: the library's tabs/action/popup APIs plus the event wiring. A container gets
+// its own, which is the only way Chromium will inject a store extension's content scripts into that session's tabs.
+function makeHost(inst) {
+  const { ElectronChromeExtensions } = require('electron-chrome-extensions');
+  const session = inst.ses;
+  inst.api = new ElectronChromeExtensions({
+    session,
+    createTab: async (d) => {
+      if (process.env.KANI_DEBUG) console.log('pass createTab:', JSON.stringify(d));
+      return [host.createTab(d.url, d.active), host.getWindow()];
+    },
+    // An extension asking for a window gets a tab in ours; it may never close our window.
+    createWindow: async (d) => {
+      if (process.env.KANI_DEBUG) console.log('pass createWindow:', JSON.stringify(d));
+      for (const url of [].concat(d.url || [])) host.createTab(url, true);
+      return host.getWindow();
+    },
+    removeWindow: () => {},
+    selectTab: (wc) => telling || host.selectTab(wc),
+    removeTab: (wc) => host.removeTab(wc),
+  });
+  inst.api.on('browser-action-popup-created', (p) => {
+    if (!adoptPopup(p, inst)) fitPopup(p);
+  });
+  // The bar follows extensions coming and going, whoever loads them, and a worker registered just after its
+  // extension gets another start. A store extension installed in Main is also loaded into every live container.
+  try {
+    const l = loaderOf(session);
+    if (l && !l.__kaniBarHooked) {
+      l.__kaniBarHooked = true;
+      l.on('extension-loaded', (_e, extension) => {
+        setTimeout(() => {
+          if (host && host.changed) host.changed();
+          for (const e of allExtensionsIn(session)) if (e.manifest && e.manifest.background && e.manifest.background.service_worker) ensureWorker(e.id, session);
+        }, 80);
+        if (inst.primary) shareWithContainers(extension, true);
+      });
+      l.on('extension-unloaded', (_e, extension) => {
+        setTimeout(() => {
+          if (host && host.changed) host.changed();
+        }, 80);
+        if (inst.primary) shareWithContainers(extension, false);
+      });
+    }
+  } catch {}
+  return inst;
+}
+
+// A store extension that came or went in Main: keep the containers in step. Proton Pass stays in the shared
+// session (each container would need its own sign-in, which is not asked for).
+function shareWithContainers(extension, load) {
+  if (!extension || extension.id === ID) return;
+  for (const rec of extra.values()) {
+    Promise.resolve(rec.ready).then(async () => {
+      try {
+        const have = allExtensionsIn(rec.ses).some((e) => e.id === extension.id);
+        if (load && !have && extension.path) await loaderOf(rec.ses).loadExtension(extension.path, { allowFileAccess: false });
+        if (!load && have) await loaderOf(rec.ses).removeExtension(extension.id);
+      } catch {}
+    });
+  }
+}
+
+// The content-script patterns of a session's store extensions, so a tab loaded before an extension arrived can be
+// reloaded exactly once (Chromium only injects at document_start). Proton Pass is left out on purpose: its content
+// script matches everything, and reloading every restored tab to hand it a second start is not wanted.
+function contentPatterns(session) {
+  const out = [];
+  for (const e of allExtensionsIn(session)) {
+    if (e.id === ID || (builtinPath && e.path && path.resolve(e.path) === path.resolve(builtinPath))) continue;
+    for (const cs of (e.manifest && e.manifest.content_scripts) || []) {
+      for (const m of cs.matches || []) out.push(m);
+    }
+  }
+  return out;
+}
+const escapeRe = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+function matchesPattern(pattern, url) {
+  try {
+    if (pattern === '<all_urls>') return /^(https?|wss?|file):/i.test(url);
+    const m = /^([a-z*]+):\/\/([^/]*)(\/.*)?$/i.exec(pattern);
+    if (!m) return false;
+    const [, scheme, host, pathPart] = m;
+    const u = new URL(url);
+    if (scheme !== '*' && scheme !== u.protocol.slice(0, -1)) return false;
+    let h;
+    if (host === '*') h = '.*';
+    else if (host.startsWith('*.')) h = '(?:.*\\.)?' + escapeRe(host.slice(2));
+    else h = escapeRe(host);
+    if (!new RegExp('^' + h + '$', 'i').test(u.hostname)) return false;
+    const p = escapeRe(pathPart || '/*').replace(/\*/g, '.*');
+    if (!new RegExp('^' + p + '$').test(u.pathname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+// A tab that existed before its session's extensions loaded (a restored container tab) gets one reload, because
+// its content script should have been there from the first byte. Only pages an extension actually matches.
+function catchUp(inst) {
+  const patterns = contentPatterns(inst.ses);
+  if (!patterns.length) return;
+  for (const wc of inst.preexisting || []) {
+    try {
+      if (!wc || wc.isDestroyed()) continue;
+      const url = wc.getURL();
+      if (!/^https?:/i.test(url) || !patterns.some((p) => matchesPattern(p, url))) continue;
+      if (wc.__kaniExtReload) continue;
+      wc.__kaniExtReload = true;
+      wc.reload();
+    } catch {}
+  }
+}
+// Extensions and their store files are in place for this session now.
+function loaded(session = ses) {
+  const inst = session === ses ? pinst : extra.get(session);
+  if (!inst) return;
+  inst.loadedAt = Date.now();
+  if (inst.info) inst.info = { ...inst.info, state: 'ready' };
+  catchUp(inst);
+  if (host && host.changed) host.changed();
+}
+
+// Bring up a container's extension host: API first (a tab can join immediately), then its copy of the store
+// extensions. Nothing here runs for a private window: Electron can not load extensions in a non-persistent session.
+function bringUp(session) {
+  const have = extra.get(session);
+  if (have) return have.ready;
+  const rec = {
+    ses: session,
+    api: null,
+    info: { state: 'loading', version: '', error: '' },
+    ext: null,
+    primary: false,
+    earlyTabs: new Set(),
+    earlyActive: null,
+    loadedAt: 0,
+    preexisting: new Set(),
+  };
+  extra.set(session, rec);
+  try {
+    rec.preexisting = new Set(webContents.getAllWebContents().filter((w) => w.session === session));
+  } catch {}
+  makeHost(rec);
+  rec.ready = (async () => {
+    // After the library's preload: `browser` becomes the same completed API as `chrome` (see pass-preload.js).
+    for (const type of ['frame', 'service-worker']) {
+      try {
+        session.registerPreloadScript({ id: 'kani-pass-' + type, type, filePath: path.join(__dirname, 'pass-preload.js') });
+      } catch {}
+    }
+    try {
+      // Loading an extension gives the session's pages new loaders; shield.js must not be holding a request.
+      if (host.settle) await host.settle();
+      if (host.loadStore) await host.loadStore(session);
+    } catch (err) {
+      rec.info = { state: 'error', version: '', error: String((err && err.message) || err) };
+    }
+    for (const t of rec.earlyTabs) if (t.wc && !t.wc.isDestroyed()) addTabTo(rec, t.wc, t.win);
+    rec.earlyTabs.clear();
+    if (rec.earlyActive && !rec.earlyActive.isDestroyed()) selectTabTo(rec, rec.earlyActive);
+    rec.earlyActive = null;
+    loaded(session);
+  })();
+  return rec.ready;
+}
+
+// main.js calls this when a container session is made; the response resolves when its extensions are loaded.
+function ensure(session) {
+  if (!session) return Promise.resolve();
+  if (process.argv.includes('--nopass')) return Promise.resolve();
+  try {
+    if (session.isPersistent && !session.isPersistent()) return Promise.resolve();
+  } catch {}
+  if (session === ses) return Promise.resolve();
+  if (extra.has(session)) return extra.get(session).ready;
+  if (!host) {
+    let w = waiting.get(session);
+    if (!w) {
+      let resolve, reject;
+      const promise = new Promise((res, rej) => ((resolve = res), (reject = rej)));
+      w = { promise, resolve, reject };
+      waiting.set(session, w);
+    }
+    return w.promise;
+  }
+  return bringUp(session);
+}
 
 async function init(shared, impl) {
   host = impl;
   ses = shared;
-  // The bar follows extensions coming and going, whoever loads them (the store, or Proton Pass above).
-  try {
-    const l = loader();
-    if (l && !l.__kaniBarHooked) {
-      l.__kaniBarHooked = true;
-      // A moment later, so the action list has taken the new extension in before the bar asks for it, and so a
-      // service worker that was registered just after the load gets another start.
-      for (const ev of ['extension-loaded', 'extension-unloaded'])
-        l.on(ev, () =>
-          setTimeout(() => {
-            if (impl.changed) impl.changed();
-            for (const e of allExtensions()) if (e.manifest.background && e.manifest.background.service_worker) ensureWorker(e.id);
-          }, 80),
-        );
-    }
-  } catch {}
   // --nopass: run without the extension, to tell its effects apart from Kani's own.
   if (process.argv.includes('--nopass')) return;
+  pinst = {
+    ses: shared,
+    api: null,
+    info,
+    ext: null,
+    primary: true,
+    earlyTabs: new Set(),
+    earlyActive: null,
+    loadedAt: 0,
+    preexisting: new Set(),
+  };
+  makeHost(pinst);
+  api = pinst.api;
+  pinst.info = info;
   try {
-    const { ElectronChromeExtensions } = require('electron-chrome-extensions');
-    api = new ElectronChromeExtensions({
-      session: shared,
-      createTab: async (d) => {
-        if (process.env.KANI_DEBUG) console.log('pass createTab:', JSON.stringify(d));
-        return [impl.createTab(d.url, d.active), impl.getWindow()];
-      },
-      // An extension asking for a window gets a tab in ours; it may never close our window.
-      createWindow: async (d) => {
-        if (process.env.KANI_DEBUG) console.log('pass createWindow:', JSON.stringify(d));
-        for (const url of [].concat(d.url || [])) impl.createTab(url, true);
-        return impl.getWindow();
-      },
-      removeWindow: () => {},
-      selectTab: (wc) => telling || impl.selectTab(wc),
-      removeTab: (wc) => impl.removeTab(wc),
-    });
-    api.on('browser-action-popup-created', (p) => {
-      if (!adoptPopup(p)) fitPopup(p);
-    });
-    // The popup is a view inside this window: follow a resize and close when the window goes away. Focus loss is
-    // handled by the view's own webContents below.
-    const w = impl.getWindow && impl.getWindow();
-    if (w && !w.isDestroyed() && !w.__kaniPopupHooked) {
-      w.__kaniPopupHooked = true;
-      // No 'blur' here: on Wayland focusing the popup view makes the window report a blur (DEV-NOTES §4). The view's
-      // own webContents blur still closes the popup when focus really moves away.
-      w.on('resize', placePopup);
-      w.on('closed', closePopup);
-    }
-    // After the library's preload: make `browser` the same completed API as `chrome` (see pass-preload.js).
-    for (const type of ['frame', 'service-worker']) ses.registerPreloadScript({ id: 'kani-pass-' + type, type, filePath: path.join(__dirname, 'pass-preload.js') });
-    if (process.env.KANI_DEBUG) ses.serviceWorkers.on('console-message', (_e, m) => console.log('pass worker:', m.level, m.message, m.sourceUrl + ':' + m.lineNumber));
-    // Tabs restored before this point were made without the extension system; tell it about them now.
-    for (const t of earlyTabs) if (t.wc && !t.wc.isDestroyed()) addTab(t.wc, t.win);
-    earlyTabs.clear();
-    if (earlyActive && !earlyActive.isDestroyed()) selectTab(earlyActive);
-    earlyActive = null;
-    if (host && host.changed) host.changed();
+    pinst.preexisting = new Set(webContents.getAllWebContents().filter((w) => w.session === shared));
+  } catch {}
+  // The popup is a view inside this window: follow a resize and close when the window goes away. Focus loss is
+  // handled by the view's own webContents below.
+  const w = impl.getWindow && impl.getWindow();
+  if (w && !w.isDestroyed() && !w.__kaniPopupHooked) {
+    w.__kaniPopupHooked = true;
+    // No 'blur' here: on Wayland focusing the popup view makes the window report a blur (DEV-NOTES §4). The view's
+    // own webContents blur still closes the popup when focus really moves away.
+    w.on('resize', placePopup);
+    w.on('closed', closePopup);
+  }
+  // After the library's preload: make `browser` the same completed API as `chrome` (see pass-preload.js).
+  for (const type of ['frame', 'service-worker']) ses.registerPreloadScript({ id: 'kani-pass-' + type, type, filePath: path.join(__dirname, 'pass-preload.js') });
+  if (process.env.KANI_DEBUG) ses.serviceWorkers.on('console-message', (_e, m) => console.log('pass worker:', m.level, m.message, m.sourceUrl + ':' + m.lineNumber));
+  // Tabs restored before this point were made without the extension system; tell their session's host about them.
+  for (const t of earlyTabs) {
+    if (!t.wc || t.wc.isDestroyed()) continue;
+    let s = null;
+    try {
+      s = t.wc.session;
+    } catch {}
+    if (!s) continue;
+    const rec = s === ses ? pinst : extra.get(s);
+    if (rec && rec.api) addTabTo(rec, t.wc, t.win);
+    else if (s !== ses)
+      ensure(s)
+        .then(() => {
+          const r = extra.get(s);
+          if (r && r.api && t.wc && !t.wc.isDestroyed()) addTabTo(r, t.wc, t.win);
+        })
+        .catch(() => {});
+  }
+  earlyTabs.clear();
+  if (earlyActive && !earlyActive.isDestroyed()) selectTab(earlyActive);
+  earlyActive = null;
+  if (host && host.changed) host.changed();
+  // Containers whose tabs were restored before this point were waiting for the host to exist.
+  for (const [session, waiter] of waiting) bringUp(session).then(waiter.resolve, waiter.reject);
+  waiting.clear();
+  try {
     const dir = localCopy();
     if (!dir) return;
     builtinPath = dir;
     // An extension joining the session gives every page new loaders, and a request the blocker is still holding
     // back at that moment never arrives (shield.js settle): nothing may be held when this one loads.
     if (impl.settle) await impl.settle();
-    const loader = ses.extensions || ses;
-    ext = await loader.loadExtension(dir, { allowFileAccess: false });
+    const l = loaderOf(ses);
+    ext = await l.loadExtension(dir, { allowFileAccess: false });
+    pinst.ext = ext;
     info = { state: 'ready', version: ext.version, error: '' };
+    pinst.info = info;
   } catch (err) {
     info = { state: 'error', version: '', error: String((err && err.message) || err) };
+    pinst.info = info;
   }
 }
 
-const addTab = (wc, win) => {
-  if (!api) {
-    earlyTabs.add({ wc, win });
+function addTabTo(rec, wc, win) {
+  if (!rec || !rec.api) {
+    if (rec) rec.earlyTabs.add({ wc, win });
+    return;
+  }
+  // A tab can be reached by more than one path (a restored tab flushed after init, its session's bring-up, a
+  // later add); the library adds a listener per add, so tell it about each tab once.
+  if (wc.__kaniExtAdded === rec) return;
+  wc.__kaniExtAdded = rec;
+  telling = true;
+  try {
+    rec.api.addTab(wc, win);
+  } catch {}
+  telling = false;
+}
+function selectTabTo(rec, wc) {
+  if (!rec || !rec.api) {
+    if (rec) rec.earlyActive = wc;
     return;
   }
   telling = true;
   try {
-    api.addTab(wc, win);
+    rec.api.selectTab(wc);
   } catch {}
   telling = false;
+}
+
+const addTab = (wc, win) => {
+  if (!wc) return;
+  let s = null;
+  try {
+    s = wc.session;
+  } catch {}
+  if (!s) return;
+  try {
+    if (s.isPersistent && !s.isPersistent()) return; // a private window: extensions can not load there
+  } catch {}
+  const rec = s === ses ? pinst : extra.get(s);
+  if (rec && rec.api) return addTabTo(rec, wc, win);
+  if (!host) {
+    earlyTabs.add({ wc, win });
+    return;
+  }
+  ensure(s)
+    .then(() => {
+      const r = s === ses ? pinst : extra.get(s);
+      if (r && !wc.isDestroyed()) addTabTo(r, wc, win);
+    })
+    .catch(() => {});
 };
 const selectTab = (wc) => {
   if (wc !== activeWc) closePopup(); // a popup belongs to the tab it was opened on
   activeWc = wc;
+  if (!wc) return;
+  let s = null;
+  try {
+    s = wc.session;
+  } catch {}
+  if (!s) return;
+  try {
+    if (s.isPersistent && !s.isPersistent()) return;
+  } catch {}
+  const rec = s === ses ? pinst : extra.get(s);
+  if (rec && rec.api) return selectTabTo(rec, wc);
   if (!api) {
     earlyActive = wc;
     return;
   }
-  telling = true;
-  try {
-    api.selectTab(wc);
-  } catch {}
-  telling = false;
+  ensure(s)
+    .then(() => {
+      const r = s === ses ? pinst : extra.get(s);
+      if (r && !wc.isDestroyed()) selectTabTo(r, wc);
+    })
+    .catch(() => {});
 };
 
 // The Proton Pass panel: a small window under the top strip, gone when you click away.
@@ -671,4 +970,4 @@ function openPopup(win, test) {
   popup.loadURL(`chrome-extension://${ID}/popup.html`);
 }
 
-module.exports = { init, addTab, selectTab, openPopup, bar, activate, extension, status: () => info, id: ID, popupWc: () => (popup && !popup.isDestroyed() ? popup.webContents : null) };
+module.exports = { init, ensure, loaded, addTab, selectTab, openPopup, bar, activate, extension, status: () => info, id: ID, popupWc: () => (popup && !popup.isDestroyed() ? popup.webContents : null) };
